@@ -1012,6 +1012,7 @@ export default function App() {
   const [plTab, setPlTab] = useState('today'); // 'today' | 'final'
   const [plGameFilter, setPlGameFilter] = useState('ALL');
   const [plCopied, setPlCopied] = useState(false);
+  const [editingPlCats, setEditingPlCats] = useState({});
   const [batchSources, setBatchSources] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.BATCH_SOURCES);
@@ -2564,11 +2565,16 @@ export default function App() {
                   0
                 )
               : 0;
-            const activeNet = hasActiveRes ? activeSale - Math.round(activeBet * rateMult) : null;
-
-            const savedHistNet = plHistory.reduce((s, h) => s + (Number(h.net) || 0), 0);
             const now = new Date();
             const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const savedTodayCat = plHistory.find((h) => h.dateKey === todayKey && h.category === activeCategory);
+            const activeNet = hasActiveRes
+              ? activeSale - Math.round(activeBet * rateMult)
+              : savedTodayCat
+                ? Number(savedTodayCat.net) || 0
+                : null;
+
+            const savedHistNet = plHistory.reduce((s, h) => s + (Number(h.net) || 0), 0);
             const todayUnsavedDelta = CATEGORIES.reduce((s, cat) => {
               const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
               if (r.length !== 2) return s;
@@ -5068,30 +5074,36 @@ export default function App() {
                   });
 
                   const gameRows = CATEGORIES.map((cat) => {
+                    const savedRec = plHistory.find(
+                      (h) => h.dateKey === todayKey && h.category === cat
+                    );
+                    const isEditing = Boolean(editingPlCats?.[cat]);
+                    const isLockedSaved = Boolean(savedRec) && !isEditing;
+
                     const rawRes = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-                    const hasResult = rawRes.length === 2;
-                    const resNum = hasResult ? normalizeJodiNumber(rawRes) : '';
-                    const sale = Number(categoryTotals?.[cat]) || 0;
-                    const betOnRes = hasResult
+                    const hasLiveResult = rawRes.length === 2;
+                    const liveResNum = hasLiveResult ? normalizeJodiNumber(rawRes) : '';
+                    const liveSale = Number(categoryTotals?.[cat]) || 0;
+                    const liveBetOnRes = hasLiveResult
                       ? entries.reduce(
                           (sum, e) =>
-                            e.category === cat && e.number === resNum
+                            e.category === cat && e.number === liveResNum
                               ? sum + (Number(e.amount) || 0)
                               : sum,
                           0
                         )
                       : 0;
-                    const payout = hasResult ? Math.round(betOnRes * rateMult) : 0;
-                    const net = hasResult ? sale - payout : 0;
-                    const savedRec = plHistory.find(
-                      (h) => h.dateKey === todayKey && h.category === cat
-                    );
-                    const isSyncedToday =
-                      Boolean(savedRec) &&
-                      hasResult &&
-                      savedRec.resultNum === resNum &&
-                      savedRec.totalSale === sale &&
-                      savedRec.payout === payout;
+                    const livePayout = hasLiveResult ? Math.round(liveBetOnRes * rateMult) : 0;
+                    const liveNet = hasLiveResult ? liveSale - livePayout : 0;
+
+                    const hasResult = isLockedSaved ? true : hasLiveResult;
+                    const resNum = isLockedSaved ? savedRec.resultNum : liveResNum;
+                    const sale = isLockedSaved ? Number(savedRec.totalSale) || 0 : liveSale;
+                    const betOnRes = isLockedSaved ? Number(savedRec.betOnResult) || 0 : liveBetOnRes;
+                    const payout = isLockedSaved ? Number(savedRec.payout) || 0 : livePayout;
+                    const net = isLockedSaved ? Number(savedRec.net) || 0 : liveNet;
+                    const usedRateMult = isLockedSaved ? Number(savedRec.rateMult) || rateMult : rateMult;
+
                     return {
                       cat,
                       rawRes,
@@ -5101,12 +5113,15 @@ export default function App() {
                       betOnRes,
                       payout,
                       net,
+                      usedRateMult,
                       savedRec,
-                      isSyncedToday,
+                      isLockedSaved,
+                      isEditing,
                     };
                   });
 
                   const declaredRows = gameRows.filter((r) => r.hasResult);
+                  const unsavedDeclaredRows = declaredRows.filter((r) => !r.isLockedSaved);
                   const totalDeclaredSale = declaredRows.reduce((s, r) => s + r.sale, 0);
                   const totalDeclaredPayout = declaredRows.reduce((s, r) => s + r.payout, 0);
                   const grandNet = totalDeclaredSale - totalDeclaredPayout;
@@ -5140,6 +5155,13 @@ export default function App() {
                         }
                       });
                       return next.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+                    });
+                    setEditingPlCats((prev) => {
+                      const next = { ...(prev || {}) };
+                      rowsToSave.forEach((r) => {
+                        delete next[r.cat];
+                      });
+                      return next;
                     });
                   };
 
@@ -5468,9 +5490,9 @@ export default function App() {
                               </div>
                             </div>
 
-                            {declaredRows.length > 0 && (
+                            {unsavedDeclaredRows.length > 0 && (
                               <button
-                                onClick={() => saveRowsToHistory(declaredRows)}
+                                onClick={() => saveRowsToHistory(unsavedDeclaredRows)}
                                 style={{
                                   width: '100%',
                                   background: '#10b981',
@@ -5483,7 +5505,7 @@ export default function App() {
                                   cursor: 'pointer',
                                 }}
                               >
-                                💾 आज का हिसाब History में Save करें ({declaredRows.length} घड़ी)
+                                💾 आज का हिसाब Permanently Save करें ({unsavedDeclaredRows.length} घड़ी)
                               </button>
                             )}
                           </div>
@@ -5539,54 +5561,117 @@ export default function App() {
                                     </div>
 
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      <input
-                                        type="text"
-                                        inputMode="numeric"
-                                        maxLength={2}
-                                        value={row.rawRes}
-                                        onChange={(e) => {
-                                          const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                                          setGameResults((prev) => ({
-                                            ...(prev || {}),
-                                            [row.cat]: digits,
-                                          }));
-                                        }}
-                                        placeholder="Result"
-                                        style={{
-                                          width: '58px',
-                                          background: 'rgba(15, 23, 42, 0.65)',
-                                          border: row.hasResult
-                                            ? '1px solid #38bdf8'
-                                            : `1px solid ${t.cardBorder}`,
-                                          color: t.textPrimary,
-                                          borderRadius: '8px',
-                                          padding: '5px 4px',
-                                          fontSize: '13px',
-                                          fontWeight: 800,
-                                          textAlign: 'center',
-                                          outline: 'none',
-                                        }}
-                                      />
-                                      {row.hasResult && (
-                                        <button
-                                          onClick={() => saveRowsToHistory([row])}
-                                          style={{
-                                            background: row.isSyncedToday
-                                              ? 'rgba(16, 185, 129, 0.16)'
-                                              : '#0284c7',
-                                            border: row.isSyncedToday
-                                              ? '1px solid rgba(16, 185, 129, 0.45)'
-                                              : 'none',
-                                            color: row.isSyncedToday ? '#34d399' : '#ffffff',
-                                            borderRadius: '7px',
-                                            padding: '6px 8px',
-                                            fontSize: '11px',
-                                            fontWeight: 700,
-                                            cursor: 'pointer',
-                                          }}
-                                        >
-                                          {row.isSyncedToday ? '✓ Saved' : 'Save'}
-                                        </button>
+                                      {row.isLockedSaved ? (
+                                        <>
+                                          <span
+                                            style={{
+                                              background: 'rgba(16, 185, 129, 0.16)',
+                                              border: '1px solid rgba(16, 185, 129, 0.45)',
+                                              color: '#34d399',
+                                              borderRadius: '7px',
+                                              padding: '5px 8px',
+                                              fontSize: '12px',
+                                              fontWeight: 800,
+                                            }}
+                                          >
+                                            ✓ [{row.resNum}] Saved
+                                          </span>
+                                          <button
+                                            onClick={() => {
+                                              setGameResults((prev) => ({
+                                                ...(prev || {}),
+                                                [row.cat]: row.savedRec?.resultNum || row.resNum || '',
+                                              }));
+                                              setEditingPlCats((prev) => ({
+                                                ...(prev || {}),
+                                                [row.cat]: true,
+                                              }));
+                                            }}
+                                            style={{
+                                              background: 'rgba(56, 189, 248, 0.18)',
+                                              border: '1px solid rgba(56, 189, 248, 0.4)',
+                                              color: '#38bdf8',
+                                              borderRadius: '7px',
+                                              padding: '5px 8px',
+                                              fontSize: '11px',
+                                              fontWeight: 700,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            ✏️ Edit
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            maxLength={2}
+                                            value={row.rawRes}
+                                            onChange={(e) => {
+                                              const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                              setGameResults((prev) => ({
+                                                ...(prev || {}),
+                                                [row.cat]: digits,
+                                              }));
+                                            }}
+                                            placeholder="Result"
+                                            style={{
+                                              width: '58px',
+                                              background: 'rgba(15, 23, 42, 0.65)',
+                                              border: row.hasResult
+                                                ? '1px solid #38bdf8'
+                                                : `1px solid ${t.cardBorder}`,
+                                              color: t.textPrimary,
+                                              borderRadius: '8px',
+                                              padding: '5px 4px',
+                                              fontSize: '13px',
+                                              fontWeight: 800,
+                                              textAlign: 'center',
+                                              outline: 'none',
+                                            }}
+                                          />
+                                          {row.hasResult && (
+                                            <button
+                                              onClick={() => saveRowsToHistory([row])}
+                                              style={{
+                                                background: '#0284c7',
+                                                border: 'none',
+                                                color: '#ffffff',
+                                                borderRadius: '7px',
+                                                padding: '6px 9px',
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              Save
+                                            </button>
+                                          )}
+                                          {row.isEditing && (
+                                            <button
+                                              onClick={() =>
+                                                setEditingPlCats((prev) => {
+                                                  const next = { ...(prev || {}) };
+                                                  delete next[row.cat];
+                                                  return next;
+                                                })
+                                              }
+                                              style={{
+                                                background: 'transparent',
+                                                border: `1px solid ${t.cardBorder}`,
+                                                color: t.textSecondary,
+                                                borderRadius: '7px',
+                                                padding: '5px 7px',
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              Cancel
+                                            </button>
+                                          )}
+                                        </>
                                       )}
                                     </div>
                                   </div>
@@ -5604,7 +5689,7 @@ export default function App() {
                                       }}
                                     >
                                       <div style={{ display: 'flex', justifyContent: 'space-between', color: t.textSecondary }}>
-                                        <span>जोड़ी [{row.resNum}] लगी: ₹{row.betOnRes.toLocaleString('en-IN')} × {rateMult}</span>
+                                        <span>जोड़ी [{row.resNum}] लगी: ₹{row.betOnRes.toLocaleString('en-IN')} × {row.usedRateMult}</span>
                                         <span style={{ color: '#fbbf24', fontWeight: 700 }}>
                                           ₹{row.payout.toLocaleString('en-IN')}
                                         </span>
