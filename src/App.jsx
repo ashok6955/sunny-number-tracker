@@ -6748,8 +6748,8 @@ export default function App() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
-                  flex: 1,
-                  minHeight: '180px',
+                  flex: '1 1 0',
+                  minHeight: '0px',
                 }}
               >
                 {selectedBoxEntries.length === 0 ? (
@@ -6776,6 +6776,7 @@ export default function App() {
                       <div
                         key={item.id}
                         style={{
+                          flexShrink: 0,
                           background: t.inputBg,
                           borderRadius: '10px',
                           border: `1px solid ${isExpanded ? t.accent : t.cardBorder}`,
@@ -6866,7 +6867,7 @@ export default function App() {
                             style={{
                               borderTop: `1px dashed ${t.cardBorder}`,
                               padding: '8px 12px',
-                              background: 'rgba(15, 23, 42, 0.5)',
+                              background: themeMode === 'dark' ? 'rgba(15, 23, 42, 0.5)' : '#f8fafc',
                               fontSize: '12px',
                               fontFamily: 'monospace',
                               color: t.textPrimary,
@@ -6885,7 +6886,7 @@ export default function App() {
                             style={{
                               borderTop: `1px dashed ${t.cardBorder}`,
                               padding: '6px 12px',
-                              background: 'rgba(15, 23, 42, 0.35)',
+                              background: themeMode === 'dark' ? 'rgba(15, 23, 42, 0.35)' : '#f8fafc',
                               fontSize: '11px',
                               color: t.textMuted,
                             }}
