@@ -1072,6 +1072,7 @@ export default function App() {
   const [plGameFilter, setPlGameFilter] = useState('ALL');
   const [plCopied, setPlCopied] = useState(false);
   const [editingPlCats, setEditingPlCats] = useState({});
+  const [motiSelectedNums, setMotiSelectedNums] = useState([]);
   const [batchSources, setBatchSources] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.BATCH_SOURCES);
@@ -4529,7 +4530,100 @@ export default function App() {
                     );
                   })()}
 
-                  {/* Moti Jodi List (Highest to Lowest + Per-Row Copy Button) */}
+                  {/* Multi-Select Copy Bar */}
+                  {(() => {
+                    const visibleMotiRows =
+                      cutApplied && motiMinAmount > 0
+                        ? filteredRankedList.filter((x) => x.amount > motiMinAmount)
+                        : filteredRankedList;
+                    const visibleSet = new Set(visibleMotiRows.map((x) => x.number));
+                    const activeSelRows = visibleMotiRows.filter((x) =>
+                      motiSelectedNums.includes(x.number)
+                    );
+                    const activeSelSum = activeSelRows.reduce(
+                      (s, x) =>
+                        s + (cutApplied && motiMinAmount > 0 ? x.amount - motiMinAmount : x.amount),
+                      0
+                    );
+                    return (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '6px',
+                          background: activeSelRows.length > 0 ? 'rgba(16, 185, 129, 0.14)' : t.inputBg,
+                          border: `1px solid ${activeSelRows.length > 0 ? '#10b981' : t.cardBorder}`,
+                          borderRadius: '10px',
+                          padding: '7px 10px',
+                        }}
+                      >
+                        {activeSelRows.length > 0 ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const lines = activeSelRows.map((x) => {
+                                  const amt =
+                                    cutApplied && motiMinAmount > 0
+                                      ? x.amount - motiMinAmount
+                                      : x.amount;
+                                  return `${String(x.number).padStart(2, '0')}=${amt}`;
+                                });
+                                const payload = `${lines.join('\n')}\nTotal ₹${activeSelSum}`;
+                                try {
+                                  await navigator.clipboard.writeText(payload);
+                                  showToast(
+                                    `✅ ${activeSelRows.length} चुने हुए नंबर कॉपी (₹${activeSelSum})`
+                                  );
+                                } catch {
+                                  showToast('Copy failed');
+                                }
+                              }}
+                              style={{
+                                flex: 1,
+                                background: '#10b981',
+                                border: 'none',
+                                color: '#052e16',
+                                borderRadius: '8px',
+                                padding: '7px 10px',
+                                fontSize: '12px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              📋 चुने हुए कॉपी करें ({activeSelRows.length}J • ₹
+                              {activeSelSum.toLocaleString('en-IN')})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMotiSelectedNums((prev) => prev.filter((n) => !visibleSet.has(n)))
+                              }
+                              style={{
+                                background: 'rgba(244, 63, 94, 0.16)',
+                                border: '1px solid rgba(244, 63, 94, 0.4)',
+                                color: '#fb7185',
+                                borderRadius: '8px',
+                                padding: '7px 9px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              हटाएं
+                            </button>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
+                            ☑️ जितने नंबर आगे भेजने हैं, उन पर टिक करके एक साथ कॉपी करें
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Moti Jodi List (Highest to Lowest + Multi-Select + Per-Row Copy Button) */}
                   <div
                     className="grid-scroll"
                     style={{
@@ -4537,7 +4631,7 @@ export default function App() {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '6px',
-                      maxHeight: '320px',
+                      maxHeight: '300px',
                     }}
                   >
                     {filteredRankedList.length === 0 ? (
@@ -4566,13 +4660,17 @@ export default function App() {
                         const catTotal = categoryTotals[activeCategory] || 1;
                         const pct = ((item.amount / catTotal) * 100).toFixed(1);
                         const isRowCopied = copiedKey === item.number;
+                        const isChecked = motiSelectedNums.includes(item.number);
 
                         let badgeLabel = `#${idx + 1}`;
                         let rowBg = t.inputBg;
                         let rowBorder = t.cardBorder;
                         let badgeColor = t.textSecondary;
 
-                        if (tier === 'top') {
+                        if (isChecked) {
+                          rowBg = 'rgba(16, 185, 129, 0.14)';
+                          rowBorder = '#10b981';
+                        } else if (tier === 'top') {
                           badgeLabel = '👑 Top';
                           rowBg = t.accentSoft;
                           rowBorder = t.accent;
@@ -4589,7 +4687,7 @@ export default function App() {
                             key={item.number}
                             style={{
                               background: rowBg,
-                              border: `1px solid ${rowBorder}`,
+                              border: `1.5px solid ${rowBorder}`,
                               borderRadius: '10px',
                               padding: '8px 10px',
                             }}
@@ -4602,6 +4700,34 @@ export default function App() {
                                 gap: '8px',
                               }}
                             >
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMotiSelectedNums((prev) =>
+                                    prev.includes(item.number)
+                                      ? prev.filter((n) => n !== item.number)
+                                      : [...prev, item.number]
+                                  );
+                                }}
+                                style={{
+                                  width: '26px',
+                                  height: '26px',
+                                  borderRadius: '7px',
+                                  border: `1.5px solid ${isChecked ? '#10b981' : t.cardBorder}`,
+                                  background: isChecked ? '#10b981' : t.cardBg,
+                                  color: isChecked ? '#052e16' : t.textSecondary,
+                                  fontWeight: 900,
+                                  fontSize: '14px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {isChecked ? '✓' : ''}
+                              </button>
                               <div
                                 onClick={() =>
                                   setExpandedJodi(isExpanded ? null : item.number)
@@ -4619,7 +4745,7 @@ export default function App() {
                                     fontSize: '10px',
                                     fontWeight: 800,
                                     color: badgeColor,
-                                    minWidth: '66px',
+                                    minWidth: '48px',
                                   }}
                                 >
                                   {badgeLabel}
