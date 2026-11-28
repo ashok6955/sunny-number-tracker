@@ -1895,6 +1895,7 @@ export default function App() {
           const refBid = refList[refList.length - 1].batchId;
           const refBatchItems = refList.filter((e) => e.batchId === refBid);
           duplicateMatch = {
+            batchId: refBid,
             category: refBatchItems[0].category,
             time: refBatchItems[0].time || '',
             count: refBatchItems.length,
