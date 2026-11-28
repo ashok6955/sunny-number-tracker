@@ -77,6 +77,62 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean exportBackupJson(String fileName, String jsonContent) {
+            if (jsonContent == null || jsonContent.isEmpty()) return false;
+            try {
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                        ? fileName.trim()
+                        : "sunny-khata-backup.json";
+                byte[] data = jsonContent.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+                // 1. Save to cache dir and share via FileProvider (Google Drive / WhatsApp / Files)
+                java.io.File cacheFile = new java.io.File(getCacheDir(), safeName);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(cacheFile, false)) {
+                    fos.write(data);
+                }
+
+                // 2. Also save a copy in Documents/SunnyTrackerBackup/ on Android Q+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        android.content.ContentResolver resolver = getContentResolver();
+                        String relPath = android.os.Environment.DIRECTORY_DOCUMENTS + "/SunnyTrackerBackup";
+                        android.net.Uri collection = android.provider.MediaStore.Files.getContentUri("external");
+                        android.content.ContentValues values = new android.content.ContentValues();
+                        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+                        android.net.Uri docUri = resolver.insert(collection, values);
+                        if (docUri != null) {
+                            try (java.io.OutputStream os = resolver.openOutputStream(docUri)) {
+                                if (os != null) os.write(data);
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+
+                android.net.Uri shareUri = androidx.core.content.FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".fileprovider",
+                        cacheFile
+                );
+                android.content.Intent shareIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                shareIntent.setType("application/json");
+                shareIntent.putExtra(android.content.Intent.EXTRA_STREAM, shareUri);
+                shareIntent.putExtra(android.content.Intent.EXTRA_SUBJECT, safeName);
+                shareIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                android.content.Intent chooser = android.content.Intent.createChooser(
+                        shareIntent,
+                        "Google Drive / WhatsApp में बैकअप सेव करें"
+                );
+                chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> startActivity(chooser));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void saveFailedPatternsJson(String json) {
             if (json == null) return;
             try {

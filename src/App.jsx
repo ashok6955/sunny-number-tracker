@@ -1990,11 +1990,23 @@ export default function App() {
     const selPhone = (customerSel?.customerPhone || '').trim();
     const selId = customerSel?.customerId || null;
     if (selName || selId) {
-      let resolvedId = selId;
-      let resolvedName = selName;
+      const existingCust =
+        (selId && customers.find((c) => c.id === selId)) ||
+        (selName &&
+          customers.find(
+            (c) =>
+              (c.name || '').toLowerCase() === selName.toLowerCase() ||
+              (selPhone && c.phone === selPhone) ||
+              (Array.isArray(c.aliases) && c.aliases.some((a) => a.toLowerCase() === selName.toLowerCase()))
+          )) ||
+        null;
+      const finalCustId =
+        existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
+      const finalCustName = existingCust?.name || selName || selPhone;
+
       setCustomers((prev) => {
         const next = [...prev];
-        let idx = resolvedId ? next.findIndex((c) => c.id === resolvedId) : -1;
+        let idx = next.findIndex((c) => c.id === finalCustId);
         if (idx < 0 && selName) {
           const norm = selName.toLowerCase();
           idx = next.findIndex(
@@ -2007,8 +2019,6 @@ export default function App() {
         const addedTotal = singleCatTotal * catsToCommit.length;
         if (idx >= 0) {
           const existing = next[idx];
-          resolvedId = existing.id;
-          resolvedName = existing.name;
           const days = Array.isArray(existing.activeDays) ? [...existing.activeDays] : [];
           if (!days.includes(dateKey)) days.push(dateKey);
           const aliases = Array.isArray(existing.aliases) ? [...existing.aliases] : [];
@@ -2025,10 +2035,9 @@ export default function App() {
             totalSaleAllTime: (existing.totalSaleAllTime || 0) + addedTotal,
           };
         } else {
-          resolvedId = `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
           next.unshift({
-            id: resolvedId,
-            name: selName || selPhone,
+            id: finalCustId,
+            name: finalCustName,
             aliases: selName ? [selName] : [],
             phone: selPhone || '',
             ratePer10: null,
@@ -2043,16 +2052,6 @@ export default function App() {
         return next;
       });
 
-      const finalCustId =
-        resolvedId ||
-        customers.find(
-          (c) =>
-            (selId && c.id === selId) ||
-            (selName && (c.name || '').toLowerCase() === selName.toLowerCase()) ||
-            (selPhone && c.phone === selPhone)
-        )?.id ||
-        `cust-${now}`;
-      const finalCustName = resolvedName || selName || selPhone;
       const newCustBatches = committedBatchIds.map(({ cat, batchId }) => ({
         id: `cb-${batchId}`,
         batchId,
@@ -5764,11 +5763,19 @@ export default function App() {
                       null,
                       2
                     );
+                    const fileName = `sunny-khata-backup-${todayKey}.json`;
+                    if (window.SunnyNativeBridge?.exportBackupJson) {
+                      const ok = window.SunnyNativeBridge.exportBackupJson(fileName, payload);
+                      if (ok) {
+                        showToast('☁️ Google Drive / WhatsApp चुनें (Documents में भी सेव ✓)');
+                        return;
+                      }
+                    }
                     const blob = new Blob([payload], { type: 'application/json' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = `sunny-khata-backup-${todayKey}.json`;
+                    a.download = fileName;
                     a.click();
                     URL.revokeObjectURL(url);
                     showToast('📥 पूरा खाता बैकअप डाउनलोड हो गया ✓');
@@ -6085,7 +6092,7 @@ export default function App() {
                           <input
                             ref={khataImportRef}
                             type="file"
-                            accept=".json,application/json"
+                            accept="*/*"
                             onChange={handleImportBackup}
                             style={{ display: 'none' }}
                           />
