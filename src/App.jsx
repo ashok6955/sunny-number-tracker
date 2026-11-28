@@ -1975,17 +1975,17 @@ export default function App() {
     };
   });
 
-  // Auto-close FAILED bridge modal after 5 seconds and return to chat
-  const [failCountdown, setFailCountdown] = useState(5);
+  // Auto-close FAILED bridge modal after 18 seconds and return to chat
+  const [failCountdown, setFailCountdown] = useState(18);
   useEffect(() => {
     if (!pendingConfirm?.isError) return;
-    setFailCountdown(5);
+    setFailCountdown(18);
     const interval = setInterval(() => {
       setFailCountdown((c) => (c > 1 ? c - 1 : 0));
     }, 1000);
     const timer = setTimeout(() => {
       handleCancelPendingAdd();
-    }, 5000);
+    }, 18000);
     return () => {
       clearInterval(interval);
       clearTimeout(timer);

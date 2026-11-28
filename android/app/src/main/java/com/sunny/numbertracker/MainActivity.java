@@ -247,13 +247,13 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().postDelayed(() -> {
+            getBridge().getWebView().post(() -> {
                 deliverPendingClipToWeb();
                 String bgSync = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_PENDING_SYNC_JSON, "");
                 if (bgSync != null && !bgSync.isEmpty()) {
                     deliverSyncPayloadToWeb(bgSync);
                 }
-            }, 40);
+            });
         }
     }
 
@@ -261,11 +261,11 @@ public class MainActivity extends BridgeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().postDelayed(() -> {
+            getBridge().getWebView().post(() -> {
                 deliverPendingClipToWeb();
                 checkSystemClipboardFallback(forceReadClipboardOnResume);
                 forceReadClipboardOnResume = false;
-            }, 30);
+            });
         }
     }
 
@@ -299,10 +299,10 @@ public class MainActivity extends BridgeActivity {
         } else if (intent.getBooleanExtra("from_copy_trigger", false)) {
             forceReadClipboardOnResume = true;
             if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().postDelayed(() -> {
+                getBridge().getWebView().post(() -> {
                     checkSystemClipboardFallback(true);
                     forceReadClipboardOnResume = false;
-                }, 40);
+                });
             }
         }
     }
