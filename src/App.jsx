@@ -5245,23 +5245,56 @@ export default function App() {
                   const histPayout = filteredHistory.reduce((s, h) => s + (Number(h.payout) || 0), 0);
                   const histNet = histSale - histPayout;
 
+                  const formatHisaabText = (heading, items, sumSale, sumPayout, sumNet) => {
+                    const blocks = items.map((h) => {
+                      const netVal = Number(h.net) || 0;
+                      const netSign = netVal >= 0 ? '+₹' : '-₹';
+                      const tag = netVal >= 0 ? 'PROFIT ✅' : 'LOSS ❌';
+                      return [
+                        `*${h.category}*  [${h.resultNum}]  (${h.dateLabel})`,
+                        `Total Game: ₹${Number(h.totalSale).toLocaleString('en-IN')}`,
+                        `Jodi Lagi: ₹${Number(h.betOnResult).toLocaleString('en-IN')} × ${h.rateMult} = ₹${Number(h.payout).toLocaleString('en-IN')}`,
+                        `Hisaab: *${netSign}${Math.abs(netVal).toLocaleString('en-IN')}* (${tag})`,
+                      ].join('\n');
+                    });
+                    const grandSign = sumNet >= 0 ? '+₹' : '-₹';
+                    const grandTag = sumNet >= 0 ? 'PROFIT ✅' : 'LOSS ❌';
+                    return [
+                      heading,
+                      '━━━━━━━━━━━━━━',
+                      ...blocks.flatMap((b, i) => (i > 0 ? ['', b] : [b])),
+                      '━━━━━━━━━━━━━━',
+                      `💰 *Total Game:* ₹${sumSale.toLocaleString('en-IN')}`,
+                      `🎯 *Total Lagi:* ₹${sumPayout.toLocaleString('en-IN')}`,
+                      `📊 *FINAL HISAAB:* *${grandSign}${Math.abs(sumNet).toLocaleString('en-IN')}* (${grandTag})`,
+                    ].join('\n');
+                  };
+
                   const copyFinalHisaab = () => {
                     const title =
                       plGameFilter === 'ALL'
-                        ? '📊 FINAL HISAAB (ALL GAMES)'
-                        : `📊 FINAL HISAAB (${plGameFilter})`;
-                    const lines = [
-                      title,
-                      `Total Game: ₹${histSale.toLocaleString('en-IN')}`,
-                      `Total Jodi Lagi: ₹${histPayout.toLocaleString('en-IN')}`,
-                      `Final Hisaab: ${histNet >= 0 ? '+₹' : '-₹'}${Math.abs(histNet).toLocaleString('en-IN')} (${histNet >= 0 ? 'PROFIT' : 'LOSS'})`,
-                      '-------------------',
-                      ...filteredHistory.map(
-                        (h) =>
-                          `${h.dateLabel} | ${h.category} | Game: ₹${h.totalSale.toLocaleString('en-IN')} | [${h.resultNum}] ₹${h.betOnResult}×${h.rateMult}=₹${h.payout.toLocaleString('en-IN')} | ${h.net >= 0 ? '+₹' : '-₹'}${Math.abs(h.net).toLocaleString('en-IN')}`
-                      ),
-                    ];
-                    navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+                        ? '📊 *FINAL HISAAB (ALL GAMES)*'
+                        : `📊 *FINAL HISAAB (${plGameFilter})*`;
+                    const text = formatHisaabText(title, filteredHistory, histSale, histPayout, histNet);
+                    navigator.clipboard?.writeText(text).then(() => {
+                      setPlCopied(true);
+                      setTimeout(() => setPlCopied(false), 1800);
+                    });
+                  };
+
+                  const copyTodayHisaab = () => {
+                    const items = declaredRows.map((r) => ({
+                      category: r.cat,
+                      resultNum: r.resNum,
+                      dateLabel: todayLabel,
+                      totalSale: r.sale,
+                      betOnResult: r.betOnRes,
+                      rateMult: r.usedRateMult,
+                      payout: r.payout,
+                      net: r.net,
+                    }));
+                    const text = formatHisaabText(`📊 *आज का हिसाब (${todayLabel})*`, items, totalDeclaredSale, totalDeclaredPayout, grandNet);
+                    navigator.clipboard?.writeText(text).then(() => {
                       setPlCopied(true);
                       setTimeout(() => setPlCopied(false), 1800);
                     });
@@ -5304,7 +5337,15 @@ export default function App() {
                         </div>
                         {plTab === 'today' && declaredRows.length > 0 && (
                           <button
-                            onClick={() => setGameResults({})}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  'क्या आज के अनसेव्ड रिजल्ट क्लियर करने हैं? (सेव किया हुआ Final Hisaab सुरक्षित रहेगा)'
+                                )
+                              ) {
+                                setGameResults({});
+                              }
+                            }}
                             style={{
                               background: 'rgba(244, 63, 94, 0.14)',
                               border: '1px solid rgba(244, 63, 94, 0.35)',
@@ -5551,23 +5592,43 @@ export default function App() {
                               </div>
                             </div>
 
-                            {unsavedDeclaredRows.length > 0 && (
-                              <button
-                                onClick={() => saveRowsToHistory(unsavedDeclaredRows)}
-                                style={{
-                                  width: '100%',
-                                  background: '#10b981',
-                                  border: 'none',
-                                  color: '#052e16',
-                                  borderRadius: '9px',
-                                  padding: '8px 10px',
-                                  fontSize: '12px',
-                                  fontWeight: 800,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                💾 आज का हिसाब Permanently Save करें ({unsavedDeclaredRows.length} घड़ी)
-                              </button>
+                            {declaredRows.length > 0 && (
+                              <div style={{ display: 'flex', gap: '6px' }}>
+                                {unsavedDeclaredRows.length > 0 && (
+                                  <button
+                                    onClick={() => saveRowsToHistory(unsavedDeclaredRows)}
+                                    style={{
+                                      flex: 1.4,
+                                      background: '#10b981',
+                                      border: 'none',
+                                      color: '#052e16',
+                                      borderRadius: '9px',
+                                      padding: '8px 10px',
+                                      fontSize: '12px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    💾 Save करें ({unsavedDeclaredRows.length} घड़ी)
+                                  </button>
+                                )}
+                                <button
+                                  onClick={copyTodayHisaab}
+                                  style={{
+                                    flex: 1,
+                                    background: plCopied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(56, 189, 248, 0.16)',
+                                    border: '1px solid rgba(56, 189, 248, 0.4)',
+                                    color: plCopied ? '#34d399' : '#38bdf8',
+                                    borderRadius: '9px',
+                                    padding: '8px 10px',
+                                    fontSize: '12px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {plCopied ? '✓ Copied!' : '📋 Copy हिसाब'}
+                                </button>
+                              </div>
                             )}
                           </div>
 
