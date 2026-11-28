@@ -281,6 +281,17 @@ function tryParseCrossingLine(line) {
  * - Supports Haruf ("111/400 haruf bahar", "999 AB into 100", "A2.3(300)", "7.AB.(50)") at amount / 10 per jodi
  * - Supports single pairs, multi-number groups, inline groups, and multi-line blocks
  */
+function normalizeFancyText(str) {
+  const smallCapsMap = {
+    'ᴀ': 'a', 'ʙ': 'b', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ꜰ': 'f', 'ɢ': 'g', 'ʜ': 'h',
+    'ɪ': 'i', 'ᴊ': 'j', 'ᴋ': 'k', 'ʟ': 'l', 'ᴍ': 'm', 'ɴ': 'n', 'ᴏ': 'o', 'ᴘ': 'p',
+    'ǫ': 'q', 'ʀ': 'r', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u', 'ᴠ': 'v', 'ᴡ': 'w', 'ʏ': 'y', 'ᴢ': 'z',
+  };
+  return str
+    .normalize('NFKC')
+    .replace(/[ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡʏᴢ]/g, (ch) => smallCapsMap[ch] || ch);
+}
+
 function analyzeWhatsAppText(raw) {
   const results = [];
   const normalResults = [];
@@ -320,7 +331,7 @@ function analyzeWhatsAppText(raw) {
 
   for (let i = 0; i < lines.length; i++) {
     const originalLine = lines[i].trim();
-    let line = originalLine.normalize('NFKC');
+    let line = normalizeFancyText(originalLine);
     if (!line) continue;
 
     const lbEntry = {
@@ -764,6 +775,27 @@ function analyzeWhatsAppText(raw) {
         pendingNumbers = [];
         pendingRawLines = [];
         continue;
+      }
+    }
+
+    // 2f. Range bet: "01 to 30 (10)" or "01 to 30 into 10"
+    const rangeMatch = cleaned.match(
+      /^(\d{1,3})\s+to\s+(\d{1,3})\s*(?:\(\s*@?\s*(\d+(?:\.\d+)?)\s*\)|(?:into|intu|ento|intoo|in|rs|r|@|=|\*|×|x)\s*[.=*:\s]*(\d+(?:\.\d+)?))$/i
+    );
+    if (rangeMatch) {
+      const sNum = parseInt(rangeMatch[1], 10);
+      const eNum = parseInt(rangeMatch[2], 10);
+      const amt = parseFloat(rangeMatch[3] || rangeMatch[4]);
+      if (amt > 0 && sNum >= 0 && eNum >= sNum && eNum <= 100 && eNum - sNum <= 100) {
+        const rangeNums = [];
+        for (let n = sNum; n <= eNum; n++) {
+          const norm = normalizeJodiNumber(String(n).padStart(2, '0'));
+          if (norm !== null) rangeNums.push(norm);
+        }
+        if (rangeNums.length > 0) {
+          pushEntries(rangeNums, amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
+          continue;
+        }
       }
     }
 
@@ -1899,16 +1931,17 @@ export default function App() {
         const prevItems = entries.filter((e) => matchingBatchIds.has(e.batchId));
         if (prevItems.length > 0) {
           const sameCatItems = prevItems.filter((e) => e.category === activeCategory);
-          const refList = sameCatItems.length > 0 ? sameCatItems : prevItems;
-          const refBid = refList[refList.length - 1].batchId;
-          const refBatchItems = refList.filter((e) => e.batchId === refBid);
-          duplicateMatch = {
-            batchId: refBid,
-            category: refBatchItems[0].category,
-            time: refBatchItems[0].time || '',
-            count: refBatchItems.length,
-            total: refBatchItems.reduce((s, x) => s + Number(x.amount || 0), 0),
-          };
+          if (sameCatItems.length > 0) {
+            const refBid = sameCatItems[sameCatItems.length - 1].batchId;
+            const refBatchItems = sameCatItems.filter((e) => e.batchId === refBid);
+            duplicateMatch = {
+              batchId: refBid,
+              category: refBatchItems[0].category,
+              time: refBatchItems[0].time || '',
+              count: refBatchItems.length,
+              total: refBatchItems.reduce((s, x) => s + Number(x.amount || 0), 0),
+            };
+          }
         }
       }
     }
