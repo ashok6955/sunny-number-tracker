@@ -6615,8 +6615,8 @@ export default function App() {
                   overflowY: 'auto',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '6px',
-                  maxHeight: '220px',
+                  gap: '7px',
+                  maxHeight: '320px',
                 }}
               >
                 {selectedBoxEntries.length === 0 ? (
@@ -6634,6 +6634,11 @@ export default function App() {
                   selectedBoxEntries.map((item) => {
                     const srcMsg = (item.batchId && batchSources[item.batchId]) || item.rawText || '';
                     const isExpanded = expandedEntryId === item.id;
+                    const msgLines = srcMsg ? srcMsg.split(/\r?\n/).filter((l) => l.trim()) : [];
+                    const previewSnippet =
+                      msgLines.length > 2 || srcMsg.length > 110
+                        ? `${msgLines.slice(0, 2).join('\n').slice(0, 110)}...`
+                        : srcMsg;
                     return (
                       <div
                         key={item.id}
@@ -6645,17 +6650,17 @@ export default function App() {
                         }}
                       >
                         <div
-                          onClick={() => setExpandedEntryId(isExpanded ? null : item.id)}
+                          onClick={() => srcMsg && setExpandedEntryId(isExpanded ? null : item.id)}
                           style={{
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
                             padding: '8px 12px',
-                            cursor: 'pointer',
+                            cursor: srcMsg ? 'pointer' : 'default',
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ fontWeight: 700, color: t.textPrimary }}>
+                            <span style={{ fontWeight: 800, color: t.textPrimary, fontSize: '13px' }}>
                               ₹{item.amount}
                             </span>
                             <span style={{ fontSize: '11px', color: t.textMuted }}>
@@ -6664,95 +6669,83 @@ export default function App() {
                                 minute: '2-digit',
                               })}
                             </span>
-                            <span
+                            {srcMsg && (msgLines.length > 2 || srcMsg.length > 110) && (
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 700,
+                                  color: t.accentText,
+                                }}
+                              >
+                                {isExpanded ? '▲ कम करें' : '▼ पूरा पर्चा'}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {srcMsg && (
+                              <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    await navigator.clipboard.writeText(srcMsg);
+                                    showToast('पर्चा कॉपी हो गया — WhatsApp में Search करें ✓');
+                                  } catch {
+                                    showToast('Copy failed');
+                                  }
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  border: `1px solid ${t.accent}`,
+                                  background: t.accentSoft,
+                                  color: t.accentText,
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Copy size={11} /> Copy
+                              </button>
+                            )}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteEntry(item.id);
+                              }}
                               style={{
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                color: srcMsg ? t.accentText : t.textMuted,
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#ef4444',
+                                cursor: 'pointer',
                               }}
                             >
-                              {srcMsg ? (isExpanded ? '▲ Hide Msg' : '▼ View Msg') : ''}
-                            </span>
+                              <Trash2 size={15} />
+                            </button>
                           </div>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteEntry(item.id);
-                            }}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#ef4444',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Trash2 size={15} />
-                          </button>
                         </div>
-                        {isExpanded && (
+                        {srcMsg && (
                           <div
+                            onClick={() => setExpandedEntryId(isExpanded ? null : item.id)}
                             style={{
                               borderTop: `1px dashed ${t.cardBorder}`,
-                              padding: '8px 12px',
-                              background: 'rgba(15, 23, 42, 0.55)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '6px',
+                              padding: '7px 12px',
+                              background: 'rgba(15, 23, 42, 0.5)',
+                              fontSize: '11px',
+                              fontFamily: 'monospace',
+                              color: t.textPrimary,
+                              whiteSpace: 'pre-wrap',
+                              wordBreak: 'break-word',
+                              lineHeight: '1.4',
+                              cursor: 'pointer',
+                              maxHeight: isExpanded ? '160px' : 'none',
+                              overflowY: isExpanded ? 'auto' : 'visible',
                             }}
                           >
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <span style={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8' }}>
-                                Exact WhatsApp Message:
-                              </span>
-                              {srcMsg && (
-                                <button
-                                  type="button"
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    try {
-                                      await navigator.clipboard.writeText(srcMsg);
-                                      showToast('Message Copied — WhatsApp में Search करें ✓');
-                                    } catch {
-                                      showToast('Copy failed');
-                                    }
-                                  }}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    padding: '3px 8px',
-                                    borderRadius: '6px',
-                                    border: `1px solid ${t.accent}`,
-                                    background: t.accentSoft,
-                                    color: t.accentText,
-                                    fontSize: '10px',
-                                    fontWeight: 800,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <Copy size={11} /> Copy Msg
-                                </button>
-                              )}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: '11px',
-                                fontFamily: 'monospace',
-                                color: t.textPrimary,
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
-                                maxHeight: '130px',
-                                overflowY: 'auto',
-                              }}
-                            >
-                              {srcMsg || 'Manual entry / पुराना डेटा (WhatsApp मैसेज उपलब्ध नहीं)'}
-                            </div>
+                            {isExpanded ? srcMsg : previewSnippet}
                           </div>
                         )}
                       </div>
