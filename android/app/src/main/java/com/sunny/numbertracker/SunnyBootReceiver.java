@@ -31,5 +31,7 @@ public class SunnyBootReceiver extends BroadcastReceiver {
                 context.startService(svc);
             }
         }
+        // Re-schedule the daily 6 AM auto-backup alarm after reboot
+        SunnyBackupReceiver.scheduleNextAlarm(context);
     }
 }

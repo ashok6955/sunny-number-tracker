@@ -1315,6 +1315,22 @@ export default function App() {
         2
       );
       window.SunnyNativeBridge?.saveFailedPatternsJson?.(backupPayload);
+      // Auto-backup snapshot for 6 AM AlarmManager (native only)
+      if (window.SunnyNativeBridge?.saveKhataSnapshot) {
+        try {
+          const snapshotPayload = JSON.stringify({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            customers,
+            customerBatches,
+            plHistory,
+            gameResults,
+            jodiRatePer10,
+            khataInactiveDays,
+          });
+          window.SunnyNativeBridge.saveKhataSnapshot(snapshotPayload);
+        } catch { /* ignore */ }
+      }
       localStorage.setItem('sunny_tracker_auto_paste_v1', String(autoPasteEnabled));
       window.SunnyNativeBridge?.setAutoEnabled?.(autoPasteEnabled);
       localStorage.setItem('sunny_tracker_sync_room_v2', syncRoomId);

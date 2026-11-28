@@ -257,6 +257,55 @@ public class MainActivity extends BridgeActivity {
             }
             return "";
         }
+
+        /**
+         * JS calls this whenever state changes (customers / batches / plHistory).
+         * We persist the full JSON snapshot so the 6 AM AlarmManager worker can
+         * read it even when the app is closed.
+         */
+        @JavascriptInterface
+        public void saveKhataSnapshot(String json) {
+            if (json == null || json.trim().isEmpty()) return;
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putString("khata_snapshot_json", json)
+                    .putLong("khata_snapshot_ts", System.currentTimeMillis())
+                    .apply();
+        }
+
+        /**
+         * JS can read the auto-backup schedule setting.
+         * Returns JSON: {"enabled":true,"hour":6,"min":0}
+         */
+        @JavascriptInterface
+        public String getAutoBackupSettings() {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            boolean en = prefs.getBoolean("auto_backup_enabled", true);
+            int h    = prefs.getInt("auto_backup_hour", 6);
+            int m    = prefs.getInt("auto_backup_min",  0);
+            return "{\"enabled\":" + en + ",\"hour\":" + h + ",\"min\":" + m + "}";
+        }
+
+        /**
+         * JS calls this to toggle / change the auto-backup schedule.
+         * @param enabled true = on
+         * @param hour    0-23
+         * @param min     0-59
+         */
+        @JavascriptInterface
+        public void setAutoBackupSchedule(boolean enabled, int hour, int min) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            prefs.edit()
+                    .putBoolean("auto_backup_enabled", enabled)
+                    .putInt("auto_backup_hour", hour)
+                    .putInt("auto_backup_min",  min)
+                    .apply();
+            if (enabled) {
+                SunnyBackupReceiver.scheduleNextAlarm(MainActivity.this);
+            } else {
+                SunnyBackupReceiver.cancelAlarm(MainActivity.this);
+            }
+        }
     }
 
     private void requestBatteryExemptionOnce() {
@@ -289,6 +338,8 @@ public class MainActivity extends BridgeActivity {
             registerReceiver(clipReceiver, filter);
         }
         handleIncomingIntent(getIntent());
+        // Schedule daily 6 AM auto-backup (safe to call repeatedly — always overwrites)
+        SunnyBackupReceiver.scheduleNextAlarm(this);
     }
 
     @Override
