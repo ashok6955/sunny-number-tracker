@@ -96,7 +96,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     /(?:\b|(?<=\d))(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
   const hasABToken =
-    /(?:^|[\s.,(/]|\d)(?:AB|BA|A\s*\/\s*B|B\s*\/\s*A)(?:$|[\s.,)/=(])/i.test(line);
+    /(?:^|[\s.,(/)]|\d)(?:AB|BA|A\s*[./,]\s*B|B\s*[./,]\s*A)(?:$|[\s.,)/=(])/i.test(line);
   const hasAttachedSide =
     /(?:^|[\s.,])(?:[AB][\s.,]*\d|\d[\s.,]*[AB])(?:$|[\s.,(/\d])/i.test(line) ||
     /(\d)\1{2,}\s*[AB]\s*\d+/i.test(line);
@@ -106,7 +106,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!hasHarufWord && !hasABToken && !hasAttachedSide && !hasRepeatedHarufDigits && !isSingleDigitHaruf) return null;
 
   const hasAB =
-    /(?:^|[\s.,(/]|\d)(?:ab|ba|a\s*[./,]\s*b|b\s*[./,]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
+    /(?:^|[\s.,(/)]|\d)(?:ab|ba|a\s*[./,]\s*b|b\s*[./,]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
     /(?:^|[\s.,])(?:ab|ba)[\s.,]*\d/i.test(line) ||
     (/\b(?:andar|ander)\b/i.test(line) && /\b(?:bahar|bahr)\b/i.test(line)) ||
     (/(?:अंदर|अन्दर)/.test(line) && /बाहर/.test(line));
@@ -337,6 +337,17 @@ function analyzeWhatsAppText(raw) {
     const startFailedCount = failed.length;
     try {
 
+    // Merge next line if it is a standalone Crossing modifier (e.g. "0167245...rs5intu\nCrossing")
+    const nextRaw = (lines[i + 1] || '').trim().normalize('NFKC');
+    if (
+      nextRaw &&
+      /^(?:crossing|crocing|cwj|cwz|jc|joda\s*cut)\s*$/i.test(nextRaw) &&
+      /\d{4,}/.test(line)
+    ) {
+      line = `${line} ${nextRaw}`;
+      i++;
+    }
+
     // 1. Strip WhatsApp copy-paste & export timestamp + sender prefix:
     //    - "[22/11, 4:07 am] tg 3: 72.78.79.70.... into25"
     //    - "03/11/26, 4:01 am - Sunny: 00=50"
@@ -398,29 +409,30 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
       .replace(
-        /\b(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
       )
       .replace(
-        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
+        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
         '$1'
       )
       .replace(
-        /^(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/'/g, ' ')
-      .replace(/^[,.\]\s=]+/, '')
+      .replace(/^[,.\]\s=+]+/, '')
       .trim();
     if (!line) continue;
 
-    // Skip standalone 3+ digit total left after stripping game/total words (e.g. "Gaziyabad 150", "Faridabad. 450", "Fb]=190")
-    if (/^\d{3,}$/.test(line) && pendingNumbers.length === 0) {
+    // Skip standalone 3+ digit total left after stripping game/total words (e.g. "Gaziyabad 150", "Faridabad. 450", "Fb]=190", "Gali+DS]=360", "gali]=65")
+    if ((/^\d{3,}$/.test(line) || (/^\d+$/.test(line) && /\]\s*=/.test(originalLine))) && pendingNumbers.length === 0) {
       continue;
     }
 
-    // Extract inline Haruf tokens when mixed on the same line with normal bracket groups (e.g. "33(400)A3(150)" or "37(350)A3.2(250)A4(150)")
-    const inlineHarufRe = /(?<=^|[\s.,)])((?:AB|BA|[AB])[\s.]*\d+(?:[\s.]*\d+)*\s*\(\s*\d+(?:\.\d+)?\s*\))/gi;
+    // Extract inline Haruf tokens when mixed on the same line with normal bracket groups (e.g. "33(400)A3(150)", "37(350)A3.2(250)A4(150)", "0.AB.(50)")
+    const inlineHarufRe =
+      /(?<=^|[\s.,)])((?:AB|BA|[AB])[\s.]*\d+(?:[\s.]*\d+)*\s*\(\s*\d+(?:\.\d+)?\s*\)|\d+(?:[\s.]*\d+)*[\s.]*(?:AB|BA|[AB])[\s.]*\(\s*\d+(?:\.\d+)?\s*\))/gi;
     if (/\(\s*\d+(?:\.\d+)?\s*\)/.test(line) && inlineHarufRe.test(line)) {
       inlineHarufRe.lastIndex = 0;
       let strippedLine = line;
@@ -484,6 +496,7 @@ function analyzeWhatsAppText(raw) {
       pendingRawLines = [];
       if (crossingEntries.length > 0) {
         results.push(...crossingEntries);
+        lastPalatIndex = results.length;
         const cTotal = crossingEntries.reduce((s, x) => s + x.amount, 0);
         const isJcExplicit = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut)\b/i.test(line);
         const digitsUsed = [...new Set(crossingEntries.map((x) => String(x.number === 100 ? '00' : x.number).padStart(2, '0')).join('').split('').map(Number))];
@@ -620,28 +633,23 @@ function analyzeWhatsAppText(raw) {
         line = line
           .replace(/(?:\b|(?<=\d))(?:with\s+palat|palt\s*k\s*sath|palat\s*ke\s*sath|palat|palti|palt|plt|ptl|wp)(?:\b|(?=\d))/gi, ' ')
           .trim();
-        if (!line && lastBatchNums.length > 0 && lastBatchAmt > 0) {
-          for (const n of lastBatchNums) {
-            const rev = getPalatNumber(n);
-            if (rev !== null) results.push({ number: rev, amount: lastBatchAmt });
+        if (!line && results.length > lastPalatIndex) {
+          const snapshot = results.slice(lastPalatIndex);
+          for (const item of snapshot) {
+            const rev = getPalatNumber(item.number);
+            if (rev !== null) {
+              results.push({ number: rev, amount: item.amount });
+              normalResults.push({ number: rev, amount: item.amount });
+            }
           }
+          lastPalatIndex = results.length;
           continue;
         }
       }
     }
 
     // 2. Clean common noise words & currency symbols
-    const dividerAmtMatch = line.match(/^\d?\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)$/);
-    if (dividerAmtMatch && pendingNumbers.length > 0) {
-      const amt = parseFloat(dividerAmtMatch[1]);
-      const combined = [...pendingNumbers];
-      pendingNumbers = [];
-      pendingRawLines = [];
-      if (amt > 0) {
-        pushEntries(combined, amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
-      }
-      continue;
-    }
+    line = line.replace(/\s*\d?\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' into $1').trim();
 
     const repeatedAmtMatch = line.match(
       /^\s*(\d+(?:\.\d+)?)\s*[.\-_*=,\s]{2,}\1(?:\s*(?:into|intu|ento|intoo|rs\.?|inr|₹))?\s*$/i
@@ -672,7 +680,7 @@ function analyzeWhatsAppText(raw) {
         '$1 into $2'
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
