@@ -420,18 +420,18 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
       .replace(
-        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
       )
       .replace(
-        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
+        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
         '$1'
       )
       .replace(
-        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
-      .replace(/'/g, ' ')
+      .replace(/["']/g, ' ')
       .replace(/^[,.\]\s=+]+/, '')
       .trim();
     if (!line) continue;
@@ -696,6 +696,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
       .replace(/\(+/g, '(')
+      .replace(/\(\s*(\d+(?:\.\d+)?)\s*\(\s*$/g, '($1)')
       // Strip trailing "=lineTotal" or "Rs=340"
       .replace(/\s*\brs\s*=\s*\d+(?:\.\d+)?\s*$/i, '')
       // Strip trailing "=lineTotal" when an amount operator (into/@/*/paren) already precedes it (e.g. "17 71 into 50=100", "(83 38)*15=60", "94*@50=50")
@@ -724,9 +725,9 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
 
-    // 2a. Multiple "nums ... R/rs ... amt" segments on one line (e.g. "F,, 95,,,R,,,50" or "68.rs.125. 18.81.rs 75")
-    if (/\b(?:R|rs)\b/i.test(cleaned)) {
-      const rMatches = [...cleaned.matchAll(/([\d\s.,]+?)\s*[.,\s]*\b(?:R|rs)\b\s*[,.\s]*(\d+(?:\.\d+)?)/gi)];
+    // 2a. Multiple "nums ... R/rs ... amt" or "nums@amt rs" segments on one line (e.g. "F,, 95,,,R,,,50" or "64.59@20rs 95.46@10rs")
+    if (/\b(?:R|rs)\b|@/i.test(cleaned)) {
+      const rMatches = [...cleaned.matchAll(/([\d\s.,]+?)\s*(?:[.,\s]*\b(?:R|rs)\b|@)\s*[,.\s]*(\d+(?:\.\d+)?)(?:\s*(?:rs\.?|inr))?/gi)];
       if (rMatches.length >= 2) {
         pendingNumbers = [];
         pendingRawLines = [];
