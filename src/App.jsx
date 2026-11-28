@@ -1238,6 +1238,10 @@ export default function App() {
       }
     }
 
+    if (payload.batchSources && typeof payload.batchSources === 'object') {
+      setBatchSources((prev) => ({ ...(prev || {}), ...payload.batchSources }));
+    }
+
     const byId = new Map();
     for (const item of entriesRef.current) {
       byId.set(item.id, item);
@@ -1292,6 +1296,7 @@ export default function App() {
         entries: customEntries || entriesRef.current,
         deletedIds: [...deletedIdsRef.current].slice(-2000),
         categoryClearAt: categoryClearAtRef.current,
+        batchSources,
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, body, { retain: true, qos: 0 });
@@ -6505,7 +6510,8 @@ export default function App() {
                 borderTopRightRadius: '20px',
                 borderTop: `1px solid ${t.cardBorder}`,
                 padding: '16px',
-                maxHeight: '70%',
+                maxHeight: '88%',
+                minHeight: '58%',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '12px',
@@ -6615,8 +6621,9 @@ export default function App() {
                   overflowY: 'auto',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '7px',
-                  maxHeight: '320px',
+                  gap: '8px',
+                  flex: 1,
+                  minHeight: '180px',
                 }}
               >
                 {selectedBoxEntries.length === 0 ? (
@@ -6727,25 +6734,37 @@ export default function App() {
                             </button>
                           </div>
                         </div>
-                        {srcMsg && (
+                        {srcMsg ? (
                           <div
                             onClick={() => setExpandedEntryId(isExpanded ? null : item.id)}
                             style={{
                               borderTop: `1px dashed ${t.cardBorder}`,
-                              padding: '7px 12px',
+                              padding: '8px 12px',
                               background: 'rgba(15, 23, 42, 0.5)',
-                              fontSize: '11px',
+                              fontSize: '12px',
                               fontFamily: 'monospace',
                               color: t.textPrimary,
                               whiteSpace: 'pre-wrap',
                               wordBreak: 'break-word',
-                              lineHeight: '1.4',
+                              lineHeight: '1.45',
                               cursor: 'pointer',
-                              maxHeight: isExpanded ? '160px' : 'none',
+                              maxHeight: isExpanded ? '180px' : 'none',
                               overflowY: isExpanded ? 'auto' : 'visible',
                             }}
                           >
                             {isExpanded ? srcMsg : previewSnippet}
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              borderTop: `1px dashed ${t.cardBorder}`,
+                              padding: '6px 12px',
+                              background: 'rgba(15, 23, 42, 0.35)',
+                              fontSize: '11px',
+                              color: t.textMuted,
+                            }}
+                          >
+                            📝 मैनुअल एंट्री / पुराना डेटा (WhatsApp पर्चा उपलब्ध नहीं)
                           </div>
                         )}
                       </div>
