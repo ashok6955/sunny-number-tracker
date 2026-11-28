@@ -660,7 +660,7 @@ function analyzeWhatsAppText(raw) {
     }
 
     // 2. Clean common noise words & currency symbols
-    line = line.replace(/\s*\d?\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' into $1').trim();
+    line = line.replace(/\s*(\d*)\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' $1 into $2').trim();
 
     const repeatedAmtMatch = line.match(
       /^\s*(\d+(?:\.\d+)?)\s*[.\-_*=,\s]{2,}\1(?:\s*(?:into|intu|ento|intoo|rs\.?|inr|₹))?\s*$/i
