@@ -316,6 +316,8 @@ function analyzeWhatsAppText(raw) {
     }
   };
 
+  let lastPalatIndex = 0;
+
   for (let i = 0; i < lines.length; i++) {
     const originalLine = lines[i].trim();
     let line = originalLine;
@@ -662,6 +664,10 @@ function analyzeWhatsAppText(raw) {
     let cleaned = line
       .replace(/[₹]/g, ' ')
       .replace(
+        /(^|[\s,=*\-/.])rs\.?\s*(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|nitu)\s*[/\-.,]*\s*$/i,
+        '$1 into $2'
+      )
+      .replace(
         /(^|[\s,=*\-/.])(\d+(?:\.\d+)?)[,\s.*]*(?:into|intu|ento|intoo|nitu|rs\.?|inr|rupe|rupay|rupy)\s*[/\-.,]*\s*$/i,
         '$1 into $2'
       )
@@ -684,7 +690,20 @@ function analyzeWhatsAppText(raw) {
       .replace(/\.+$/, '')
       .trim();
 
-    if (!cleaned) continue;
+    if (!cleaned) {
+      if (hasSamePalat && results.length > lastPalatIndex) {
+        const snapshot = results.slice(lastPalatIndex);
+        for (const item of snapshot) {
+          const rev = getPalatNumber(item.number);
+          if (rev !== null) {
+            results.push({ number: rev, amount: item.amount });
+            normalResults.push({ number: rev, amount: item.amount });
+          }
+        }
+        lastPalatIndex = results.length;
+      }
+      continue;
+    }
 
     // 2a. Multiple "nums ... R/rs ... amt" segments on one line (e.g. "F,, 95,,,R,,,50" or "68.rs.125. 18.81.rs 75")
     if (/\b(?:R|rs)\b/i.test(cleaned)) {
