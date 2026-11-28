@@ -106,7 +106,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!hasHarufWord && !hasABToken && !hasAttachedSide && !hasRepeatedHarufDigits && !isSingleDigitHaruf) return null;
 
   const hasAB =
-    /(?:^|[\s.,(/]|\d)(?:ab|ba|a\s*\/\s*b|b\s*\/\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
+    /(?:^|[\s.,(/]|\d)(?:ab|ba|a\s*[./,]\s*b|b\s*[./,]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
     /(?:^|[\s.,])(?:ab|ba)[\s.,]*\d/i.test(line) ||
     (/\b(?:andar|ander)\b/i.test(line) && /\b(?:bahar|bahr)\b/i.test(line)) ||
     (/(?:अंदर|अन्दर)/.test(line) && /बाहर/.test(line));
@@ -320,7 +320,7 @@ function analyzeWhatsAppText(raw) {
 
   for (let i = 0; i < lines.length; i++) {
     const originalLine = lines[i].trim();
-    let line = originalLine;
+    let line = originalLine.normalize('NFKC');
     if (!line) continue;
 
     const lbEntry = {
@@ -391,22 +391,22 @@ function analyzeWhatsAppText(raw) {
         ' '
       )
       .replace(
-        /\b\d+(?:\.\d+)?\s*(?:टोटल|कुल|grand\s*total|total|tot|tol|ttl|tlt)\b/gi,
+        /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
         ' '
       )
       .replace(/\bin\s+to\b/gi, 'into')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
       .replace(
-        /\b(?:gb|gl|gali|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /\b(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
       )
       .replace(
-        /(\d)(?:gb|gl|gali|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
+        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
         '$1'
       )
       .replace(
-        /^(?:gb|gl|gali|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|galli|gali|dss|ds|disawar|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/'/g, ' ')
@@ -6456,7 +6456,6 @@ export default function App() {
                   value={quickBoxAmount}
                   onChange={(e) => setQuickBoxAmount(e.target.value)}
                   placeholder="Enter amount (e.g. 50)"
-                  autoFocus
                   style={{
                     flex: 1,
                     background: t.inputBg,
@@ -6483,6 +6482,29 @@ export default function App() {
                   + Add
                 </button>
               </form>
+
+              {selectedBoxEntries.length > 0 && (
+                <div
+                  style={{
+                    background: 'rgba(56, 189, 248, 0.12)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    borderRadius: '10px',
+                    padding: '8px 11px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: t.textPrimary,
+                    lineHeight: '1.45',
+                  }}
+                >
+                  <div style={{ fontSize: '11px', color: '#38bdf8', marginBottom: '2px' }}>
+                    📊 कुल हिसाब ({selectedBoxEntries.length} बार लगा):
+                  </div>
+                  <div>
+                    {selectedBoxEntries.map((x) => `₹${x.amount}`).join(' + ')} ={' '}
+                    <strong style={{ color: '#34d399' }}>₹{boxTotals[selectedBox]}</strong>
+                  </div>
+                </div>
+              )}
 
               <div
                 className="grid-scroll"
@@ -6903,7 +6925,7 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Duplicate WhatsApp Message Alert */}
+                {/* Duplicate WhatsApp Message Alert + Delete Old Parchi */}
                 {pendingConfirm.duplicateMatch && (
                   <div
                     style={{
@@ -6914,11 +6936,49 @@ export default function App() {
                       border: '1.5px solid #eab308',
                       borderRadius: '10px',
                       padding: '8px 10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '7px',
                     }}
                   >
-                    ⚠️ यह मैसेज पहले से जुड़ा हुआ है! ({pendingConfirm.duplicateMatch.category} •{' '}
-                    {pendingConfirm.duplicateMatch.time} • {pendingConfirm.duplicateMatch.count}J • ₹
-                    {pendingConfirm.duplicateMatch.total.toLocaleString('en-IN')}) — क्या आप फिर भी दोबारा जोड़ना चाहते हैं?
+                    <div>
+                      ⚠️ यह मैसेज पहले से जुड़ा हुआ है! ({pendingConfirm.duplicateMatch.category} •{' '}
+                      {pendingConfirm.duplicateMatch.time} • {pendingConfirm.duplicateMatch.count}J • ₹
+                      {pendingConfirm.duplicateMatch.total.toLocaleString('en-IN')})
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dm = pendingConfirm.duplicateMatch;
+                        const nextEntries = entries.filter((e) => e.batchId !== dm.batchId);
+                        setEntries(nextEntries);
+                        setBatchSources((prev) => {
+                          const next = { ...(prev || {}) };
+                          delete next[dm.batchId];
+                          return next;
+                        });
+                        if (syncEnabled) {
+                          pushSyncSnapshot(nextEntries);
+                        }
+                        setPendingConfirm(null);
+                        showToast(
+                          `🗑️ पुरानी पर्ची (${dm.category} • ₹${dm.total.toLocaleString('en-IN')}) सिस्टम से डिलीट हो गई`
+                        );
+                      }}
+                      style={{
+                        width: '100%',
+                        background: '#e11d48',
+                        border: 'none',
+                        color: '#ffffff',
+                        borderRadius: '8px',
+                        padding: '8px 10px',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🗑️ पुरानी पर्ची डिलीट करें (सिस्टम से हटाएं)
+                    </button>
                   </div>
                 )}
 
@@ -7562,20 +7622,24 @@ export default function App() {
                     <div
                       style={{
                         display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
+                        flexDirection: 'column',
                         gap: '6px',
-                        flexWrap: 'wrap',
                         background: t.inputBg,
                         border: `1px solid ${t.cardBorder}`,
-                        borderRadius: '10px',
-                        padding: '6px 8px',
+                        borderRadius: '12px',
+                        padding: '8px 10px',
                       }}
                     >
-                      <span style={{ fontSize: '10px', fontWeight: 800, color: t.textSecondary }}>
-                        Send to:
+                      <span style={{ fontSize: '11px', fontWeight: 800, color: t.textSecondary }}>
+                        किस घड़ी में जोड़ना है (एक से ज़्यादा चुनें):
                       </span>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(6, 1fr)',
+                          gap: '6px',
+                        }}
+                      >
                         {CATEGORIES.map((cat) => {
                           const isSel = targets.includes(cat);
                           return (
@@ -7600,18 +7664,19 @@ export default function App() {
                                 });
                               }}
                               style={{
-                                padding: '3px 8px',
-                                borderRadius: '999px',
-                                fontSize: '10px',
+                                padding: '10px 4px',
+                                minHeight: '38px',
+                                borderRadius: '9px',
+                                fontSize: '12px',
                                 fontWeight: 800,
                                 cursor: 'pointer',
                                 background: isSel ? t.accent : t.cardBg,
                                 color: isSel ? '#ffffff' : t.textSecondary,
-                                border: `1px solid ${isSel ? t.accent : t.cardBorder}`,
+                                border: `1.5px solid ${isSel ? t.accent : t.cardBorder}`,
                               }}
                             >
                               {cat}
-                              {isSel ? ' ✓' : ''}
+                              {isSel ? '✓' : ''}
                             </button>
                           );
                         })}
