@@ -1011,6 +1011,113 @@ const THEMES = {
   },
 };
 
+function extractCustomerFromText(rawText, existingCustomers = []) {
+  if (!rawText || typeof rawText !== 'string') {
+    return { matchedCustomer: null, detectedName: '', detectedPhone: '' };
+  }
+  const lines = rawText.split(/\r?\n/);
+  let detectedName = '';
+  let detectedPhone = '';
+
+  for (const rawLine of lines) {
+    const ln = rawLine.trim();
+    if (!ln) continue;
+    const waBracket = ln.match(
+      /^\[?\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\]?\s*[-–]?\s*([^:]{1,45}):\s*/i
+    );
+    if (waBracket && waBracket[1]) {
+      const cand = waBracket[1].trim();
+      if (cand && !/^\d+$/.test(cand.replace(/\s+/g, ''))) {
+        detectedName = cand;
+        break;
+      } else if (cand) {
+        detectedPhone = cand.replace(/\D/g, '').slice(-10);
+        detectedName = cand;
+        break;
+      }
+    }
+    const dashSender = ln.match(
+      /^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\s*-\s*([^:]{1,45}):\s*/i
+    );
+    if (dashSender && dashSender[1]) {
+      detectedName = dashSender[1].trim();
+      break;
+    }
+  }
+
+  if (!detectedPhone) {
+    const phoneMatch = rawText.match(/(?:^|[\s,+])(?:\+?91[\s-]?)?([6-9]\d{9})(?:\b|$)/);
+    if (phoneMatch) {
+      detectedPhone = phoneMatch[1];
+      if (!detectedName) detectedName = detectedPhone;
+    }
+  }
+
+  const normName = detectedName.trim().toLowerCase();
+  const matchedCustomer =
+    existingCustomers.find((c) => {
+      if (detectedPhone && c.phone && c.phone === detectedPhone) return true;
+      if (!normName) return false;
+      if ((c.name || '').trim().toLowerCase() === normName) return true;
+      return Array.isArray(c.aliases) && c.aliases.some((a) => a.toLowerCase() === normName);
+    }) || null;
+
+  return { matchedCustomer, detectedName, detectedPhone };
+}
+
+function getCustomerTier(customer, inactiveDaysLimit = 3) {
+  if (!customer) return 'new';
+  const lastTs = Number(customer.lastActiveAt || customer.firstSeenAt || 0);
+  const diffDays = lastTs > 0 ? Math.floor((Date.now() - lastTs) / (1000 * 60 * 60 * 24)) : 0;
+  if (diffDays > inactiveDaysLimit) return 'occasional';
+  if (customer.manualTier === 'occasional') return 'occasional';
+  if (customer.manualTier === 'daily') return 'daily';
+  const uniqueDays = Array.isArray(customer.activeDays) ? customer.activeDays.length : 0;
+  return uniqueDays >= 2 ? 'daily' : 'new';
+}
+
+function openKhataVaultDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('No IndexedDB'));
+      return;
+    }
+    const req = indexedDB.open('SunnyKhataVaultV1', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('kv')) {
+        db.createObjectStore('kv');
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveKhataVault(key, value) {
+  try {
+    const db = await openKhataVaultDB();
+    const tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(value, key);
+  } catch {
+    // ignore
+  }
+}
+
+async function loadKhataVault(key) {
+  try {
+    const db = await openKhataVaultDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction('kv', 'readonly');
+      const req = tx.objectStore('kv').get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [activeCategory, setActiveCategory] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.CATEGORY);
@@ -1074,6 +1181,31 @@ export default function App() {
   const [plCopied, setPlCopied] = useState(false);
   const [editingPlCats, setEditingPlCats] = useState({});
   const [motiSelectedNums, setMotiSelectedNums] = useState([]);
+  const [customers, setCustomers] = useState(() => {
+    try {
+      const raw = localStorage.getItem('sunny_customers_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customerBatches, setCustomerBatches] = useState(() => {
+    try {
+      const raw = localStorage.getItem('sunny_customer_batches_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [khataInactiveDays, setKhataInactiveDays] = useState(() => {
+    const n = Number(localStorage.getItem('sunny_khata_inactive_days_v1') || '3');
+    return Number.isFinite(n) && n >= 1 ? n : 3;
+  });
+  const [khataTab, setKhataTab] = useState('daily'); // 'daily' | 'new' | 'occasional' | 'pnl' | 'all'
+  const [khataSearch, setKhataSearch] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [khataNewNameInput, setKhataNewNameInput] = useState('');
+  const khataImportRef = useRef(null);
   const [batchSources, setBatchSources] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.BATCH_SOURCES);
@@ -1162,6 +1294,13 @@ export default function App() {
       localStorage.setItem('sunny_jodi_rate_v1', String(jodiRatePer10));
       localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
       localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
+      localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
+      localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
+      localStorage.setItem('sunny_khata_inactive_days_v1', String(khataInactiveDays));
+      saveKhataVault('customers', customers);
+      saveKhataVault('customerBatches', customerBatches);
+      saveKhataVault('plHistory', plHistory);
+      saveKhataVault('gameResults', gameResults);
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
       localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns));
       const backupPayload = JSON.stringify(
@@ -1183,7 +1322,35 @@ export default function App() {
     } catch {
       // ignore storage quota errors
     }
-  }, [entries, activeCategory, isLocked, inputText, columns, themeMode, chartOwnerName, failedPatterns, autoPasteEnabled, syncRoomId, syncEnabled]);
+  }, [entries, activeCategory, isLocked, inputText, columns, themeMode, chartOwnerName, failedPatterns, autoPasteEnabled, syncRoomId, syncEnabled, jodiRatePer10, gameResults, plHistory, customers, customerBatches, khataInactiveDays]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [vCust, vBatches, vPl, vRes] = await Promise.all([
+        loadKhataVault('customers'),
+        loadKhataVault('customerBatches'),
+        loadKhataVault('plHistory'),
+        loadKhataVault('gameResults'),
+      ]);
+      if (cancelled) return;
+      if (Array.isArray(vCust) && vCust.length > 0 && customers.length === 0) {
+        setCustomers(vCust);
+      }
+      if (Array.isArray(vBatches) && vBatches.length > 0 && customerBatches.length === 0) {
+        setCustomerBatches(vBatches);
+      }
+      if (Array.isArray(vPl) && vPl.length > 0 && plHistory.length === 0) {
+        setPlHistory(vPl);
+      }
+      if (vRes && typeof vRes === 'object' && Object.keys(vRes).length > 0 && Object.keys(gameResults).length === 0) {
+        setGameResults(vRes);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Free 4-Phone Live Sync via ntfy.sh (₹0, no account, real-time SSE + poll)
   const cleanSyncTopic = useMemo(() => {
@@ -1243,6 +1410,41 @@ export default function App() {
     if (payload.batchSources && typeof payload.batchSources === 'object') {
       setBatchSources((prev) => ({ ...(prev || {}), ...payload.batchSources }));
     }
+    if (Array.isArray(payload.customers) && payload.customers.length > 0) {
+      setCustomers((prev) => {
+        const map = new Map(prev.map((c) => [c.id, c]));
+        for (const rc of payload.customers) {
+          if (!rc?.id) continue;
+          const lc = map.get(rc.id);
+          if (!lc || (rc.lastActiveAt || 0) >= (lc.lastActiveAt || 0)) {
+            map.set(rc.id, rc);
+          }
+        }
+        return [...map.values()];
+      });
+    }
+    if (Array.isArray(payload.customerBatches) && payload.customerBatches.length > 0) {
+      setCustomerBatches((prev) => {
+        const map = new Map(prev.map((b) => [b.id, b]));
+        for (const rb of payload.customerBatches) {
+          if (rb?.id && !map.has(rb.id)) map.set(rb.id, rb);
+        }
+        return [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      });
+    }
+    if (Array.isArray(payload.plHistory) && payload.plHistory.length > 0) {
+      setPlHistory((prev) => {
+        const map = new Map(prev.map((h) => [h.id, h]));
+        for (const rh of payload.plHistory) {
+          if (!rh?.id) continue;
+          const lh = map.get(rh.id);
+          if (!lh || (rh.savedAt || 0) > (lh.savedAt || 0)) {
+            map.set(rh.id, rh);
+          }
+        }
+        return [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      });
+    }
 
     const byId = new Map();
     for (const item of entriesRef.current) {
@@ -1299,6 +1501,9 @@ export default function App() {
         deletedIds: [...deletedIdsRef.current].slice(-2000),
         categoryClearAt: categoryClearAtRef.current,
         batchSources,
+        customers,
+        customerBatches: customerBatches.slice(0, 600),
+        plHistory,
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, body, { retain: true, qos: 0 });
@@ -1721,21 +1926,36 @@ export default function App() {
   };
 
   // Shared helper to commit parsed entries into one or more target categories
-  const commitParsedEntries = (parsed, sourceLabel = '', rawText = '', targetCats = null) => {
+  const commitParsedEntries = (
+    parsed,
+    sourceLabel = '',
+    rawText = '',
+    targetCats = null,
+    customerSel = null
+  ) => {
     if (parsed.length === 0) return false;
     const catsToCommit =
       Array.isArray(targetCats) && targetCats.length > 0 ? targetCats : [activeCategory];
     const now = Date.now();
-    const timeStr = new Date(now).toLocaleTimeString('en-IN', {
+    const dt = new Date(now);
+    const dateKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const dateLabel = dt.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const timeStr = dt.toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
     });
     const cleanSrc = rawText && rawText.trim() ? rawText.trim() : '';
     const allNewItems = [];
     const newSources = {};
+    const committedBatchIds = [];
 
     catsToCommit.forEach((cat, cIdx) => {
       const batchId = `b-${now}-${cIdx}-${Math.random().toString(36).slice(2, 6)}`;
+      committedBatchIds.push({ cat, batchId });
       if (cleanSrc) newSources[batchId] = cleanSrc;
       parsed.forEach((item, idx) => {
         allNewItems.push({
@@ -1764,6 +1984,91 @@ export default function App() {
     const singleCatTotal = parsed.reduce((sum, item) => sum + item.amount, 0);
     setEntries((prev) => [...prev, ...allNewItems]);
     setInputText('');
+
+    // Record into Permanent Customer Khata if a customer name/id is attached
+    const selName = (customerSel?.customerName || '').trim();
+    const selPhone = (customerSel?.customerPhone || '').trim();
+    const selId = customerSel?.customerId || null;
+    if (selName || selId) {
+      let resolvedId = selId;
+      let resolvedName = selName;
+      setCustomers((prev) => {
+        const next = [...prev];
+        let idx = resolvedId ? next.findIndex((c) => c.id === resolvedId) : -1;
+        if (idx < 0 && selName) {
+          const norm = selName.toLowerCase();
+          idx = next.findIndex(
+            (c) =>
+              (c.name || '').toLowerCase() === norm ||
+              (selPhone && c.phone === selPhone) ||
+              (Array.isArray(c.aliases) && c.aliases.some((a) => a.toLowerCase() === norm))
+          );
+        }
+        const addedTotal = singleCatTotal * catsToCommit.length;
+        if (idx >= 0) {
+          const existing = next[idx];
+          resolvedId = existing.id;
+          resolvedName = existing.name;
+          const days = Array.isArray(existing.activeDays) ? [...existing.activeDays] : [];
+          if (!days.includes(dateKey)) days.push(dateKey);
+          const aliases = Array.isArray(existing.aliases) ? [...existing.aliases] : [];
+          if (selName && !aliases.some((a) => a.toLowerCase() === selName.toLowerCase())) {
+            aliases.push(selName);
+          }
+          next[idx] = {
+            ...existing,
+            phone: existing.phone || selPhone || '',
+            aliases,
+            lastActiveAt: now,
+            activeDays: days,
+            totalGamesCount: (existing.totalGamesCount || 0) + catsToCommit.length,
+            totalSaleAllTime: (existing.totalSaleAllTime || 0) + addedTotal,
+          };
+        } else {
+          resolvedId = `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
+          next.unshift({
+            id: resolvedId,
+            name: selName || selPhone,
+            aliases: selName ? [selName] : [],
+            phone: selPhone || '',
+            ratePer10: null,
+            manualTier: null,
+            firstSeenAt: now,
+            lastActiveAt: now,
+            activeDays: [dateKey],
+            totalGamesCount: catsToCommit.length,
+            totalSaleAllTime: addedTotal,
+          });
+        }
+        return next;
+      });
+
+      const finalCustId =
+        resolvedId ||
+        customers.find(
+          (c) =>
+            (selId && c.id === selId) ||
+            (selName && (c.name || '').toLowerCase() === selName.toLowerCase()) ||
+            (selPhone && c.phone === selPhone)
+        )?.id ||
+        `cust-${now}`;
+      const finalCustName = resolvedName || selName || selPhone;
+      const newCustBatches = committedBatchIds.map(({ cat, batchId }) => ({
+        id: `cb-${batchId}`,
+        batchId,
+        customerId: finalCustId,
+        customerName: finalCustName,
+        dateKey,
+        dateLabel,
+        time: timeStr,
+        category: cat,
+        items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
+        total: singleCatTotal,
+        rawText: cleanSrc,
+        createdAt: now,
+      }));
+      setCustomerBatches((prev) => [...newCustBatches, ...prev]);
+    }
 
     if (catsToCommit.length > 1) {
       showToast(
@@ -1952,12 +2257,17 @@ export default function App() {
         }
       }
     }
+    const detectedCust = extractCustomerFromText(rawText, customers);
     setPendingConfirm({
       isError: false,
       step: 1,
       viewTab: 'numbers',
       targetCategories: [activeCategory],
       duplicateMatch,
+      customerId: detectedCust.matchedCustomer?.id || null,
+      customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
+      customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
+      customerAutoDetected: Boolean(detectedCust.matchedCustomer || detectedCust.detectedName),
       results: sortedResults,
       normalResults: sortedNormal,
       specialPreviews,
@@ -2041,8 +2351,22 @@ export default function App() {
       setPendingConfirm((prev) => (prev ? { ...prev, step: 2 } : null));
       return;
     }
-    const { results, failed, sourceLabel, fromBridge, rawText, targetCategories } = pendingConfirm;
-    commitParsedEntries(results, sourceLabel, rawText, targetCategories);
+    const {
+      results,
+      failed,
+      sourceLabel,
+      fromBridge,
+      rawText,
+      targetCategories,
+      customerId,
+      customerName,
+      customerPhone,
+    } = pendingConfirm;
+    commitParsedEntries(results, sourceLabel, rawText, targetCategories, {
+      customerId,
+      customerName,
+      customerPhone,
+    });
     if (failed.length > 0) {
       const savedCount = recordFailedPatterns(failed, '');
       if (savedCount > 0) {
@@ -3665,6 +3989,68 @@ export default function App() {
                       }}
                     >
                       <button
+                        onClick={() => {
+                          setSelectedCustomerId(null);
+                          setToolsView('customer_khata');
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#7c3aed',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            📒
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
+                              कस्टमर खाता (Customer Khata)
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
+                              Daily / New ग्राहक • किसने Loss दिया • पक्का बैकअप
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span
+                            style={{
+                              background: '#f3e8ff',
+                              color: '#6d28d9',
+                              fontWeight: 800,
+                              fontSize: '12px',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                            }}
+                          >
+                            {customers.length}
+                          </span>
+                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                        </div>
+                      </button>
+
+                      <button
                         onClick={() => setToolsView('profit_loss')}
                         style={{
                           width: '100%',
@@ -5254,6 +5640,641 @@ export default function App() {
                     </div>
                   </div>
                 </>
+              ) : toolsView === 'customer_khata' ? (
+                (() => {
+                  const rateVal = Number(jodiRatePer10) || 950;
+                  const now = new Date();
+                  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+                  // Build lookup of declared results: key = `${dateKey}_${cat}` -> { resultNum, rateMult }
+                  const resultMap = new Map();
+                  plHistory.forEach((h) => {
+                    resultMap.set(`${h.dateKey}_${h.category}`, {
+                      resultNum: h.resultNum,
+                      rateMult: Number(h.rateMult) || rateVal / 10,
+                    });
+                  });
+                  CATEGORIES.forEach((cat) => {
+                    const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+                    if (r.length === 2 && !resultMap.has(`${todayKey}_${cat}`)) {
+                      resultMap.set(`${todayKey}_${cat}`, {
+                        resultNum: normalizeJodiNumber(r),
+                        rateMult: rateVal / 10,
+                      });
+                    }
+                  });
+
+                  const computeCustomerStats = (cust) => {
+                    const batches = customerBatches.filter((b) => b.customerId === cust.id);
+                    const effRateMult = cust.ratePer10 ? Number(cust.ratePer10) / 10 : null;
+                    let totalSale = 0;
+                    let totalPayout = 0;
+                    let declaredSale = 0;
+                    const byCat = {};
+                    CATEGORIES.forEach((c) => {
+                      byCat[c] = { sale: 0, payout: 0, count: 0 };
+                    });
+
+                    const enrichedBatches = batches.map((b) => {
+                      const sale = Number(b.total) || 0;
+                      totalSale += sale;
+                      if (byCat[b.category]) {
+                        byCat[b.category].sale += sale;
+                        byCat[b.category].count += 1;
+                      }
+                      const resInfo = resultMap.get(`${b.dateKey}_${b.category}`);
+                      let payout = 0;
+                      let betOnWin = 0;
+                      if (resInfo) {
+                        declaredSale += sale;
+                        const mult = effRateMult ?? resInfo.rateMult;
+                        betOnWin = (b.items || []).reduce(
+                          (s, it) => (it.number === resInfo.resultNum ? s + (Number(it.amount) || 0) : s),
+                          0
+                        );
+                        payout = Math.round(betOnWin * mult);
+                        totalPayout += payout;
+                        if (byCat[b.category]) {
+                          byCat[b.category].payout += payout;
+                        }
+                      }
+                      return {
+                        ...b,
+                        resNum: resInfo?.resultNum || null,
+                        betOnWin,
+                        payout,
+                        net: resInfo ? sale - payout : null,
+                      };
+                    });
+
+                    const tier = getCustomerTier(cust, khataInactiveDays);
+                    const net = declaredSale - totalPayout;
+                    return {
+                      cust,
+                      tier,
+                      batches: enrichedBatches,
+                      totalSale,
+                      declaredSale,
+                      totalPayout,
+                      net,
+                      byCat,
+                    };
+                  };
+
+                  const allStats = customers.map(computeCustomerStats);
+                  const dailyList = allStats.filter((s) => s.tier === 'daily');
+                  const newList = allStats.filter((s) => s.tier === 'new');
+                  const occList = allStats.filter((s) => s.tier === 'occasional');
+                  const pnlList = [...allStats].sort((a, b) => a.net - b.net);
+
+                  const q = khataSearch.trim().toLowerCase();
+                  const activeList = (
+                    khataTab === 'daily'
+                      ? dailyList
+                      : khataTab === 'new'
+                        ? newList
+                        : khataTab === 'occasional'
+                          ? occList
+                          : khataTab === 'pnl'
+                            ? pnlList
+                            : allStats
+                  ).filter(
+                    (s) =>
+                      !q ||
+                      (s.cust.name || '').toLowerCase().includes(q) ||
+                      (s.cust.phone || '').includes(q)
+                  );
+
+                  const selectedStats = selectedCustomerId
+                    ? allStats.find((s) => s.cust.id === selectedCustomerId) || null
+                    : null;
+
+                  const exportKhataBackup = () => {
+                    const payload = JSON.stringify(
+                      {
+                        version: 1,
+                        exportedAt: new Date().toISOString(),
+                        customers,
+                        customerBatches,
+                        plHistory,
+                        gameResults,
+                        jodiRatePer10,
+                        khataInactiveDays,
+                      },
+                      null,
+                      2
+                    );
+                    const blob = new Blob([payload], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `sunny-khata-backup-${todayKey}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    showToast('📥 पूरा खाता बैकअप डाउनलोड हो गया ✓');
+                  };
+
+                  const handleImportBackup = (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      try {
+                        const data = JSON.parse(String(reader.result || '{}'));
+                        if (Array.isArray(data.customers)) {
+                          setCustomers((prev) => {
+                            const map = new Map(prev.map((c) => [c.id, c]));
+                            data.customers.forEach((c) => {
+                              if (c?.id) map.set(c.id, c);
+                            });
+                            return [...map.values()];
+                          });
+                        }
+                        if (Array.isArray(data.customerBatches)) {
+                          setCustomerBatches((prev) => {
+                            const map = new Map(prev.map((b) => [b.id, b]));
+                            data.customerBatches.forEach((b) => {
+                              if (b?.id) map.set(b.id, b);
+                            });
+                            return [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                          });
+                        }
+                        if (Array.isArray(data.plHistory)) {
+                          setPlHistory((prev) => {
+                            const map = new Map(prev.map((h) => [h.id, h]));
+                            data.plHistory.forEach((h) => {
+                              if (h?.id) map.set(h.id, h);
+                            });
+                            return [...map.values()];
+                          });
+                        }
+                        showToast('✅ बैकअप से पूरा खाता रीस्टोर हो गया!');
+                      } catch {
+                        showToast('❌ बैकअप फाइल सही नहीं है');
+                      }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = '';
+                  };
+
+                  const addManualCustomer = () => {
+                    const nm = khataNewNameInput.trim();
+                    if (!nm) return;
+                    const exists = customers.some(
+                      (c) => (c.name || '').trim().toLowerCase() === nm.toLowerCase()
+                    );
+                    if (exists) {
+                      showToast('यह कस्टमर पहले से जुड़ा है');
+                      return;
+                    }
+                    const nowTs = Date.now();
+                    const digitsOnly = nm.replace(/\D/g, '');
+                    setCustomers((prev) => [
+                      {
+                        id: `cust-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+                        name: nm,
+                        aliases: [nm],
+                        phone: digitsOnly.length === 10 ? digitsOnly : '',
+                        ratePer10: null,
+                        manualTier: null,
+                        firstSeenAt: nowTs,
+                        lastActiveAt: nowTs,
+                        activeDays: [],
+                        totalGamesCount: 0,
+                        totalSaleAllTime: 0,
+                      },
+                      ...prev,
+                    ]);
+                    setKhataNewNameInput('');
+                    showToast(`👤 ${nm} कस्टमर जुड़ गया ✓`);
+                  };
+
+                  if (selectedStats) {
+                    const { cust, tier, batches, totalSale, totalPayout, net, byCat } = selectedStats;
+                    const tierLabel =
+                      tier === 'daily' ? '🔥 Daily' : tier === 'new' ? '🆕 New' : '⏳ कभी-कभार';
+                    return (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <button
+                              onClick={() => setSelectedCustomerId(null)}
+                              style={{
+                                background: t.inputBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                color: t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 7px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <ArrowLeft size={15} />
+                            </button>
+                            <div>
+                              <h2 style={{ fontSize: '15px', fontWeight: 800, color: t.textPrimary }}>
+                                👤 {cust.name}
+                              </h2>
+                              <p style={{ fontSize: '11px', color: t.textSecondary }}>
+                                {tierLabel} • {(cust.activeDays || []).length} दिन खेले • {batches.length} पर्ची
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Manual Tier Override */}
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          {[
+                            { k: null, label: 'Auto' },
+                            { k: 'daily', label: '🔥 Daily में रखें' },
+                            { k: 'occasional', label: '⏳ कभी-कभार' },
+                          ].map((opt) => {
+                            const active = (cust.manualTier ?? null) === opt.k;
+                            return (
+                              <button
+                                key={String(opt.k)}
+                                onClick={() =>
+                                  setCustomers((prev) =>
+                                    prev.map((c) => (c.id === cust.id ? { ...c, manualTier: opt.k } : c))
+                                  )
+                                }
+                                style={{
+                                  flex: 1,
+                                  background: active ? '#7c3aed' : t.inputBg,
+                                  border: `1px solid ${active ? '#7c3aed' : t.cardBorder}`,
+                                  color: active ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '8px',
+                                  padding: '6px 4px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Customer Lifetime P&L Summary */}
+                        <div
+                          style={{
+                            background: net >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)',
+                            border: `1px solid ${net >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'}`,
+                            borderRadius: '12px',
+                            padding: '10px 12px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '11px', color: t.textSecondary }}>
+                              Total Sale: ₹{totalSale.toLocaleString('en-IN')}
+                            </div>
+                            <div style={{ fontSize: '11px', color: t.textSecondary }}>
+                              Jodi Lagi (Payout): ₹{totalPayout.toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right' }}>
+                            <div style={{ fontSize: '16px', fontWeight: 900, color: net >= 0 ? '#34d399' : '#fb7185' }}>
+                              {net >= 0 ? '+₹' : '-₹'}
+                              {Math.abs(net).toLocaleString('en-IN')}
+                            </div>
+                            <div style={{ fontSize: '10px', fontWeight: 700, color: net >= 0 ? '#34d399' : '#fb7185' }}>
+                              {net >= 0 ? 'आपको PROFIT' : 'आपको LOSS'}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 6-Game Matrix (shows which games played vs skipped) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                          {CATEGORIES.map((cat) => {
+                            const info = byCat[cat];
+                            return (
+                              <div
+                                key={cat}
+                                style={{
+                                  background: t.inputBg,
+                                  border: `1px solid ${info.count > 0 ? '#38bdf8' : t.cardBorder}`,
+                                  borderRadius: '9px',
+                                  padding: '6px 8px',
+                                }}
+                              >
+                                <div style={{ fontSize: '11px', fontWeight: 800, color: info.count > 0 ? '#38bdf8' : t.textMuted }}>
+                                  {cat} ({info.count})
+                                </div>
+                                <div style={{ fontSize: '11px', fontWeight: 700, color: t.textPrimary }}>
+                                  {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'नहीं खेला'}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Customer Parcha History */}
+                        <div
+                          className="grid-scroll"
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '280px' }}
+                        >
+                          {batches.length === 0 ? (
+                            <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
+                              अभी इस कस्टमर की कोई पर्ची नहीं जुड़ी है।
+                            </p>
+                          ) : (
+                            batches.map((b) => (
+                              <div
+                                key={b.id}
+                                style={{
+                                  flexShrink: 0,
+                                  background: t.inputBg,
+                                  border: `1px solid ${t.cardBorder}`,
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                  fontSize: '11px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                                  <span style={{ color: '#38bdf8' }}>
+                                    {b.category} • {b.dateLabel} ({b.time})
+                                  </span>
+                                  <span style={{ color: t.textPrimary }}>₹{Number(b.total).toLocaleString('en-IN')}</span>
+                                </div>
+                                {b.resNum && (
+                                  <div
+                                    style={{
+                                      marginTop: '3px',
+                                      fontWeight: 800,
+                                      color: b.net >= 0 ? '#34d399' : '#fb7185',
+                                    }}
+                                  >
+                                    Result [{b.resNum}] • Lagi: ₹{b.payout.toLocaleString('en-IN')} • Net:{' '}
+                                    {b.net >= 0 ? '+₹' : '-₹'}
+                                    {Math.abs(b.net).toLocaleString('en-IN')}
+                                  </div>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    );
+                  }
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#a78bfa' }}>
+                              📒 कस्टमर खाता ({customers.length})
+                            </h2>
+                            <p style={{ fontSize: '10px', color: t.textSecondary }}>
+                              पक्का डेटाबेस • Clear करने पर भी सुरक्षित
+                            </p>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '5px' }}>
+                          <button
+                            onClick={exportKhataBackup}
+                            style={{
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              border: '1px solid rgba(16, 185, 129, 0.45)',
+                              color: '#34d399',
+                              borderRadius: '7px',
+                              padding: '5px 8px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            📥 बैकअप
+                          </button>
+                          <button
+                            onClick={() => khataImportRef.current?.click()}
+                            style={{
+                              background: 'rgba(56, 189, 248, 0.16)',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              color: '#38bdf8',
+                              borderRadius: '7px',
+                              padding: '5px 8px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            📤 रीस्टोर
+                          </button>
+                          <input
+                            ref={khataImportRef}
+                            type="file"
+                            accept=".json,application/json"
+                            onChange={handleImportBackup}
+                            style={{ display: 'none' }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Auto-Move Inactivity Timeframe */}
+                      <div
+                        style={{
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          borderRadius: '10px',
+                          padding: '7px 10px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
+                          ⏳ काम न आए तो कभी-कभार में भेजें:
+                        </span>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          {[2, 3, 5, 7].map((d) => (
+                            <button
+                              key={d}
+                              onClick={() => setKhataInactiveDays(d)}
+                              style={{
+                                background: khataInactiveDays === d ? '#7c3aed' : t.cardBg,
+                                border: `1px solid ${khataInactiveDays === d ? '#7c3aed' : t.cardBorder}`,
+                                color: khataInactiveDays === d ? '#ffffff' : t.textPrimary,
+                                borderRadius: '6px',
+                                padding: '3px 7px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {d} दिन
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Quick Add + Search */}
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type="text"
+                          value={khataNewNameInput}
+                          onChange={(e) => setKhataNewNameInput(e.target.value)}
+                          placeholder="नया कस्टमर नाम/नंबर..."
+                          style={{
+                            flex: 1,
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            color: t.textPrimary,
+                            borderRadius: '8px',
+                            padding: '7px 10px',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                        <button
+                          onClick={addManualCustomer}
+                          style={{
+                            background: '#7c3aed',
+                            border: 'none',
+                            color: '#ffffff',
+                            borderRadius: '8px',
+                            padding: '7px 12px',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          + जोड़ें
+                        </button>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={khataSearch}
+                        onChange={(e) => setKhataSearch(e.target.value)}
+                        placeholder="🔍 कस्टमर खोजें..."
+                        style={{
+                          width: '100%',
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          color: t.textPrimary,
+                          borderRadius: '8px',
+                          padding: '7px 10px',
+                          fontSize: '12px',
+                          outline: 'none',
+                        }}
+                      />
+
+                      {/* Smart Tabs */}
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {[
+                          { id: 'daily', label: `🔥 Daily (${dailyList.length})` },
+                          { id: 'new', label: `🆕 New (${newList.length})` },
+                          { id: 'occasional', label: `⏳ कभी-कभार (${occList.length})` },
+                          { id: 'pnl', label: '📊 Loss/Profit' },
+                          { id: 'all', label: `सभी (${allStats.length})` },
+                        ].map((tab) => {
+                          const active = khataTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              onClick={() => setKhataTab(tab.id)}
+                              style={{
+                                background: active ? '#7c3aed' : t.inputBg,
+                                border: `1px solid ${active ? '#7c3aed' : t.cardBorder}`,
+                                color: active ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 8px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Customer List */}
+                      <div
+                        className="grid-scroll"
+                        style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '290px' }}
+                      >
+                        {activeList.length === 0 ? (
+                          <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
+                            इस लिस्ट में अभी कोई कस्टमर नहीं है।
+                          </p>
+                        ) : (
+                          activeList.map((s) => {
+                            const isP = s.net >= 0;
+                            return (
+                              <button
+                                key={s.cust.id}
+                                onClick={() => setSelectedCustomerId(s.cust.id)}
+                                style={{
+                                  flexShrink: 0,
+                                  width: '100%',
+                                  textAlign: 'left',
+                                  background: t.inputBg,
+                                  border: `1px solid ${s.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.45)') : t.cardBorder}`,
+                                  borderRadius: '10px',
+                                  padding: '9px 11px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                                    👤 {s.cust.name}
+                                  </div>
+                                  <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                    {(s.cust.activeDays || []).length} दिन • {s.batches.length} पर्ची • Sale ₹
+                                    {s.totalSale.toLocaleString('en-IN')}
+                                  </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  {s.declaredSale > 0 ? (
+                                    <div style={{ fontSize: '12px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
+                                      {isP ? '+₹' : '-₹'}
+                                      {Math.abs(s.net).toLocaleString('en-IN')}
+                                      <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
+                                    </div>
+                                  ) : (
+                                    <span style={{ fontSize: '11px', color: '#a78bfa', fontWeight: 700 }}>
+                                      देखें ›
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </>
+                  );
+                })()
               ) : toolsView === 'profit_loss' ? (
                 (() => {
                   const rateVal = Number(jodiRatePer10) || 0;
@@ -7224,6 +8245,126 @@ export default function App() {
                     </button>
                   </div>
                 )}
+
+                {/* Customer Khata Auto-Detect / 1-Tap Selector */}
+                <div
+                  style={{
+                    background: t.inputBg,
+                    border: `1px solid ${pendingConfirm.customerName ? '#10b981' : t.cardBorder}`,
+                    borderRadius: '11px',
+                    padding: '8px 10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 800, color: pendingConfirm.customerName ? '#34d399' : t.textSecondary }}>
+                      👤 कस्टमर खाता:{' '}
+                      {pendingConfirm.customerName
+                        ? `${pendingConfirm.customerName}${pendingConfirm.customerAutoDetected ? ' (Auto ✓)' : ''}`
+                        : 'नहीं चुना गया (वैकल्पिक)'}
+                    </span>
+                    {pendingConfirm.customerName && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingConfirm((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  customerId: null,
+                                  customerName: '',
+                                  customerPhone: '',
+                                  customerAutoDetected: false,
+                                }
+                              : null
+                          )
+                        }
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#fb7185',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        हटाएं
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', alignItems: 'center', paddingBottom: '2px' }}>
+                    <input
+                      type="text"
+                      value={pendingConfirm.customerName || ''}
+                      onChange={(e) =>
+                        setPendingConfirm((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                customerId: null,
+                                customerName: e.target.value,
+                                customerAutoDetected: false,
+                              }
+                            : null
+                        )
+                      }
+                      placeholder="नाम/नंबर लिखें..."
+                      style={{
+                        width: '125px',
+                        flexShrink: 0,
+                        background: 'rgba(15, 23, 42, 0.55)',
+                        border: `1px solid ${t.cardBorder}`,
+                        color: t.textPrimary,
+                        borderRadius: '7px',
+                        padding: '5px 8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        outline: 'none',
+                      }}
+                    />
+                    {customers.slice(0, 8).map((c) => {
+                      const active =
+                        pendingConfirm.customerId === c.id ||
+                        (pendingConfirm.customerName || '').trim().toLowerCase() ===
+                          (c.name || '').trim().toLowerCase();
+                      return (
+                        <button
+                          key={`chip-${c.id}`}
+                          type="button"
+                          onClick={() =>
+                            setPendingConfirm((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    customerId: c.id,
+                                    customerName: c.name,
+                                    customerPhone: c.phone || '',
+                                    customerAutoDetected: false,
+                                  }
+                                : null
+                            )
+                          }
+                          style={{
+                            flexShrink: 0,
+                            background: active ? '#10b981' : t.cardBg,
+                            border: `1px solid ${active ? '#10b981' : t.cardBorder}`,
+                            color: active ? '#052e16' : t.textPrimary,
+                            borderRadius: '999px',
+                            padding: '4px 9px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 {/* Big Total Match & Game Total Card */}
                 <div
