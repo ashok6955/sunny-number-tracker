@@ -1384,6 +1384,7 @@ export default function App() {
     }
   })());
   const skipNextPushRef = useRef(false);
+  const skipNextResultsPushRef = useRef(false);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const [toast, setToast] = useState('');
@@ -1637,14 +1638,42 @@ export default function App() {
     if (Array.isArray(payload.plHistory) && payload.plHistory.length > 0) {
       setPlHistory((prev) => {
         const map = new Map(prev.map((h) => [h.id, h]));
+        let plChanged = false;
         for (const rh of payload.plHistory) {
           if (!rh?.id) continue;
           const lh = map.get(rh.id);
           if (!lh || (rh.savedAt || 0) > (lh.savedAt || 0)) {
             map.set(rh.id, rh);
+            plChanged = true;
           }
         }
-        return [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        if (plChanged) skipNextResultsPushRef.current = true;
+        return plChanged ? [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)) : prev;
+      });
+    }
+    if (
+      payload.gameResults &&
+      typeof payload.gameResults === 'object' &&
+      (!payload.gameResultsDate || payload.gameResultsDate === getTodayDateKey())
+    ) {
+      setGameResults((prev) => {
+        let resChanged = false;
+        const next = { ...(prev || {}) };
+        for (const cat of CATEGORIES) {
+          if (cat in payload.gameResults) {
+            const val = payload.gameResults[cat];
+            if (next[cat] !== val) {
+              if (val === undefined || val === null || val === '') {
+                delete next[cat];
+              } else {
+                next[cat] = val;
+              }
+              resChanged = true;
+            }
+          }
+        }
+        if (resChanged) skipNextResultsPushRef.current = true;
+        return resChanged ? next : prev;
       });
     }
     if (Array.isArray(payload.copiedSlips) && payload.copiedSlips.length > 0) {
@@ -1728,6 +1757,8 @@ export default function App() {
         customers,
         customerBatches: customerBatches.slice(0, 250),
         plHistory,
+        gameResults,
+        gameResultsDate: getTodayDateKey(),
         copiedSlips: copiedSlips.slice(0, 100),
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
@@ -1743,7 +1774,7 @@ export default function App() {
     }
   };
 
-  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = []) => {
+  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = [], extraMeta = {}) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
     try {
@@ -1757,6 +1788,7 @@ export default function App() {
         customerBatches: extraBatches,
         copiedSlips: extraCopiedSlips,
         deletedIds: extraDeletedIds,
+        ...extraMeta,
       });
       mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
     } catch {
@@ -1803,6 +1835,24 @@ export default function App() {
     }, 80);
     return () => clearTimeout(timer);
   }, [entries, syncEnabled, cleanSyncTopic]);
+
+  // Push gameResults & plHistory changes immediately across all 4 phones
+  useEffect(() => {
+    if (!syncEnabled || !cleanSyncTopic) return;
+    if (skipNextResultsPushRef.current) {
+      skipNextResultsPushRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      pushDeltaSync([], {}, [], [], [], [], {
+        gameResults,
+        gameResultsDate: getTodayDateKey(),
+        plHistory,
+      });
+      pushSyncSnapshot(entriesRef.current);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [gameResults, plHistory, syncEnabled, cleanSyncTopic]);
 
   // Real-time SSE listener + 24/7 native background service sync
   const prevSyncEnabledRef = useRef(syncEnabled);
@@ -6963,9 +7013,37 @@ export default function App() {
                                     <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
                                       {a.cust.name || a.cust.phone}
                                     </div>
-                                    {a.cust.phone && a.cust.name !== a.cust.phone && (
-                                      <div style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
-                                        {a.cust.phone}
+                                    {a.cust.phone && (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                        {a.cust.name !== a.cust.phone && (
+                                          <span style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
+                                            {a.cust.phone}
+                                          </span>
+                                        )}
+                                        <span
+                                          role="button"
+                                          tabIndex={0}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            navigator.clipboard?.writeText(a.cust.phone).catch(() => {});
+                                            showToast(`📋 Copied ${a.cust.phone}`);
+                                          }}
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px',
+                                            fontSize: '9.5px',
+                                            fontWeight: 800,
+                                            color: '#38bdf8',
+                                            background: 'rgba(56, 189, 248, 0.14)',
+                                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                                            borderRadius: '5px',
+                                            padding: '2px 6px',
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          <Copy size={10} /> Copy
+                                        </span>
                                       </div>
                                     )}
                                   </div>
@@ -7381,9 +7459,36 @@ export default function App() {
                               <h2 style={{ fontSize: '15px', fontWeight: 800, color: t.textPrimary }}>
                                 {disp.primary}
                               </h2>
-                              {disp.subPhone && (
-                                <div style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700 }}>
-                                  📞 {disp.subPhone}
+                              {(disp.subPhone || cust.phone) && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                  {disp.subPhone && (
+                                    <span style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700 }}>
+                                      📞 {disp.subPhone}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const numToCopy = cust.phone || disp.subPhone;
+                                      navigator.clipboard?.writeText(numToCopy).catch(() => {});
+                                      showToast(`📋 Copied ${numToCopy}`);
+                                    }}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                      color: '#38bdf8',
+                                      background: 'rgba(56, 189, 248, 0.14)',
+                                      border: '1px solid rgba(56, 189, 248, 0.45)',
+                                      borderRadius: '6px',
+                                      padding: '2px 7px',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <Copy size={11} /> Copy
+                                  </button>
                                 </div>
                               )}
                               <p style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
