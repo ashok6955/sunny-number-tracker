@@ -1912,7 +1912,12 @@ export default function App() {
         ]);
         if (syncEnabled) setSyncStatus('live');
         if (showNotice) {
-          showToast(`🔄 Sync refreshed (Connected: ${connectedCount})`);
+          pushSyncSnapshot(entriesRef.current);
+          const allEnts = entriesRef.current || [];
+          for (let idx = 0; idx < allEnts.length; idx += 400) {
+            pushDeltaSync(allEnts.slice(idx, idx + 400));
+          }
+          showToast(`🔄 Full Sync pushed (${allEnts.length} entries • Connected: ${connectedCount})`);
         }
         return;
       }
@@ -5094,55 +5099,6 @@ export default function App() {
                       </button>
 
                       <button
-                        onClick={() => setToolsView('cloud_backup')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#059669',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            ☁️
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Cloud Auto-Backup (5:30 AM)
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              {driveStatus.connected
-                                ? `Google Drive: ${driveStatus.account}`
-                                : oneDriveStatus.connected
-                                  ? `OneDrive: ${oneDriveStatus.account}`
-                                  : 'Connect Google Drive or OneDrive'}
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
                         onClick={() => setToolsView('moti_jodi')}
                         style={{
                           width: '100%',
@@ -5421,55 +5377,6 @@ export default function App() {
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
                               Download clean chart image for WhatsApp
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('cloud_backup')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#059669',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            ☁️
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Cloud Auto-Backup (5:30 AM)
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              {driveStatus.connected
-                                ? `Google Drive: ${driveStatus.account}`
-                                : oneDriveStatus.connected
-                                  ? `OneDrive: ${oneDriveStatus.account}`
-                                  : 'Connect Google Drive or OneDrive'}
                             </div>
                           </div>
                         </div>
@@ -9005,6 +8912,61 @@ export default function App() {
                           })}
                         </div>
 
+                        {/* Professional KPI Summary Grid */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                          {[
+                            { label: 'Total', val: allStats.length, sub: 'Customers', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.12)', tab: 'all' },
+                            { label: 'Daily', val: dailyList.length, sub: 'Regular', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.12)', tab: 'daily' },
+                            { label: 'Profit', val: profitCustList.length, sub: `+₹${profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}`, color: '#34d399', bg: 'rgba(16, 185, 129, 0.12)', tab: 'profit_cust' },
+                            { label: 'Loss', val: lossCustList.length, sub: `-₹${Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}`, color: '#fb7185', bg: 'rgba(244, 63, 94, 0.12)', tab: 'loss_cust' },
+                          ].map((k) => (
+                            <button
+                              key={k.label}
+                              type="button"
+                              onClick={() => setKhataTab(k.tab)}
+                              style={{
+                                background: k.bg,
+                                border: `1px solid ${khataTab === k.tab ? k.color : t.cardBorder}`,
+                                borderRadius: '9px',
+                                padding: '6px 5px',
+                                textAlign: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ fontSize: '9.5px', fontWeight: 800, color: k.color }}>{k.label}</div>
+                              <div style={{ fontSize: '14px', fontWeight: 900, color: t.textPrimary }}>{k.val}</div>
+                              <div style={{ fontSize: '9px', fontWeight: 700, color: k.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k.sub}</div>
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Game Filter Bar (Filter players by DB, SG, FD, GB, GL, DS) */}
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: t.textSecondary }}>Game:</span>
+                          {['ALL', ...CATEGORIES].map((cat) => {
+                            const active = khataPnlGame === cat;
+                            return (
+                              <button
+                                key={`kf-${cat}`}
+                                type="button"
+                                onClick={() => setKhataPnlGame(cat)}
+                                style={{
+                                  background: active ? '#0ea5e9' : t.inputBg,
+                                  border: `1px solid ${active ? '#0ea5e9' : t.cardBorder}`,
+                                  color: active ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '7px',
+                                  padding: '3px 8px',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {cat === 'ALL' ? 'All Games' : cat}
+                              </button>
+                            );
+                          })}
+                        </div>
+
                         {/* Clean Simple Tabs */}
                         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                           {[
@@ -9675,17 +9637,26 @@ export default function App() {
                         })()
                       ) : (
                         /* Customer List */
+                        (() => {
+                          const gameFilteredList =
+                            khataPnlGame === 'ALL'
+                              ? activeList
+                              : activeList.filter((s) => (s.byCat?.[khataPnlGame]?.count || 0) > 0);
+                          return (
                         <div
                           className="grid-scroll"
                           style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: '240px' }}
                         >
-                          {activeList.length === 0 ? (
+                          {gameFilteredList.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
-                              No customers in this list.
+                              {khataPnlGame === 'ALL' ? 'No customers in this list.' : `No players played ${khataPnlGame} in this tab.`}
                             </p>
                           ) : (
-                            activeList.map((s) => {
-                              const isP = s.net >= 0;
+                            gameFilteredList.map((s) => {
+                              const gInfo = khataPnlGame !== 'ALL' ? s.byCat?.[khataPnlGame] : null;
+                              const dispNet = gInfo && gInfo.declaredSale > 0 ? gInfo.declaredSale - gInfo.payout : s.net;
+                              const dispSale = gInfo ? gInfo.sale : s.totalSale;
+                              const isP = dispNet >= 0;
                               const disp = getCustDisplay(s.cust);
                               const tierTag =
                                 s.tier === 'daily' ? 'Daily' : s.tier === 'new' ? 'New' : 'Occasional';
@@ -9701,20 +9672,25 @@ export default function App() {
                                     textAlign: 'left',
                                     background: t.inputBg,
                                     border: `1px solid ${s.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : t.cardBorder}`,
-                                    borderRadius: '11px',
-                                    padding: '10px 12px',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                      <span style={{ fontSize: '13.5px', fontWeight: 800, color: t.textPrimary }}>
-                                        {disp.primary}
+                                  borderRadius: '11px',
+                                  padding: '10px 12px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: '13.5px', fontWeight: 800, color: t.textPrimary }}>
+                                      {disp.primary}
+                                    </span>
+                                    {gInfo && (
+                                      <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#38bdf8', background: 'rgba(56,189,248,0.14)', borderRadius: '5px', padding: '1px 5px' }}>
+                                        {khataPnlGame}: ₹{dispSale.toLocaleString('en-IN')}
                                       </span>
+                                    )}
                                       <span
                                         style={{
                                           fontSize: '9.5px',
@@ -9744,10 +9720,10 @@ export default function App() {
                                     </div>
                                   </div>
                                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                    {s.declaredSale > 0 ? (
+                                    {(gInfo ? gInfo.declaredSale > 0 : s.declaredSale > 0) ? (
                                       <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
                                         {isP ? '+₹' : '-₹'}
-                                        {Math.abs(s.net).toLocaleString('en-IN')}
+                                        {Math.abs(dispNet).toLocaleString('en-IN')}
                                         <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
                                       </div>
                                     ) : (
@@ -9761,6 +9737,8 @@ export default function App() {
                             })
                           )}
                         </div>
+                          );
+                        })()
                       )}
                     </>
                   );
