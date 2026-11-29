@@ -1551,11 +1551,18 @@ export default function App() {
     let changed = false;
 
     if (Array.isArray(payload.deletedIds)) {
+      let deletedAdded = false;
       for (const id of payload.deletedIds) {
         if (!deletedIdsRef.current.has(id)) {
           deletedIdsRef.current.add(id);
+          deletedAdded = true;
           changed = true;
         }
+      }
+      if (deletedAdded) {
+        setCopiedSlips((prev) =>
+          prev.filter((s) => s && !deletedIdsRef.current.has(s.id) && !(s.batchId && deletedIdsRef.current.has(s.batchId)))
+        );
       }
     }
 
@@ -1728,7 +1735,7 @@ export default function App() {
     }
   };
 
-  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = []) => {
+  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = []) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
     try {
@@ -1741,6 +1748,7 @@ export default function App() {
         customers: extraCustomers,
         customerBatches: extraBatches,
         copiedSlips: extraCopiedSlips,
+        deletedIds: extraDeletedIds,
       });
       mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
     } catch {
@@ -2779,8 +2787,16 @@ export default function App() {
     const detectedCust = extractCustomerFromText(rawText, customers);
     // Create History record immediately on copy/paste (marked Pending unless already in Jantri Box)
     const copyNow = Date.now();
-    const copySlipId = `cs-${copyNow}-${Math.random().toString(36).slice(2, 6)}`;
-    if (!duplicateMatch) {
+    const recentExistingSlip = copiedSlips.find(
+      (s) =>
+        s &&
+        !s.batchId &&
+        s.category === activeCategory &&
+        (s.rawText || '').trim() === trimmedIncoming &&
+        copyNow - (s.createdAt || 0) < 15000
+    );
+    const copySlipId = recentExistingSlip?.id || `cs-${copyNow}-${Math.random().toString(36).slice(2, 6)}`;
+    if (!duplicateMatch && !recentExistingSlip) {
       const copyTimeStr = new Date(copyNow).toLocaleTimeString('en-IN', {
         hour: '2-digit',
         minute: '2-digit',
@@ -2803,9 +2819,10 @@ export default function App() {
       setCopiedSlips((prev) => {
         const isRecentDup = prev.some(
           (s) =>
-            s.category === activeCategory &&
-            (s.rawText || '').trim() === trimmedIncoming &&
-            copyNow - (s.createdAt || 0) < 15000
+            s.id === copySlipId ||
+            (s.category === activeCategory &&
+              (s.rawText || '').trim() === trimmedIncoming &&
+              copyNow - (s.createdAt || 0) < 15000)
         );
         if (isRecentDup) return prev;
         pushDeltaSync([], {}, [], [], [copySlipObj]);
@@ -2976,12 +2993,27 @@ export default function App() {
   };
 
   const handleCancelPendingAdd = () => {
-    const raw = pendingConfirm?.rawText || '';
+    const raw = (pendingConfirm?.rawText || '').trim();
     const cancelSlipId = pendingConfirm?.copySlipId;
-    if (cancelSlipId) {
-      deletedIdsRef.current.add(cancelSlipId);
+    const removedIds = [];
+    if (cancelSlipId) removedIds.push(cancelSlipId);
+    setCopiedSlips((prev) =>
+      prev.filter((s) => {
+        if (!s) return false;
+        const matchId = cancelSlipId && s.id === cancelSlipId;
+        const matchUnlinkedRaw = !s.batchId && raw && (s.rawText || '').trim() === raw;
+        if (matchId || matchUnlinkedRaw) {
+          removedIds.push(s.id);
+          return false;
+        }
+        return true;
+      })
+    );
+    const uniqueRemoved = [...new Set(removedIds)];
+    if (uniqueRemoved.length > 0) {
+      for (const rid of uniqueRemoved) deletedIdsRef.current.add(rid);
       persistSyncMeta();
-      setCopiedSlips((prev) => prev.filter((s) => s && s.id !== cancelSlipId));
+      pushDeltaSync([], {}, [], [], [], uniqueRemoved);
     }
     if (window.SunnyNativeBridge?.markClipHandled) {
       window.SunnyNativeBridge.markClipHandled(raw);
