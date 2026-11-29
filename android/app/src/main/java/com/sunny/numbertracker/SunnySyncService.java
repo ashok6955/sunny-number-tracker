@@ -203,7 +203,7 @@ public class SunnySyncService extends Service {
                     activeSocket = null;
                 }
                 if (running) {
-                    try { Thread.sleep(4000); } catch (InterruptedException ignored) { break; }
+                    try { Thread.sleep(1500); } catch (InterruptedException ignored) { break; }
                 }
             }
         });
@@ -303,7 +303,7 @@ public class SunnySyncService extends Service {
         varAndPayload.write(4); // Protocol level 3.1.1
         varAndPayload.write(0x02); // Clean session
         varAndPayload.write(0);
-        varAndPayload.write(120); // Keepalive 120s
+        varAndPayload.write(45); // Keepalive 45s for faster dead-socket detection
         writeMqttString(varAndPayload, clientId);
         return wrapMqttPacket(0x10, varAndPayload.toByteArray());
     }

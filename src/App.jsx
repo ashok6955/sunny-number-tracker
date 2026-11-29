@@ -737,9 +737,9 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
 
-    // 2a. Multiple "nums ... R/rs ... amt" or "nums@amt rs" segments on one line (e.g. "F,, 95,,,R,,,50" or "64.59@20rs 95.46@10rs")
-    if (/\b(?:R|rs)\b|@/i.test(cleaned)) {
-      const rMatches = [...cleaned.matchAll(/([\d\s.,]+?)\s*(?:[.,\s]*\b(?:R|rs)\b|@)\s*[,.\s]*(\d+(?:\.\d+)?)(?:\s*(?:rs\.?|inr))?/gi)];
+    // 2a. Multiple "nums ... R/rs/@/# ... amt" segments on one line (e.g. "F,, 95,,,R,,,50", "64.59@20rs 95.46@10rs", "28#150 48-8*77# 8")
+    if (/\b(?:R|rs)\b|@|#/i.test(cleaned)) {
+      const rMatches = [...cleaned.matchAll(/([\d\s.,*\-]+?)\s*(?:[.,\s]*\b(?:R|rs)\b|@|#)\s*[,.\s]*(\d+(?:\.\d+)?)(?:\s*(?:rs\.?|inr))?/gi)];
       if (rMatches.length >= 2) {
         pendingNumbers = [];
         pendingRawLines = [];
@@ -1683,7 +1683,7 @@ export default function App() {
     const isDeltaOrKhata = payload.type === 'SUNNY_DELTA_V1' || payload.type === 'SUNNY_KHATA_V1';
     const localHasExtra = !isDeltaOrKhata && filtered.some((item) => !remoteIds.has(item.id));
     if (localHasExtra) {
-      setTimeout(() => pushSyncSnapshot(filtered), 400);
+      setTimeout(() => pushSyncSnapshot(filtered), 120);
     }
 
     if (changed || byId.size !== prevCount || filtered.length !== entriesRef.current.length) {
@@ -1793,7 +1793,7 @@ export default function App() {
     }
     const timer = setTimeout(() => {
       pushSyncSnapshot(entries);
-    }, 250);
+    }, 80);
     return () => clearTimeout(timer);
   }, [entries, syncEnabled, cleanSyncTopic]);
 
@@ -1852,8 +1852,8 @@ export default function App() {
     const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
       clientId: `sunny_web_${deviceId}_${Math.random().toString(16).slice(2, 6)}`,
       clean: true,
-      reconnectPeriod: 3000,
-      connectTimeout: 10000,
+      reconnectPeriod: 1000,
+      connectTimeout: 8000,
     });
     mqttClientRef.current = client;
 
@@ -1910,7 +1910,7 @@ export default function App() {
         if (pid !== deviceId && now - ts < 120000) active++;
       }
       setConnectedCount(active);
-    }, 35000);
+    }, 15000);
 
     const handleResumeSync = () => {
       if (document.visibilityState === 'visible') {
@@ -1921,6 +1921,15 @@ export default function App() {
           }
         } catch {
           // ignore
+        }
+        if (mqttClientRef.current && !mqttClientRef.current.connected) {
+          try {
+            mqttClientRef.current.reconnect();
+          } catch {
+            // ignore
+          }
+        } else if (pendingPushRef.current && entriesRef.current.length > 0) {
+          pushSyncSnapshot(entriesRef.current);
         }
         sendHeartbeat();
       }
@@ -3015,6 +3024,7 @@ export default function App() {
       for (const rid of uniqueRemoved) deletedIdsRef.current.add(rid);
       persistSyncMeta();
       pushDeltaSync([], {}, [], [], [], uniqueRemoved);
+      setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
     }
     if (window.SunnyNativeBridge?.markClipHandled) {
       window.SunnyNativeBridge.markClipHandled(raw);
@@ -9951,17 +9961,59 @@ export default function App() {
                         </p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => setToolsView(null)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: t.textSecondary,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <X size={20} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {filteredHistoryTransactions.some((x) => x.inBox === false) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pendingTxs = filteredHistoryTransactions.filter((x) => x.inBox === false);
+                            const rmIds = [];
+                            pendingTxs.forEach((ptx) => {
+                              if (ptx.copySlipId) rmIds.push(ptx.copySlipId);
+                              if (ptx.batchId) rmIds.push(ptx.batchId);
+                            });
+                            copiedSlips.forEach((s) => {
+                              if (s && !s.batchId && (effectiveHistoryCat === 'ALL' || s.category === effectiveHistoryCat)) {
+                                rmIds.push(s.id);
+                              }
+                            });
+                            const uniq = [...new Set(rmIds.filter(Boolean))];
+                            uniq.forEach((id) => deletedIdsRef.current.add(id));
+                            persistSyncMeta();
+                            setCopiedSlips((prev) =>
+                              prev.filter((s) => s && !uniq.includes(s.id) && (s.batchId || (effectiveHistoryCat !== 'ALL' && s.category !== effectiveHistoryCat)))
+                            );
+                            setCustomerBatches((prev) => prev.filter((b) => !b?.batchId || !uniq.includes(b.batchId)));
+                            pushDeltaSync([], {}, [], [], [], uniq);
+                            setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
+                            showToast(`Cleared ${pendingTxs.length} Pending entries across all phones`);
+                          }}
+                          style={{
+                            background: 'rgba(225, 29, 72, 0.16)',
+                            border: '1px solid #f43f5e',
+                            color: '#fb7185',
+                            borderRadius: '8px',
+                            padding: '4px 8px',
+                            fontSize: '10.5px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Clear Pending
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setToolsView(null)}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: t.textSecondary,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <X size={20} />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Game Category Filter Pills in History */}
