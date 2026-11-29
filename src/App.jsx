@@ -1245,6 +1245,7 @@ export default function App() {
   const [khataShowOptions, setKhataShowOptions] = useState(false);
   const [khataDetailMode, setKhataDetailMode] = useState('days'); // 'days' | 'slips'
   const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
+  const [khataDetailGameFilter, setKhataDetailGameFilter] = useState('ALL');
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
@@ -7143,7 +7144,7 @@ export default function App() {
                     let declaredSale = 0;
                     const byCat = {};
                     CATEGORIES.forEach((c) => {
-                      byCat[c] = { sale: 0, payout: 0, count: 0 };
+                      byCat[c] = { sale: 0, declaredSale: 0, payout: 0, count: 0 };
                     });
 
                     const enrichedBatches = batches.map((b) => {
@@ -7166,6 +7167,7 @@ export default function App() {
                         payout = Math.round(betOnWin * mult);
                         totalPayout += payout;
                         if (byCat[b.category]) {
+                          byCat[b.category].declaredSale += sale;
                           byCat[b.category].payout += payout;
                         }
                       }
@@ -7829,27 +7831,65 @@ export default function App() {
                           );
                         })()}
 
-                        {/* 6-Game Matrix */}
+                        {/* 6-Game Matrix (with Game-wise Profit / Loss) */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                           {CATEGORIES.map((cat) => {
                             const info = byCat[cat];
+                            const hasRes = info.count > 0 && info.declaredSale > 0;
+                            const catNet = info.declaredSale - info.payout;
+                            const isSel = khataDetailMode === 'slips' && khataDetailGameFilter === cat;
+                            const borderCol = isSel
+                              ? '#f59e0b'
+                              : hasRes
+                                ? catNet >= 0
+                                  ? 'rgba(16, 185, 129, 0.5)'
+                                  : 'rgba(244, 63, 94, 0.55)'
+                                : info.count > 0
+                                  ? '#38bdf8'
+                                  : t.cardBorder;
                             return (
-                              <div
+                              <button
                                 key={cat}
+                                type="button"
+                                onClick={() => {
+                                  if (info.count === 0) return;
+                                  if (khataDetailMode === 'slips' && khataDetailGameFilter === cat) {
+                                    setKhataDetailGameFilter('ALL');
+                                  } else {
+                                    setKhataDetailGameFilter(cat);
+                                    setKhataDetailMode('slips');
+                                  }
+                                }}
                                 style={{
-                                  background: t.inputBg,
-                                  border: `1px solid ${info.count > 0 ? '#38bdf8' : t.cardBorder}`,
+                                  textAlign: 'left',
+                                  background: isSel ? 'rgba(245, 158, 11, 0.14)' : t.inputBg,
+                                  border: `1px solid ${borderCol}`,
                                   borderRadius: '9px',
                                   padding: '6px 8px',
+                                  cursor: info.count > 0 ? 'pointer' : 'default',
                                 }}
                               >
                                 <div style={{ fontSize: '11px', fontWeight: 800, color: info.count > 0 ? '#38bdf8' : t.textMuted }}>
                                   {cat} ({info.count})
                                 </div>
-                                <div style={{ fontSize: '11px', fontWeight: 700, color: t.textPrimary }}>
+                                <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textPrimary }}>
                                   {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'Not Played'}
                                 </div>
-                              </div>
+                                {hasRes && (
+                                  <div
+                                    style={{
+                                      fontSize: '10px',
+                                      fontWeight: 900,
+                                      marginTop: '1px',
+                                      color: catNet >= 0 ? '#34d399' : '#fb7185',
+                                    }}
+                                  >
+                                    {catNet >= 0
+                                      ? `+₹${catNet.toLocaleString('en-IN')} PROFIT`
+                                      : `-₹${Math.abs(catNet).toLocaleString('en-IN')} LOSS`}
+                                  </div>
+                                )}
+                              </button>
                             );
                           })}
                         </div>
@@ -8040,7 +8080,10 @@ export default function App() {
                               No slips found for this customer.
                             </p>
                           ) : (
-                            batches.map((b) => {
+                            (khataDetailGameFilter === 'ALL'
+                              ? batches
+                              : batches.filter((b) => b.category === khataDetailGameFilter)
+                            ).map((b) => {
                               const parchaText =
                                 (b.rawText && b.rawText.trim()) ||
                                 (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
