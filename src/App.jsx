@@ -6694,13 +6694,48 @@ export default function App() {
 
                   <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
                     <button
-                      onClick={exportKhataBackup}
+                      onClick={() => {
+                        const payload = JSON.stringify(
+                          {
+                            version: 2,
+                            exportedAt: new Date().toISOString(),
+                            customers,
+                            customerBatches,
+                            plHistory,
+                            gameResults,
+                            entries,
+                            jodiRatePer10,
+                            khataInactiveDays,
+                          },
+                          null,
+                          2
+                        );
+                        const fileName = `sunny-khata-backup-${getTodayDateKey()}.json`;
+                        if (window.SunnyNativeBridge?.exportBackupJson) {
+                          const ok = window.SunnyNativeBridge.exportBackupJson(fileName, payload);
+                          if (ok) {
+                            showToast('☁️ Choose Google Drive / WhatsApp (Also saved in Documents ✓)');
+                            return;
+                          }
+                        }
+                        const blob = new Blob([payload], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = fileName;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        showToast('📥 Full Khata backup downloaded ✓');
+                      }}
                       style={{ flex: 1, background: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(16, 185, 129, 0.45)', color: '#34d399', borderRadius: '10px', padding: '10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
                     >
                       📤 Export Manual Backup
                     </button>
                     <button
-                      onClick={() => khataImportRef.current?.click()}
+                      onClick={() => {
+                        setToolsView('customer_khata');
+                        setTimeout(() => khataImportRef.current?.click(), 150);
+                      }}
                       style={{ flex: 1, background: 'rgba(56, 189, 248, 0.16)', border: '1px solid rgba(56, 189, 248, 0.45)', color: '#38bdf8', borderRadius: '10px', padding: '10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
                     >
                       📥 Restore Backup
