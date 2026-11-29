@@ -389,9 +389,7 @@ public class MainActivity extends BridgeActivity {
             }
             final String snap = snapshot;
             new Thread(() -> {
-                String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
-                        java.util.Locale.getDefault()).format(new java.util.Date());
-                String fileName = "sunny-khata-backup-" + today + ".json";
+                String fileName = "sunny-khata-backup.json";
                 byte[] data = snap.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 try {
                     DriveUploader.uploadBackup(MainActivity.this, fileName, data);
@@ -483,9 +481,7 @@ public class MainActivity extends BridgeActivity {
                         showToastJs("No data yet — please add some entries first.");
                         return;
                     }
-                    String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
-                            java.util.Locale.getDefault()).format(new java.util.Date());
-                    String fileName = "sunny-khata-backup-" + today + ".json";
+                    String fileName = "sunny-khata-backup.json";
                     byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     OneDriveUploader.uploadBackup(MainActivity.this, fileName, data);
                     notifyCloudBackupResult(true, "✅ Backup saved to OneDrive (" + fileName + ")");

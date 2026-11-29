@@ -89,9 +89,7 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
 
     // -------------------------------------------------------
     private void doBackup(Context context, String snapshot) {
-        String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
-                java.util.Locale.getDefault()).format(new java.util.Date());
-        String fileName = "sunny-khata-backup-" + today + ".json";
+        String fileName = "sunny-khata-backup.json";
         byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
         // 1. Save locally to Documents/SunnyTrackerBackup/ (always)
