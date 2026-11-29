@@ -2239,17 +2239,38 @@ export default function App() {
         inBox: true,
       };
     });
+    const normTxt = (txt) => (txt || '').replace(/\s+/g, ' ').trim();
+    const buildItemSig = (cat, items, total) => {
+      if (!Array.isArray(items) || items.length === 0) return '';
+      const byNum = new Map();
+      for (const it of items) {
+        const n = Number(it?.number);
+        const a = Number(it?.amount || 0);
+        if (!Number.isFinite(n) || a <= 0) continue;
+        byNum.set(n, (byNum.get(n) || 0) + a);
+      }
+      if (byNum.size === 0) return '';
+      const parts = [...byNum.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([n, a]) => `${n}:${Math.round(a * 100) / 100}`);
+      return `${cat}::${Math.round(Number(total || 0) * 100) / 100}::${parts.join(',')}`;
+    };
+
     const inBoxBatchIds = new Set(inBoxList.map((tx) => tx.batchId));
     const inBoxRawTextSet = new Set();
+    const inBoxSigSet = new Set();
     for (const tx of inBoxList) {
-      const txt = (batchSources[tx.batchId] || '').trim();
+      const txt = normTxt(batchSources[tx.batchId]);
       if (txt) inBoxRawTextSet.add(`${tx.category}::${txt}`);
+      const sig = buildItemSig(tx.category, tx.items, tx.totalAmount);
+      if (sig) inBoxSigSet.add(sig);
     }
     const todayKey = getTodayDateKey();
 
     const pendingList = [];
     const seenPendingIds = new Set();
     const seenPendingTexts = new Set();
+    const seenPendingSigs = new Set();
 
     // 1. Check copiedSlips not yet in Jantri Box
     for (const s of copiedSlips) {
@@ -2259,14 +2280,18 @@ export default function App() {
       const clearTs = Number(categoryClearAtRef.current?.[s.category] || 0);
       if (clearTs > 0 && Number(s.createdAt || 0) <= clearTs) continue;
       if (s.batchId && inBoxBatchIds.has(s.batchId)) continue;
-      const cleanSlipTxt = (s.rawText || '').trim();
+      const cleanSlipTxt = normTxt(s.rawText);
       const slipTextKey = cleanSlipTxt ? `${s.category}::${cleanSlipTxt}` : '';
       if (slipTextKey && inBoxRawTextSet.has(slipTextKey)) continue;
+      const slipSig = buildItemSig(s.category, s.items, s.totalAmount);
+      if (slipSig && inBoxSigSet.has(slipSig)) continue;
       const pid = s.batchId || s.id;
       if (seenPendingIds.has(pid)) continue;
       if (slipTextKey && seenPendingTexts.has(slipTextKey)) continue;
+      if (slipSig && seenPendingSigs.has(slipSig)) continue;
       seenPendingIds.add(pid);
       if (slipTextKey) seenPendingTexts.add(slipTextKey);
+      if (slipSig) seenPendingSigs.add(slipSig);
       pendingList.push({
         batchId: pid,
         copySlipId: s.id,
@@ -2291,7 +2316,16 @@ export default function App() {
       const clearTs = Number(categoryClearAtRef.current?.[b.category] || 0);
       if (clearTs > 0 && Number(b.createdAt || 0) <= clearTs) continue;
       if (inBoxBatchIds.has(b.batchId) || seenPendingIds.has(b.batchId)) continue;
+      const cleanBatchTxt = normTxt(b.rawText);
+      const batchTextKey = cleanBatchTxt ? `${b.category}::${cleanBatchTxt}` : '';
+      if (batchTextKey && inBoxRawTextSet.has(batchTextKey)) continue;
+      const batchSig = buildItemSig(b.category, b.items, b.total);
+      if (batchSig && inBoxSigSet.has(batchSig)) continue;
+      if (batchTextKey && seenPendingTexts.has(batchTextKey)) continue;
+      if (batchSig && seenPendingSigs.has(batchSig)) continue;
       seenPendingIds.add(b.batchId);
+      if (batchTextKey) seenPendingTexts.add(batchTextKey);
+      if (batchSig) seenPendingSigs.add(batchSig);
       pendingList.push({
         batchId: b.batchId,
         category: b.category,
