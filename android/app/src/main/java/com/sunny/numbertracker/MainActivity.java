@@ -302,8 +302,8 @@ public class MainActivity extends BridgeActivity {
         public String getAutoBackupSettings() {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             boolean en = prefs.getBoolean("auto_backup_enabled", true);
-            int h    = prefs.getInt("auto_backup_hour", 6);
-            int m    = prefs.getInt("auto_backup_min",  0);
+            int h    = prefs.getInt("auto_backup_hour", 5);
+            int m    = prefs.getInt("auto_backup_min",  30);
             return "{\"enabled\":" + en + ",\"hour\":" + h + ",\"min\":" + m + "}";
         }
 
@@ -418,7 +418,7 @@ public class MainActivity extends BridgeActivity {
             String acc = DriveUploader.getStoredAccount(this);
             if (acc != null) {
                 notifyDriveStatusToWeb();
-                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 6 बजे auto-backup होगा।");
+                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 5:30 बजे auto-backup होगा।");
             }
         }
     }
@@ -430,7 +430,7 @@ public class MainActivity extends BridgeActivity {
                 com.google.android.gms.auth.GoogleAuthUtil.getToken(
                         MainActivity.this, account, DriveUploader.DRIVE_SCOPE);
                 notifyDriveStatusToWeb();
-                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 6 बजे auto-backup होगा।");
+                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 5:30 बजे auto-backup होगा।");
             } catch (com.google.android.gms.auth.UserRecoverableAuthException e) {
                 runOnUiThread(() ->
                         startActivityForResult(e.getIntent(), REQ_DRIVE_AUTH));

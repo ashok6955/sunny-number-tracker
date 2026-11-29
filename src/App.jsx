@@ -1435,16 +1435,58 @@ export default function App() {
         2
       );
       window.SunnyNativeBridge?.saveFailedPatternsJson?.(backupPayload);
-      // Auto-backup snapshot for 6 AM AlarmManager (native only)
+      // Auto-backup snapshot for 5:30 AM AlarmManager (native only)
       if (window.SunnyNativeBridge?.saveKhataSnapshot) {
         try {
+          const rateValSnap = Number(jodiRatePer10) || 950;
+          const resLookup = new Map();
+          plHistory.forEach((h) => resLookup.set(`${h.dateKey}_${h.category}`, { resultNum: h.resultNum, rateMult: Number(h.rateMult) || rateValSnap / 10 }));
+          const tKey = getTodayDateKey();
+          CATEGORIES.forEach((cat) => {
+            const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+            if (r.length === 2 && !resLookup.has(`${tKey}_${cat}`)) {
+              resLookup.set(`${tKey}_${cat}`, { resultNum: normalizeJodiNumber(r), rateMult: rateValSnap / 10 });
+            }
+          });
+          const customerSummary = customers.map((c) => {
+            const cBatches = customerBatches.filter((b) => b.customerId === c.id);
+            let sale = 0;
+            let payout = 0;
+            cBatches.forEach((b) => {
+              sale += Number(b.total) || 0;
+              const ri = resLookup.get(`${b.dateKey}_${b.category}`);
+              if (ri) {
+                const mult = c.ratePer10 ? Number(c.ratePer10) / 10 : ri.rateMult;
+                const hit = (b.items || []).reduce((s, it) => (it.number === ri.resultNum ? s + (Number(it.amount) || 0) : s), 0);
+                payout += Math.round(hit * mult);
+              }
+            });
+            const pays = Array.isArray(c.payments) ? c.payments : [];
+            const paid = pays.filter((p) => p.type === 'paid').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+            const got = pays.filter((p) => p.type === 'received').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+            const net = sale - payout;
+            return {
+              id: c.id,
+              name: c.name,
+              phone: c.phone || '',
+              totalSale: sale,
+              totalPayout: payout,
+              netProfitLoss: net,
+              totalPaid: paid,
+              totalGot: got,
+              remainingBalance: net - got + paid,
+            };
+          });
           const snapshotPayload = JSON.stringify({
-            version: 1,
+            version: 2,
             exportedAt: new Date().toISOString(),
+            customerSummary,
             customers,
             customerBatches,
             plHistory,
             gameResults,
+            entries,
+            batchSources: Object.fromEntries(Object.entries(batchSources || {}).slice(-300)),
             jodiRatePer10,
             khataInactiveDays,
           });
@@ -8220,7 +8262,7 @@ export default function App() {
                                       Google Drive Auto-Backup (6 AM)
                                     </div>
                                     <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
-                                      {driveStatus.connected ? `Connected: ${driveStatus.account}` : 'Connect once for daily 6 AM backup'}
+                                      {driveStatus.connected ? `Connected: ${driveStatus.account}` : 'Connect once for daily 5:30 AM backup'}
                                     </div>
                                   </div>
                                   <div style={{ display: 'flex', gap: '5px' }}>

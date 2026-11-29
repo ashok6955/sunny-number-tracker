@@ -179,8 +179,8 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         boolean enabled = prefs.getBoolean(KEY_BACKUP_ENABLED, true);
         if (!enabled) return;
 
-        int hour = prefs.getInt(KEY_BACKUP_HOUR, 6);
-        int min  = prefs.getInt(KEY_BACKUP_MIN,  0);
+        int hour = prefs.getInt(KEY_BACKUP_HOUR, 5);
+        int min  = prefs.getInt(KEY_BACKUP_MIN,  30);
 
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
