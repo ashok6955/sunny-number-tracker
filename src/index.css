@@ -36,7 +36,7 @@ body {
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-@media (max-width: 500px) {
+@media (max-width: 1024px) {
   .desktop-preview-banner {
     display: none !important;
   }

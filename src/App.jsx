@@ -1590,6 +1590,21 @@ export default function App() {
         return [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
       });
     }
+    if (Array.isArray(payload.copiedSlips) && payload.copiedSlips.length > 0) {
+      setCopiedSlips((prev) => {
+        const map = new Map(prev.map((s) => [s.id, s]));
+        for (const rs of payload.copiedSlips) {
+          if (!rs?.id) continue;
+          const ls = map.get(rs.id);
+          if (!ls || (!ls.batchId && rs.batchId)) {
+            map.set(rs.id, rs);
+          }
+        }
+        return [...map.values()]
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, 120);
+      });
+    }
 
     const byId = new Map();
     for (const item of entriesRef.current) {
@@ -1656,6 +1671,7 @@ export default function App() {
         customers,
         customerBatches: customerBatches.slice(0, 250),
         plHistory,
+        copiedSlips: copiedSlips.slice(0, 100),
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 0 });
@@ -1670,7 +1686,7 @@ export default function App() {
     }
   };
 
-  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = []) => {
+  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = []) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
     try {
@@ -1682,6 +1698,7 @@ export default function App() {
         batchSources: newSources,
         customers: extraCustomers,
         customerBatches: extraBatches,
+        copiedSlips: extraCopiedSlips,
       });
       mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
     } catch {
@@ -2641,6 +2658,20 @@ export default function App() {
       minute: '2-digit',
     });
     const copyTotal = sortedResults.reduce((s, x) => s + Number(x.amount || 0), 0);
+    const copySlipObj = {
+      id: copySlipId,
+      batchId: null,
+      category: activeCategory,
+      dateKey: getTodayDateKey(),
+      time: copyTimeStr,
+      rawText: trimmedIncoming,
+      items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
+      totalAmount: copyTotal,
+      customerId: detectedCust.matchedCustomer?.id || null,
+      customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
+      customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
+      createdAt: copyNow,
+    };
     setCopiedSlips((prev) => {
       const isRecentDup = prev.some(
         (s) =>
@@ -2649,23 +2680,8 @@ export default function App() {
           copyNow - (s.createdAt || 0) < 15000
       );
       if (isRecentDup) return prev;
-      return [
-        {
-          id: copySlipId,
-          batchId: null,
-          category: activeCategory,
-          dateKey: getTodayDateKey(),
-          time: copyTimeStr,
-          rawText: trimmedIncoming,
-          items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
-          totalAmount: copyTotal,
-          customerId: detectedCust.matchedCustomer?.id || null,
-          customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
-          customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
-          createdAt: copyNow,
-        },
-        ...prev,
-      ].slice(0, 120);
+      pushDeltaSync([], {}, [], [], [copySlipObj]);
+      return [copySlipObj, ...prev].slice(0, 120);
     });
 
     setPendingConfirm({
@@ -9637,11 +9653,11 @@ export default function App() {
                         <ArrowLeft size={15} />
                       </button>
                       <div>
-                        <h2 style={{ fontSize: '15px', fontWeight: 700, color: t.textPrimary }}>
-                          📜 {effectiveHistoryCat === 'ALL' ? 'All Games' : effectiveHistoryCat} — History ({filteredHistoryTransactions.length})
+                        <h2 style={{ fontSize: '16px', fontWeight: 800, color: t.textPrimary }}>
+                          {effectiveHistoryCat === 'ALL' ? 'All Games' : effectiveHistoryCat} — History ({filteredHistoryTransactions.length})
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          WhatsApp बटन दबाकर असली मैसेज देखें व कॉपी करें
+                          ✓ In Box: {filteredHistoryTransactions.filter((x) => x.inBox !== false).length} • ⏳ Pending: {filteredHistoryTransactions.filter((x) => x.inBox === false).length}
                         </p>
                       </div>
                     </div>
@@ -9691,7 +9707,8 @@ export default function App() {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '8px',
-                      maxHeight: '350px',
+                      flex: 1,
+                      minHeight: '240px',
                     }}
                   >
                     {filteredHistoryTransactions.length === 0 ? (
