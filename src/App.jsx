@@ -1496,13 +1496,35 @@ export default function App() {
     }
 
     if (payload.categoryClearAt && typeof payload.categoryClearAt === 'object') {
+      const clearedCats = [];
       for (const cat of CATEGORIES) {
         const remoteTs = Number(payload.categoryClearAt[cat] || 0);
         const localTs = Number(categoryClearAtRef.current[cat] || 0);
         if (remoteTs > localTs) {
           categoryClearAtRef.current[cat] = remoteTs;
+          clearedCats.push(cat);
           changed = true;
         }
+      }
+      if (clearedCats.length > 0) {
+        setGameResults((prev) => {
+          if (!prev) return prev;
+          let updated = false;
+          const next = { ...prev };
+          for (const c of clearedCats) {
+            if (c in next) {
+              delete next[c];
+              updated = true;
+            }
+          }
+          return updated ? next : prev;
+        });
+        setEditingPlCats((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev };
+          for (const c of clearedCats) delete next[c];
+          return next;
+        });
       }
     }
 
@@ -8506,11 +8528,11 @@ export default function App() {
                             <ArrowLeft size={15} />
                           </button>
                           <div>
-                            <h2 style={{ fontSize: '15px', fontWeight: 700, color: '#34d399' }}>
-                              📊 Profit / Loss &amp; Rate Setting
+                            <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#34d399', letterSpacing: '-0.2px' }}>
+                              Profit &amp; Loss
                             </h2>
-                            <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                              आज का हिसाब, जोड़ी रेट और पूरा इतिहास
+                            <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                              Today&apos;s Result, Rate &amp; Final History
                             </p>
                           </div>
                         </div>
@@ -8519,7 +8541,7 @@ export default function App() {
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  'क्या आज के अनसेव्ड रिजल्ट क्लियर करने हैं? (सेव किया हुआ Final Hisaab सुरक्षित रहेगा)'
+                                  'Clear all unsaved results for today? (Saved Final History stays safe)'
                                 )
                               ) {
                                 setGameResults({});
@@ -8530,7 +8552,7 @@ export default function App() {
                               border: '1px solid rgba(244, 63, 94, 0.35)',
                               color: '#fb7185',
                               borderRadius: '8px',
-                              padding: '5px 9px',
+                              padding: '5px 10px',
                               fontSize: '11px',
                               fontWeight: 700,
                               cursor: 'pointer',
@@ -8541,42 +8563,49 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Always-visible Overall Running Profit/Loss Banner */}
+                      {/* Hero Overall Status Card */}
                       <div
                         style={{
                           background:
                             overallRunningNet >= 0
-                              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 95, 70, 0.25))'
-                              : 'linear-gradient(135deg, rgba(244, 63, 94, 0.18), rgba(136, 19, 55, 0.25))',
+                              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.20), rgba(6, 95, 70, 0.30))'
+                              : 'linear-gradient(135deg, rgba(244, 63, 94, 0.20), rgba(136, 19, 55, 0.30))',
                           border:
                             overallRunningNet >= 0
                               ? '1px solid rgba(16, 185, 129, 0.5)'
                               : '1px solid rgba(244, 63, 94, 0.5)',
-                          borderRadius: '12px',
-                          padding: '10px 12px',
+                          borderRadius: '14px',
+                          padding: '12px 14px',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
                           gap: '10px',
+                          boxShadow: '0 4px 14px rgba(0,0,0,0.18)',
                         }}
                       >
                         <div>
-                          <div style={{ fontSize: '11px', fontWeight: 700, color: t.textPrimary }}>
-                            📈 अब तक का कुल स्टेटस ({plHistory.length} सेव्ड)
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: t.textSecondary, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                            Overall Balance ({plHistory.length} Saved)
                           </div>
-                          <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
-                            History: {savedHistoryNet >= 0 ? '+₹' : '-₹'}
-                            {Math.abs(savedHistoryNet).toLocaleString('en-IN')} • आज Live:{' '}
-                            {grandNet >= 0 ? '+₹' : '-₹'}
-                            {Math.abs(grandNet).toLocaleString('en-IN')}
+                          <div style={{ display: 'flex', gap: '8px', marginTop: '4px', fontSize: '11px', fontWeight: 700 }}>
+                            <span style={{ color: t.textPrimary }}>
+                              History: {savedHistoryNet >= 0 ? '+₹' : '-₹'}
+                              {Math.abs(savedHistoryNet).toLocaleString('en-IN')}
+                            </span>
+                            <span style={{ color: t.textMuted }}>•</span>
+                            <span style={{ color: grandNet >= 0 ? '#34d399' : '#fb7185' }}>
+                              Today: {grandNet >= 0 ? '+₹' : '-₹'}
+                              {Math.abs(grandNet).toLocaleString('en-IN')}
+                            </span>
                           </div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
                           <div
                             style={{
-                              fontSize: '17px',
+                              fontSize: '20px',
                               fontWeight: 900,
                               color: overallRunningNet >= 0 ? '#34d399' : '#fb7185',
+                              lineHeight: 1.1,
                             }}
                           >
                             {overallRunningNet >= 0 ? '+₹' : '-₹'}
@@ -8584,9 +8613,10 @@ export default function App() {
                           </div>
                           <div
                             style={{
-                              fontSize: '10px',
+                              fontSize: '9.5px',
                               fontWeight: 800,
                               color: overallRunningNet >= 0 ? '#34d399' : '#fb7185',
+                              marginTop: '2px',
                             }}
                           >
                             {overallRunningNet >= 0 ? 'OVERALL PROFIT' : 'OVERALL LOSS'}
@@ -8594,14 +8624,14 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Sub-Tabs: Today's Entry vs Final Hisaab */}
+                      {/* Segmented Control: Today vs Final History */}
                       <div
                         style={{
                           display: 'flex',
-                          gap: '6px',
-                          background: 'rgba(15, 23, 42, 0.45)',
+                          gap: '4px',
+                          background: 'rgba(15, 23, 42, 0.55)',
                           padding: '4px',
-                          borderRadius: '10px',
+                          borderRadius: '11px',
                           border: `1px solid ${t.cardBorder}`,
                         }}
                       >
@@ -8612,14 +8642,15 @@ export default function App() {
                             background: plTab === 'today' ? '#0284c7' : 'transparent',
                             border: 'none',
                             color: plTab === 'today' ? '#ffffff' : t.textSecondary,
-                            borderRadius: '7px',
+                            borderRadius: '8px',
                             padding: '7px 8px',
                             fontSize: '12px',
-                            fontWeight: 700,
+                            fontWeight: 800,
                             cursor: 'pointer',
+                            boxShadow: plTab === 'today' ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                           }}
                         >
-                          📝 आज का हिसाब
+                          Today&apos;s Games
                         </button>
                         <button
                           onClick={() => setPlTab('final')}
@@ -8628,14 +8659,15 @@ export default function App() {
                             background: plTab === 'final' ? '#10b981' : 'transparent',
                             border: 'none',
                             color: plTab === 'final' ? '#052e16' : t.textSecondary,
-                            borderRadius: '7px',
+                            borderRadius: '8px',
                             padding: '7px 8px',
                             fontSize: '12px',
                             fontWeight: 800,
                             cursor: 'pointer',
+                            boxShadow: plTab === 'final' ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                           }}
                         >
-                          📋 Final Hisaab ({plHistory.length})
+                          Final History ({plHistory.length})
                         </button>
                       </div>
 
@@ -8662,9 +8694,9 @@ export default function App() {
                               }}
                             >
                               <span style={{ fontSize: '12px', fontWeight: 700, color: t.textPrimary }}>
-                                ⚙️ जोड़ी रेट (₹10 पर)
+                                Jodi Rate (per ₹10)
                               </span>
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8' }}>
+                              <span style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
                                 ₹10 = ₹{rateVal} ({rateMult}x)
                               </span>
                             </div>
@@ -8743,11 +8775,11 @@ export default function App() {
                               }}
                             >
                               <div>
-                                <div style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
-                                  आज का हिसाब ({declaredRows.length}/{CATEGORIES.length} घड़ी रिजल्ट)
+                                <div style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 700 }}>
+                                  Today&apos;s Declared ({declaredRows.length}/{CATEGORIES.length} Games)
                                 </div>
                                 <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '2px' }}>
-                                  Sale: ₹{totalDeclaredSale.toLocaleString('en-IN')} • Lagi: ₹
+                                  Sale: ₹{totalDeclaredSale.toLocaleString('en-IN')} • Hit: ₹
                                   {totalDeclaredPayout.toLocaleString('en-IN')}
                                 </div>
                               </div>
