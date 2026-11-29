@@ -73,8 +73,8 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         String snapshot = prefs.getString(KEY_SNAPSHOT, null);
         if (snapshot == null || snapshot.trim().isEmpty()) {
             showNotif(context, NOTIF_WARN_ID,
-                    "📂 Backup के लिए ऐप खोलें",
-                    "कल से auto-backup चालू होगा। आज एक बार ऐप खोलें।",
+                    "📂 Open App for Backup",
+                    "Auto-backup will start tomorrow. Open the app once today.",
                     false);
             scheduleNextAlarm(context);
             return;
@@ -105,8 +105,8 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         if (!hasGoogle && !hasOneDrive) {
             // No cloud drive connected — notify user to connect once
             showNotif(context, NOTIF_WARN_ID,
-                    "☁️ Google Drive / OneDrive कनेक्ट करें",
-                    "ऐप खोलें → Customer Khata → Settings से Drive जोड़ें — रोज़ 5:30 AM पर Auto Backup होगा",
+                    "☁️ Connect Google Drive / OneDrive",
+                    "Open App → Menu → Cloud Auto-Backup to connect Drive for daily 5:30 AM backup",
                     true);
             return;
         }
@@ -115,13 +115,13 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
             try {
                 OneDriveUploader.uploadBackup(context, fileName, data);
                 showNotif(context, NOTIF_OK_ID + 1,
-                        "✅ बैकअप OneDrive में Save हो गया",
-                        "फ़ाइल: " + fileName + " | OneDrive: SunnyTrackerBackup/",
+                        "✅ Backup Saved to OneDrive",
+                        "File: " + fileName + " | OneDrive: SunnyTrackerBackup/",
                         false);
             } catch (Exception e) {
                 showNotif(context, NOTIF_WARN_ID + 1,
                         "⚠️ OneDrive Upload Failed",
-                        "Local backup safe है। Error: " + e.getMessage(),
+                        "Local backup is safe. Error: " + e.getMessage(),
                         false);
             }
         }
@@ -131,8 +131,8 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         try {
             DriveUploader.uploadBackup(context, fileName, data);
             showNotif(context, NOTIF_OK_ID,
-                    "✅ बैकअप Google Drive में Save हो गया",
-                    "फ़ाइल: " + fileName + " | Drive: SunnyTrackerBackup/",
+                    "✅ Backup Saved to Google Drive",
+                    "File: " + fileName + " | Drive: SunnyTrackerBackup/",
                     false);
         } catch (UserRecoverableAuthException e) {
             // Drive permission revoked — user needs to re-authorize
@@ -143,8 +143,8 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
             createChannel(context);
             NotificationCompat.Builder nb = new NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                    .setContentTitle("⚠️ Drive Permission चाहिए")
-                    .setContentText("टैप करें और Google Drive को फिर से Allow करें")
+                    .setContentTitle("⚠️ Drive Permission Needed")
+                    .setContentText("Tap to re-allow Google Drive access")
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setContentIntent(pi);
@@ -154,7 +154,7 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         } catch (Exception e) {
             showNotif(context, NOTIF_WARN_ID,
                     "⚠️ Drive Upload Failed",
-                    "Local backup safe है। Error: " + e.getMessage(),
+                    "Local backup is safe. Error: " + e.getMessage(),
                     false);
         }
     }
@@ -273,7 +273,7 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID, "Auto Backup",
                     NotificationManager.IMPORTANCE_DEFAULT);
-            ch.setDescription("रोज़ 6 बजे खाता बैकअप Google Drive");
+            ch.setDescription("Daily 5:30 AM auto-backup to Google Drive / OneDrive");
             NotificationManager nm = (NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);

@@ -138,7 +138,7 @@ public class MainActivity extends BridgeActivity {
                 shareIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 android.content.Intent chooser = android.content.Intent.createChooser(
                         shareIntent,
-                        "Google Drive / WhatsApp में बैकअप सेव करें"
+                        "Save Backup to Google Drive / WhatsApp"
                 );
                 chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
                 runOnUiThread(() -> startActivity(chooser));
@@ -350,7 +350,7 @@ public class MainActivity extends BridgeActivity {
                 AccountManager am = AccountManager.get(MainActivity.this);
                 Account[] accounts = am.getAccountsByType("com.google");
                 if (accounts.length == 0) {
-                    showToastOnUiThread("कोई Google account नहीं मिला। पहले Google account add करें।");
+                    showToastOnUiThread("No Google account found. Please add a Google account first.");
                     return;
                 }
                 if (accounts.length == 1) {
@@ -384,7 +384,7 @@ public class MainActivity extends BridgeActivity {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             String snapshot = prefs.getString("khata_snapshot_json", null);
             if (snapshot == null || snapshot.trim().isEmpty()) {
-                showToastJs("❌ कोई data नहीं है अभी। पहले कुछ data add करें।");
+                showToastJs("❌ No data yet. Please add some data first.");
                 return;
             }
             final String snap = snapshot;
@@ -395,7 +395,7 @@ public class MainActivity extends BridgeActivity {
                 byte[] data = snap.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 try {
                     DriveUploader.uploadBackup(MainActivity.this, fileName, data);
-                    showToastJs("✅ Google Drive में बैकअप हो गया!");
+                    showToastJs("✅ Backup saved to Google Drive!");
                 } catch (Exception e) {
                     showToastJs("❌ Upload failed: " + e.getMessage());
                 }
@@ -433,9 +433,9 @@ public class MainActivity extends BridgeActivity {
                     boolean ok = OneDriveUploader.pollForToken(MainActivity.this, clientId.trim(), deviceCode, interval, expiresIn);
                     if (ok) {
                         notifyOneDriveStatusToWeb();
-                        showToastJs("✅ OneDrive जुड़ गया! रोज़ 5:30 AM पर auto-backup होगा।");
+                        showToastJs("✅ OneDrive connected! Daily 5:30 AM auto-backup enabled.");
                     } else {
-                        showToastJs("⚠️ OneDrive login समय समाप्त — दोबारा कोशिश करें");
+                        showToastJs("⚠️ OneDrive login timed out — please try again.");
                     }
                 } catch (Exception e) {
                     showToastJs("❌ OneDrive error: " + e.getMessage());
@@ -457,7 +457,7 @@ public class MainActivity extends BridgeActivity {
                     SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
                     String snapshot = prefs.getString("khata_snapshot_json", null);
                     if (snapshot == null || snapshot.isEmpty()) {
-                        showToastJs("कोई डेटा नहीं — पहले कुछ एंट्री जोड़ें");
+                        showToastJs("No data yet — please add some entries first.");
                         return;
                     }
                     String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
@@ -465,7 +465,7 @@ public class MainActivity extends BridgeActivity {
                     String fileName = "sunny-khata-backup-" + today + ".json";
                     byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     OneDriveUploader.uploadBackup(MainActivity.this, fileName, data);
-                    showToastJs("✅ OneDrive में बैकअप हो गया!");
+                    showToastJs("✅ Backup saved to OneDrive!");
                 } catch (Exception e) {
                     showToastJs("❌ OneDrive Backup Failed: " + e.getMessage());
                 }
@@ -488,7 +488,7 @@ public class MainActivity extends BridgeActivity {
             String acc = DriveUploader.getStoredAccount(this);
             if (acc != null) {
                 notifyDriveStatusToWeb();
-                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 5:30 बजे auto-backup होगा।");
+                showToastJs("✅ Google Drive connected! Daily 5:30 AM auto-backup enabled.");
             }
         }
     }
@@ -500,12 +500,12 @@ public class MainActivity extends BridgeActivity {
                 com.google.android.gms.auth.GoogleAuthUtil.getToken(
                         MainActivity.this, account, DriveUploader.DRIVE_SCOPE);
                 notifyDriveStatusToWeb();
-                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 5:30 बजे auto-backup होगा।");
+                showToastJs("✅ Google Drive connected! Daily 5:30 AM auto-backup enabled.");
             } catch (com.google.android.gms.auth.UserRecoverableAuthException e) {
                 runOnUiThread(() ->
                         startActivityForResult(e.getIntent(), REQ_DRIVE_AUTH));
             } catch (Exception e) {
-                showToastJs("❌ Drive connect नहीं हुआ: " + e.getMessage());
+                showToastJs("❌ Drive connect failed: " + e.getMessage());
             }
         }).start();
     }

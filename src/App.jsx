@@ -835,7 +835,7 @@ function analyzeWhatsAppText(raw) {
         }
       }
       if (!addedHere && /\d/.test(line)) {
-        failed.push({ rawLine: originalLine, reason: 'ब्रैकेट ग्रुप से जोड़ी या अमाउंट नहीं निकला' });
+        failed.push({ rawLine: originalLine, reason: 'Could not extract jodi or amount from bracket group' });
       }
       continue;
     }
@@ -928,7 +928,7 @@ function analyzeWhatsAppText(raw) {
 
     // Line had digits but matched no known pattern -> record as failed pattern
     if (/\d/.test(line)) {
-      failed.push({ rawLine: originalLine, reason: 'पैटर्न पार्स नहीं हो सका' });
+      failed.push({ rawLine: originalLine, reason: 'Could not parse pattern' });
     }
     } finally {
       const addedItems = results.slice(startResIdx);
@@ -960,7 +960,7 @@ function analyzeWhatsAppText(raw) {
   if (pendingNumbers.length > 0 && pendingRawLines.length > 0) {
     failed.push({
       rawLine: pendingRawLines.join(' | '),
-      reason: 'नंबर के बाद अमाउंट (into/=/Rs) नहीं मिला',
+      reason: 'Amount (into/=/Rs) not found after number',
     });
     for (const ref of pendingLineRefs) {
       if (lineBreakdown[ref.lbIndex]) {
@@ -1888,7 +1888,7 @@ export default function App() {
         }
         return;
       }
-      if (showNotice) showToast('कनेक्ट हो रहा है, कृपया 2 सेकंड रुकें');
+      if (showNotice) showToast('Connecting, please wait 2 seconds');
     } catch {
       if (showNotice) showToast('Check internet connection');
     }
@@ -2204,7 +2204,7 @@ export default function App() {
     return Math.round(sum * 100) / 100;
   }, [boxViewFilter, categoryTotals, activeCategory, boxTotals]);
 
-  // Highest to Lowest ranking ("सबसे मोटा" -> "उससे नीचे" -> "Lowest") in active category
+  // Highest to Lowest ranking (Top -> 2nd -> 3rd -> Lowest) in active category
   const { maxAmount, minAmount, highestNumbers, rankedList, tierByAmount } = useMemo(() => {
     const active = [];
     for (let i = 1; i <= 100; i++) {
@@ -2229,11 +2229,11 @@ export default function App() {
     const uniqueAmounts = [...new Set(active.map((x) => x.amount))];
     const tierMap = {};
     uniqueAmounts.forEach((amt, idx) => {
-      if (idx === 0) tierMap[amt] = 'top'; // सबसे मोटा (#1)
+      if (idx === 0) tierMap[amt] = 'top'; // Highest (#1)
       else if (idx === uniqueAmounts.length - 1 && uniqueAmounts.length >= 2)
         tierMap[amt] = 'lowest'; // Lowest
-      else if (idx === 1) tierMap[amt] = 'second'; // उससे नीचे (#2)
-      else if (idx === 2) tierMap[amt] = 'third'; // उससे नीचे (#3)
+      else if (idx === 1) tierMap[amt] = 'second'; // 2nd Highest (#2)
+      else if (idx === 2) tierMap[amt] = 'third'; // 3rd Highest (#3)
       else tierMap[amt] = 'mid';
     });
 
@@ -2767,7 +2767,7 @@ export default function App() {
       failedList.length > 0
         ? failedList
         : fallbackRaw && fallbackRaw.trim()
-        ? [{ rawLine: fallbackRaw.trim(), reason: 'पैटर्न समझ नहीं आया (0 Numbers जुड़े)' }]
+        ? [{ rawLine: fallbackRaw.trim(), reason: 'Pattern not recognized (0 numbers added)' }]
         : [];
     if (itemsToSave.length === 0) return 0;
 
@@ -2831,7 +2831,7 @@ export default function App() {
         });
       }
       if (showNotice) {
-        showToast(remoteList.length > 0 ? `🔄 ${remoteList.length} Failed Patterns चारों फोन से सिंक हुए` : 'कोई नया Failed Patterns नहीं मिला');
+        showToast(remoteList.length > 0 ? `🔄 ${remoteList.length} Failed Patterns synced from 4 phones` : 'No new Failed Patterns found');
       }
     } catch {
       if (showNotice) showToast('Check internet connection');
@@ -2840,7 +2840,7 @@ export default function App() {
 
   const handleCopyFailedPatterns = async () => {
     if (failedPatterns.length === 0) {
-      showToast('कोई Failed Patterns नहीं है');
+      showToast('No Failed Patterns found');
       return;
     }
     const report = [
@@ -2855,9 +2855,9 @@ export default function App() {
       await navigator.clipboard.writeText(report);
       setCopiedKey('FAILED_ALL');
       setTimeout(() => setCopiedKey(null), 1800);
-      showToast('Failed Patterns History कॉपी हो गई — अब चैट में पेस्ट कर दें');
+      showToast('Failed Patterns History copied — paste in chat');
     } catch {
-      showToast('कॉपी नहीं हो सका');
+      showToast('Could not copy');
     }
   };
 
@@ -3089,7 +3089,7 @@ export default function App() {
     if (failed.length > 0) {
       const savedCount = recordFailedPatterns(failed, '');
       if (savedCount > 0) {
-        showToast(`${sourceLabel}${results.length} Numbers जुड़े (${savedCount} लाइन फेल History में सेव)`);
+        showToast(`${sourceLabel}${results.length} Numbers added (${savedCount} failed lines saved)`);
       }
     }
     if (window.SunnyNativeBridge?.markClipHandled) {
@@ -3171,12 +3171,12 @@ export default function App() {
     if (!pendingConfirm) return;
     const { rawText, fromBridge } = pendingConfirm;
     recordFailedPatterns(
-      [{ rawLine: rawText.trim(), reason: 'यूज़र ने गलत पार्सिंग मार्क किया (फेल में डाला)' }],
+      [{ rawLine: rawText.trim(), reason: 'Marked as wrong parsing by user (saved to Failed)' }],
       rawText
     );
     setPendingConfirm(null);
     setInputText('');
-    showToast('⚠️ Failed Patterns History में सेव हो गया');
+    showToast('⚠️ Saved to Failed Patterns History');
     if (fromBridge && window.SunnyNativeBridge?.returnToPreviousApp) {
       setTimeout(() => window.SunnyNativeBridge.returnToPreviousApp(), 250);
     }
@@ -3204,9 +3204,9 @@ export default function App() {
         return;
       }
       setInputText(text);
-      showToast('टेक्स्ट बॉक्स में पेस्ट हो गया — जोड़ने के लिए Paste या + दबाएं');
+      showToast('Pasted into box — tap Paste or + to add');
     } catch {
-      showToast('सीधे बॉक्स में Paste (Ctrl+V) करें, फिर Paste/+ दबाएं');
+      showToast('Paste (Ctrl+V) directly into the box, then tap Paste/+');
     }
   };
 
@@ -3227,7 +3227,7 @@ export default function App() {
       },
     ]);
     setQuickBoxAmount('');
-    showToast(`${activeCategory}: Numbers ${selectedBox} में ₹${amt} जुड़ा`);
+    showToast(`${activeCategory}: Added ₹${amt} to Number ${selectedBox}`);
   };
 
   const handleDeleteEntry = (id) => {
@@ -3285,7 +3285,7 @@ export default function App() {
       .reverse()
       .findIndex((e) => e.category === activeCategory);
     if (idx === -1) {
-      showToast(`${activeCategory} में कोई एंट्री नहीं है`);
+      showToast(`No entries in ${activeCategory}`);
       return;
     }
     const targetIndex = entries.length - 1 - idx;
@@ -3299,7 +3299,7 @@ export default function App() {
   const handleClearCategory = () => {
     const hasAny = entries.some((e) => e.category === activeCategory);
     if (!hasAny) {
-      showToast(`${activeCategory} पहले से खाली है`);
+      showToast(`${activeCategory} is already empty`);
       return;
     }
     setShowClearConfirm(true);
@@ -3325,7 +3325,7 @@ export default function App() {
     });
     setShowClearConfirm(false);
     setSelectedBox(null);
-    showToast(`✓ ${activeCategory} क्लियर हो गया — नया रिजल्ट डालने के लिए तैयार`);
+    showToast(`✓ ${activeCategory} cleared — ready for new result`);
   };
 
   // Load a ₹30,000 sample game into activeCategory (adds to or replaces after confirm)
@@ -3347,7 +3347,7 @@ export default function App() {
     if (
       hasExisting &&
       !window.confirm(
-        `${activeCategory} में पहले से डेटा है। क्या इसे हटाकर नया ₹30,000 का गेम लोड करें?`
+        `${activeCategory} already has data. Replace it with a ₹30,000 sample game?`
       )
     ) {
       return;
@@ -3366,7 +3366,7 @@ export default function App() {
       ...prev.filter((e) => e.category !== activeCategory),
       ...demoItems,
     ]);
-    showToast(`${activeCategory} में ₹30,000 का गेम लोड हो गया`);
+    showToast(`₹30,000 sample game loaded into ${activeCategory}`);
   };
 
   const handleCopySummary = async () => {
@@ -3390,7 +3390,7 @@ export default function App() {
       setTimeout(() => setCopied(false), 1800);
       showToast('Summary copied');
     } catch {
-      showToast('कॉपी नहीं हो सका');
+      showToast('Could not copy');
     }
   };
 
@@ -3400,9 +3400,9 @@ export default function App() {
       await navigator.clipboard.writeText(text);
       setCopiedKey(num);
       setTimeout(() => setCopiedKey(null), 1600);
-      showToast(`कॉपी हुआ: ${text}`);
+      showToast(`Copied: ${text}`);
     } catch {
-      showToast('कॉपी नहीं हो सका');
+      showToast('Could not copy');
     }
   };
 
@@ -3413,12 +3413,12 @@ export default function App() {
 
   const handleCopyAllMotiJodi = async () => {
     if (filteredRankedList.length === 0) {
-      showToast('कॉपी करने के लिए कोई जोड़ी नहीं है');
+      showToast('No jodi to copy');
       return;
     }
     const filterTag = motiMinAmount > 0 ? ` (₹${motiMinAmount}+)` : '';
     const lines = [
-      `*${activeCategory} मोटी जोड़ी${filterTag} (कुल: ₹${categoryTotals[activeCategory].toLocaleString('en-IN')})*`,
+      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${categoryTotals[activeCategory].toLocaleString('en-IN')})*`,
       ...filteredRankedList.map(
         (item) => `${String(item.number).padStart(2, '0')} = ${item.amount}`
       ),
@@ -3427,9 +3427,9 @@ export default function App() {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopiedKey('ALL');
       setTimeout(() => setCopiedKey(null), 1800);
-      showToast(`${filteredRankedList.length} जोड़ी कॉपी हो गईं`);
+      showToast(`${filteredRankedList.length} Jodis copied`);
     } catch {
-      showToast('कॉपी नहीं हो सका');
+      showToast('Could not copy');
     }
   };
 
@@ -3456,7 +3456,7 @@ export default function App() {
 
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 30px sans-serif';
-    ctx.fillText(`${activeCategory} — 01 से 100 चार्ट`, 44, 62);
+    ctx.fillText(`${activeCategory} — 01 to 100 Chart`, 44, 62);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '16px sans-serif';
@@ -3472,7 +3472,7 @@ export default function App() {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#38bdf8';
     ctx.font = 'bold 20px sans-serif';
-    ctx.fillText(`${rankedList.length} / 100 जोड़ी लगी`, W - 44, 68);
+    ctx.fillText(`${rankedList.length} / 100 Jodis Active`, W - 44, 68);
     ctx.textAlign = 'left';
 
     // 10x10 Grid (01 to 100)
@@ -3557,7 +3557,7 @@ export default function App() {
     ctx.fillText(`Name: ${(chartOwnerName || 'Sunny').trim()}`, 46, footY + 38);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '15px sans-serif';
-    ctx.fillText(`Category: ${activeCategory} • 01 से 100 चार्ट`, 46, footY + 66);
+    ctx.fillText(`Category: ${activeCategory} • 01 to 100 Chart`, 46, footY + 66);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fbbf24';
@@ -3585,7 +3585,7 @@ export default function App() {
     a.href = url;
     a.download = `${activeCategory}-01-100-chart.png`;
     a.click();
-    showToast(`${activeCategory} चार्ट इमेज Download हो गई`);
+    showToast(`${activeCategory} chart image downloaded`);
   };
 
   const handleShareChartImage = async () => {
@@ -3598,10 +3598,10 @@ export default function App() {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: `${activeCategory} 01-100 चार्ट`,
+          title: `${activeCategory} 01-100 Chart`,
           text: `${activeCategory} Total: ₹${categoryTotals[activeCategory].toLocaleString('en-IN')} — ${chartOwnerName}`,
         });
-        showToast('चार्ट इमेज शेयर हो गई');
+        showToast('Chart image shared');
         return;
       }
     } catch {
@@ -3802,7 +3802,7 @@ export default function App() {
 
                 <button
                   onClick={() => setToolsView('profit_loss')}
-                  title="नफा / नुकसान हिसाब देखें"
+                  title="View Profit / Loss Summary"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -3929,7 +3929,7 @@ export default function App() {
           <button
             type="button"
             onClick={handlePasteAndAutoAdd}
-            title="WhatsApp से पेस्ट करके तुरंत Add"
+            title="Paste from WhatsApp to Add"
             style={{
               background: '#0284c7',
               border: 'none',
@@ -4020,7 +4020,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Live Tier Summary Strip (सबसे मोटा -> उससे नीचे -> Lowest) */}
+        {/* Live Tier Summary Strip (Top -> 2nd -> 3rd -> Lowest) */}
         {rankedList.length > 0 && (
           <div
             style={{
@@ -4115,7 +4115,7 @@ export default function App() {
 
           const copyListWithTotal = async (list, totalsArr, sum, title) => {
             if (list.length === 0) {
-              showToast('Copy के लिए कोई नंबर नहीं है');
+              showToast('No numbers to copy');
               return;
             }
             const lines = [
@@ -4401,7 +4401,7 @@ export default function App() {
 
             const copySection = async (list, totalsArr, sum, title) => {
               if (list.length === 0) {
-                showToast('Copy के लिए कोई नंबर नहीं है');
+                showToast('No numbers to copy');
                 return;
               }
               const lines = [
@@ -4427,7 +4427,7 @@ export default function App() {
                 sum: upperSum,
                 accent: t.accent,
                 accentText: t.accentText,
-                emptyMsg: `${activeCategory} में ${filterMode === 'exact' ? `₹${minAmountFilter}` : `₹${minAmountFilter}+`} की कोई एंट्री नहीं है।`,
+                emptyMsg: `No entries in ${activeCategory} for ${filterMode === 'exact' ? `₹${minAmountFilter}` : `₹${minAmountFilter}+`}.`,
               },
               {
                 key: 'lower',
@@ -4437,7 +4437,7 @@ export default function App() {
                 sum: lowerSum,
                 accent: '#38bdf8',
                 accentText: '#38bdf8',
-                emptyMsg: `${activeCategory} में इसके अलावा कोई और एंट्री नहीं है।`,
+                emptyMsg: `No other entries in ${activeCategory}.`,
               },
             ];
 
@@ -4597,7 +4597,7 @@ export default function App() {
           <div style={{ display: 'flex', gap: '6px' }}>
             <button
               onClick={handleUndoLast}
-              title="आखिरी एंट्री Delete (Undo)"
+              title="Undo Last Entry"
               style={{
                 flex: 1,
                 background: t.inputBg,
@@ -4619,7 +4619,7 @@ export default function App() {
             </button>
             <button
               onClick={handleCopySummary}
-              title="समरी Copy"
+              title="Copy Summary"
               style={{
                 flex: 1,
                 background: t.inputBg,
@@ -4641,7 +4641,7 @@ export default function App() {
             </button>
             <button
               onClick={handleClearCategory}
-              title={`${activeCategory} का सारा डेटा Clear`}
+              title={`Clear all data in ${activeCategory}`}
               style={{
                 flex: 1.2,
                 background: 'rgba(239, 68, 68, 0.16)',
@@ -4696,15 +4696,15 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Trash2 size={20} color="#ef4444" />
                 <h3 style={{ fontSize: '16px', fontWeight: 800, color: t.textPrimary }}>
-                  {activeCategory} का डेटा Clear?
+                  Clear {activeCategory} Data?
                 </h3>
               </div>
               <p style={{ fontSize: '13px', color: t.textSecondary, lineHeight: 1.45 }}>
-                {activeCategory} का पूरा डेटा (
+                All data in {activeCategory} (
                 <strong style={{ color: t.textPrimary }}>
-                  ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} • {rankedList.length} जोड़ी
+                  ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} • {rankedList.length} Jodis
                 </strong>
-                ) हमेशा के लिए मिट जाएगा। बाकी कैटेगरी का डेटा सुरक्षित रहेगा।
+                ) will be permanently deleted. Other categories will remain safe.
               </p>
               <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
                 <button
@@ -4721,7 +4721,7 @@ export default function App() {
                     cursor: 'pointer',
                   }}
                 >
-                  नहीं (Cancel)
+                  No (Cancel)
                 </button>
                 <button
                   onClick={confirmClearCategory}
@@ -4737,7 +4737,7 @@ export default function App() {
                     cursor: 'pointer',
                   }}
                 >
-                  हाँ, {activeCategory} Clear
+                  Yes, Clear {activeCategory}
                 </button>
               </div>
             </div>
@@ -4952,10 +4952,59 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              नफा / नुकसान और रेट
+                              Profit / Loss & Rate
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              रिजल्ट डालें • रेट ₹{jodiRatePer10}/10 • पुराना हिसाब
+                              Enter Result • Rate ₹{jodiRatePer10}/10 • History
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
+                        onClick={() => setToolsView('cloud_backup')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#059669',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            ☁️
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Cloud Auto-Backup (5:30 AM)
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              {driveStatus.connected
+                                ? `Google Drive: ${driveStatus.account}`
+                                : oneDriveStatus.connected
+                                  ? `OneDrive: ${oneDriveStatus.account}`
+                                  : 'Connect Google Drive or OneDrive'}
                             </div>
                           </div>
                         </div>
@@ -5011,6 +5060,55 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={() => setToolsView('cloud_backup')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#059669',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            ☁️
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Cloud Auto-Backup (5:30 AM)
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              {driveStatus.connected
+                                ? `Google Drive: ${driveStatus.account}`
+                                : oneDriveStatus.connected
+                                  ? `OneDrive: ${oneDriveStatus.account}`
+                                  : 'Connect Google Drive or OneDrive'}
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
                         onClick={() => setToolsView('moti_jodi')}
                         style={{
                           width: '100%',
@@ -5044,10 +5142,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              बड़े नंबर अलग करें (Cut)
+                              Filter Big Numbers (Cut)
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              50 से ऊपर या नीचे वाले नंबर अलग देखें व कॉपी करें
+                              Filter & copy numbers above or below a limit
                             </div>
                           </div>
                         </div>
@@ -5102,10 +5200,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              एंट्री इतिहास (History)
+                              Entry History
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              हर कस्टमर की एंट्री देखें, कॉपी या डिलीट करें
+                              View, copy, or delete entries per customer
                             </div>
                           </div>
                         </div>
@@ -5160,10 +5258,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              सभी 6 घड़ी का कुल जोड़
+                              All 6 Games Total
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              DB, SG, FD, GB, GL, DS सबका टोटल देखें
+                              View totals for DB, SG, FD, GB, GL, DS
                             </div>
                           </div>
                         </div>
@@ -5228,10 +5326,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              4-फोन लाइव सिंक
+                              4-Phone Live Sync
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              एक फोन में जोड़ें, बाकी सब में तुरंत दिखेगा
+                              Add on one phone, syncs instantly to all
                             </div>
                           </div>
                         </div>
@@ -5246,7 +5344,7 @@ export default function App() {
                               borderRadius: '999px',
                             }}
                           >
-                            {syncEnabled ? 'चालू (ON)' : 'बंद (OFF)'}
+                            {syncEnabled ? 'ON' : 'OFF'}
                           </span>
                           <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
                         </div>
@@ -5285,10 +5383,59 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              01–100 चार्ट फोटो बनाएं
+                              Create 01–100 Chart Image
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              व्हाट्सएप पर भेजने के लिए साफ़ फोटो डाउनलोड करें
+                              Download clean chart image for WhatsApp
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
+                        onClick={() => setToolsView('cloud_backup')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#059669',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            ☁️
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Cloud Auto-Backup (5:30 AM)
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              {driveStatus.connected
+                                ? `Google Drive: ${driveStatus.account}`
+                                : oneDriveStatus.connected
+                                  ? `OneDrive: ${oneDriveStatus.account}`
+                                  : 'Connect Google Drive or OneDrive'}
                             </div>
                           </div>
                         </div>
@@ -5328,7 +5475,7 @@ export default function App() {
                         }}
                       >
                         {themeMode === 'dark' ? <Sun size={16} color="#ea580c" /> : <Moon size={16} color="#2563eb" />}
-                        {themeMode === 'dark' ? 'सफेद स्क्रीन' : 'काली स्क्रीन'}
+                        {themeMode === 'dark' ? 'Light Mode' : 'Dark Mode'}
                       </button>
                       <button
                         type="button"
@@ -5350,7 +5497,7 @@ export default function App() {
                         }}
                       >
                         <LayoutGrid size={16} color="#0284c7" />
-                        {columns} खाने
+                        {columns} Cols
                       </button>
                       <button
                         type="button"
@@ -5376,7 +5523,7 @@ export default function App() {
                         }}
                       >
                         {autoPasteEnabled ? <Unlock size={16} color="#16a34a" /> : <Lock size={16} color="#6b7280" />}
-                        {autoPasteEnabled ? 'ऑटो-पेस्ट ON' : 'ऑटो-पेस्ट OFF'}
+                        {autoPasteEnabled ? 'Auto-Paste ON' : 'Auto-Paste OFF'}
                       </button>
                     </div>
 
@@ -5423,10 +5570,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              जो नंबर नहीं जुड़े
+                              Unparsed / Failed Patterns
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              गलत पैटर्न यहाँ दिखेंगे, कॉपी करके भेजें
+                              Failed patterns appear here — copy & share to fix
                             </div>
                           </div>
                         </div>
@@ -5452,11 +5599,11 @@ export default function App() {
                           onClick={() => {
                             setToolsView(null);
                             const demoMsg =
-                              '[25/11, 8:45 pm] कस्टमर: 12.27.34.. into 20\n43=50\nTotal 110';
+                              '[25/11, 8:45 pm] Customer: 12.27.34.. into 20\n43=50\nTotal 110';
                             if (typeof window.receiveSunnyClip === 'function') {
                               window.receiveSunnyClip(demoMsg);
                             } else {
-                              openConfirmForText(demoMsg, 'कीबोर्ड ✓ ');
+                              openConfirmForText(demoMsg, 'Keyboard ✓ ');
                             }
                           }}
                           style={{
@@ -5470,7 +5617,7 @@ export default function App() {
                             cursor: 'pointer',
                           }}
                         >
-                          📱 ऑटो-पेस्ट डेमो
+                          📱 Auto-Paste Demo
                         </button>
                         <button
                           onClick={() => {
@@ -5487,7 +5634,7 @@ export default function App() {
                             cursor: 'pointer',
                           }}
                         >
-                          🎯 ₹30k सैंपल गेम
+                          🎯 ₹30k Sample Game
                         </button>
                       </div>
                     </div>
@@ -5643,7 +5790,7 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <button
                         onClick={() => setToolsView('menu')}
-                        title="Tools पर Back जाएं"
+                        title="Back to Menu"
                         style={{
                           background: t.inputBg,
                           border: `1px solid ${t.cardBorder}`,
@@ -5662,8 +5809,8 @@ export default function App() {
                           🔥 {activeCategory} — Top Jodis
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          कुल: ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} ({filteredRankedList.length}
-                          {motiMinAmount > 0 ? ` / ${rankedList.length}` : ''} जोड़ी)
+                          Total: ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} ({filteredRankedList.length}
+                          {motiMinAmount > 0 ? ` / ${rankedList.length}` : ''} Jodis)
                         </p>
                       </div>
                     </div>
@@ -5876,7 +6023,7 @@ export default function App() {
                                 try {
                                   await navigator.clipboard.writeText(payload);
                                   showToast(
-                                    `✅ ${activeSelRows.length} चुने हुए नंबर कॉपी (₹${activeSelSum})`
+                                    `✅ Copied ${activeSelRows.length} selected numbers (₹${activeSelSum})`
                                   );
                                 } catch {
                                   showToast('Copy failed');
@@ -5894,7 +6041,7 @@ export default function App() {
                                 cursor: 'pointer',
                               }}
                             >
-                              📋 चुने हुए कॉपी करें ({activeSelRows.length}J • ₹
+                              📋 Copy Selected ({activeSelRows.length}J • ₹
                               {activeSelSum.toLocaleString('en-IN')})
                             </button>
                             <button
@@ -5913,12 +6060,12 @@ export default function App() {
                                 cursor: 'pointer',
                               }}
                             >
-                              हटाएं
+                              Clear
                             </button>
                           </>
                         ) : (
                           <span style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
-                            ☑️ जितने नंबर आगे भेजने हैं, उन पर टिक करके एक साथ कॉपी करें
+                            ☑️ Select numbers to forward and copy together
                           </span>
                         )}
                       </div>
@@ -5946,8 +6093,8 @@ export default function App() {
                         }}
                       >
                         {rankedList.length === 0
-                          ? `अभी ${activeCategory} में कोई जोड़ी नहीं लगी है।`
-                          : `₹${motiMinAmount} या उससे ऊपर कोई जोड़ी नहीं है — ऊपर "सभी" दबाकर देखें।`}
+                          ? `No jodi entries in ${activeCategory} yet.`
+                          : `No jodi at ₹${motiMinAmount} or above — tap "All" above.`}
                       </p>
                     ) : (
                       (cutApplied && motiMinAmount > 0
@@ -6082,7 +6229,7 @@ export default function App() {
                                 </span>
                                 <button
                                   onClick={() => handleCopySingleJodi(item.number, displayAmt)}
-                                  title="यह जोड़ी Copy"
+                                  title="Copy this Jodi"
                                   style={{
                                     background: isRowCopied ? t.accent : t.cardBg,
                                     border: `1px solid ${isRowCopied ? t.accent : t.cardBorder}`,
@@ -6125,7 +6272,7 @@ export default function App() {
                                   }}
                                 >
                                   <span>
-                                    कुल {jodiEntries.length} बार जुड़कर ₹{item.amount.toLocaleString('en-IN')} हुआ:
+                                    {jodiEntries.length} entries totaling ₹{item.amount.toLocaleString('en-IN')}:
                                   </span>
                                   <button
                                     type="button"
@@ -6144,7 +6291,7 @@ export default function App() {
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    बॉक्स खोलें
+                                    Open Box
                                   </button>
                                 </div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
@@ -6254,7 +6401,7 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <button
                         onClick={() => setToolsView('menu')}
-                        title="Tools पर Back जाएं"
+                        title="Back to Menu"
                         style={{
                           background: t.inputBg,
                           border: `1px solid ${t.cardBorder}`,
@@ -6270,10 +6417,10 @@ export default function App() {
                       </button>
                       <div>
                         <h2 style={{ fontSize: '15px', fontWeight: 700, color: t.textPrimary }}>
-                          🖼️ {activeCategory} — 01 से 100 चार्ट इमेज
+                          🖼️ {activeCategory} — 01 to 100 Chart Image
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          नीचे टोटल व नाम के साथ शेयर या Download करें
+                          Share or download with total and name below
                         </p>
                       </div>
                     </div>
@@ -6293,7 +6440,7 @@ export default function App() {
                   {/* Owner / Party Name for Footer */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <label style={{ fontSize: '11px', color: t.textSecondary, whiteSpace: 'nowrap' }}>
-                      इमेज पर Name:
+                      Name on Image:
                     </label>
                     <input
                       type="text"
@@ -6381,6 +6528,185 @@ export default function App() {
                     </button>
                   </div>
                 </>
+              ) : toolsView === 'cloud_backup' ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        onClick={() => setToolsView('menu')}
+                        title="Back to Menu"
+                        style={{
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          color: t.textPrimary,
+                          borderRadius: '8px',
+                          padding: '5px 7px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <ArrowLeft size={15} />
+                      </button>
+                      <div>
+                        <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#34d399' }}>
+                          ☁️ Cloud Auto-Backup (5:30 AM)
+                        </h2>
+                        <p style={{ fontSize: '11px', color: t.textSecondary }}>
+                          Daily automatic backup of Customers, P&amp;L, and Entries
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setToolsView(null)}
+                      style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', padding: '10px', fontSize: '11.5px', color: t.textSecondary, lineHeight: 1.45 }}>
+                    <strong style={{ color: '#34d399' }}>How it works:</strong> Connect Google Drive or OneDrive on any <strong>one</strong> synced phone (e.g. your secondary phone). Every day at <strong>5:30 AM</strong>, all synced data, Customer Khata, and Profit/Loss backups will upload automatically.
+                  </div>
+
+                  {window.SunnyNativeBridge?.getDriveStatus ? (
+                    <div style={{
+                      background: driveStatus.connected ? 'rgba(16, 185, 129, 0.10)' : 'rgba(167, 139, 250, 0.10)',
+                      border: `1px solid ${driveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(167,139,250,0.4)'}`,
+                      borderRadius: '12px',
+                      padding: '12px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}>
+                      <div>
+                        <div style={{ fontSize: '13px', fontWeight: 800, color: driveStatus.connected ? '#34d399' : '#a78bfa' }}>
+                          Google Drive (5:30 AM)
+                        </div>
+                        <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '2px' }}>
+                          {driveStatus.connected ? `Connected: ${driveStatus.account}` : 'Tap Connect and choose your Google account'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                        {driveStatus.connected && (
+                          <button
+                            onClick={() => window.SunnyNativeBridge.triggerDriveBackupNow()}
+                            style={{ background: 'rgba(16,185,129,0.2)', border: '1px solid rgba(16,185,129,0.5)', color: '#34d399', borderRadius: '8px', padding: '6px 10px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            Backup Now
+                          </button>
+                        )}
+                        <button
+                          onClick={() => driveStatus.connected ? window.SunnyNativeBridge.disconnectGoogleDrive() : window.SunnyNativeBridge.connectGoogleDrive()}
+                          style={{
+                            background: driveStatus.connected ? 'rgba(239,68,68,0.15)' : '#7c3aed',
+                            border: `1px solid ${driveStatus.connected ? 'rgba(239,68,68,0.4)' : '#7c3aed'}`,
+                            color: driveStatus.connected ? '#f87171' : '#ffffff',
+                            borderRadius: '8px',
+                            padding: '6px 12px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {driveStatus.connected ? 'Disconnect' : 'Connect'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '10px', padding: '10px', fontSize: '11.5px', color: t.textMuted }}>
+                      Google Drive / OneDrive auto-backup works in the Android APK app.
+                    </div>
+                  )}
+
+                  {window.SunnyNativeBridge?.getOneDriveStatus && (
+                    <div style={{
+                      background: oneDriveStatus.connected ? 'rgba(16, 185, 129, 0.10)' : 'rgba(56, 189, 248, 0.10)',
+                      border: `1px solid ${oneDriveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(56,189,248,0.4)'}`,
+                      borderRadius: '12px',
+                      padding: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <div>
+                          <div style={{ fontSize: '13px', fontWeight: 800, color: oneDriveStatus.connected ? '#34d399' : '#38bdf8' }}>
+                            Microsoft OneDrive (5:30 AM)
+                          </div>
+                          <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '2px' }}>
+                            {oneDriveStatus.connected ? `Connected: ${oneDriveStatus.account}` : 'Enter Azure App Client ID & tap Connect'}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                          {oneDriveStatus.connected && (
+                            <button
+                              onClick={() => window.SunnyNativeBridge.triggerOneDriveBackupNow()}
+                              style={{ background: 'rgba(16,185,129,0.2)', border: '1px solid rgba(16,185,129,0.5)', color: '#34d399', borderRadius: '8px', padding: '6px 10px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
+                            >
+                              Backup Now
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              if (oneDriveStatus.connected) {
+                                window.SunnyNativeBridge.disconnectOneDrive();
+                              } else {
+                                if (!oneDriveClientIdInput.trim()) {
+                                  showToast('Please enter OneDrive Azure Client ID first');
+                                  return;
+                                }
+                                window.SunnyNativeBridge.connectOneDrive(oneDriveClientIdInput.trim());
+                              }
+                            }}
+                            style={{
+                              background: oneDriveStatus.connected ? 'rgba(239,68,68,0.15)' : '#0284c7',
+                              border: `1px solid ${oneDriveStatus.connected ? 'rgba(239,68,68,0.4)' : '#0284c7'}`,
+                              color: oneDriveStatus.connected ? '#f87171' : '#ffffff',
+                              borderRadius: '8px',
+                              padding: '6px 12px',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {oneDriveStatus.connected ? 'Disconnect' : 'Connect'}
+                          </button>
+                        </div>
+                      </div>
+                      {!oneDriveStatus.connected && (
+                        <input
+                          type="text"
+                          value={oneDriveClientIdInput}
+                          onChange={(e) => setOneDriveClientIdInput(e.target.value)}
+                          placeholder="Enter Microsoft Azure App Client ID..."
+                          style={{ width: '100%', background: t.frameBg, border: `1px solid ${t.cardBorder}`, borderRadius: '8px', padding: '7px 9px', fontSize: '12px', color: t.textPrimary }}
+                        />
+                      )}
+                      {oneDriveCodePrompt && !oneDriveStatus.connected && (
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#fbbf24' }}>
+                          Code: {oneDriveCodePrompt.code} (Copied! Open {oneDriveCodePrompt.url})
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                    <button
+                      onClick={exportKhataBackup}
+                      style={{ flex: 1, background: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(16, 185, 129, 0.45)', color: '#34d399', borderRadius: '10px', padding: '10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      📤 Export Manual Backup
+                    </button>
+                    <button
+                      onClick={() => khataImportRef.current?.click()}
+                      style={{ flex: 1, background: 'rgba(56, 189, 248, 0.16)', border: '1px solid rgba(56, 189, 248, 0.45)', color: '#38bdf8', borderRadius: '10px', padding: '10px', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      📥 Restore Backup
+                    </button>
+                  </div>
+                </>
               ) : toolsView === 'cloud_sync' ? (
                 <>
                   {/* Free 4-Phone Live Sync Settings */}
@@ -6394,7 +6720,7 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <button
                         onClick={() => setToolsView('menu')}
-                        title="Tools पर Back जाएं"
+                        title="Back to Menu"
                         style={{
                           background: t.inputBg,
                           border: `1px solid ${t.cardBorder}`,
@@ -6410,14 +6736,14 @@ export default function App() {
                       </button>
                       <div>
                         <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#6ee7b7' }}>
-                          📡 4-फोन फ्री लाइव सिंक (₹0)
+                          📡 4-Phone Free Live Sync (₹0)
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
                           {syncEnabled
                             ? syncStatus === 'live'
-                              ? `🟢 Connected: ${connectedCount} फोन${lastSyncTime ? ` • अंतिम सिंक: ${lastSyncTime}` : ''}`
-                              : '🟡 कनेक्ट हो रहा है...'
-                            : '⚪ अभी बंद है'}
+                              ? `🟢 Connected: ${connectedCount} devices${lastSyncTime ? ` • Last sync: ${lastSyncTime}` : ''}`
+                              : '🟡 Connecting...'
+                            : '⚪ Currently Off'}
                         </p>
                       </div>
                     </div>
@@ -6446,7 +6772,7 @@ export default function App() {
                     }}
                   >
                     <div style={{ fontSize: '12px', color: t.textSecondary, lineHeight: '1.45' }}>
-                      अपने सभी फोनों (4 या ज़्यादा) में एक ही <strong>गुप्त कोड (Sync Code)</strong> डालकर ON करें। किसी भी फोन पर Numbers जुड़ते ही चारों फोनों में तुरंत अपडेट हो जाएगा — बिल्कुल मुफ़्त!
+                      Enter the same <strong>Sync Code</strong> on all your phones (4 or more) and turn ON. Any numbers added on one phone will sync instantly to all others — 100% free!
                     </div>
 
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -6472,7 +6798,7 @@ export default function App() {
                         onClick={() => {
                           const code = `sunny-${Math.floor(1000 + Math.random() * 9000)}`;
                           setSyncRoomId(code);
-                          showToast(`नया कोड बना: ${code}`);
+                          showToast(`New code generated: ${code}`);
                         }}
                         style={{
                           background: t.cardBg,
@@ -6486,7 +6812,7 @@ export default function App() {
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        🎲 नया कोड
+                        🎲 New Code
                       </button>
                     </div>
 
@@ -6506,8 +6832,8 @@ export default function App() {
                           }
                           showToast(
                             next
-                              ? `🟢 लाइव सिंक चालू हो गया (कोड: ${activeCode})`
-                              : '⚪ लाइव सिंक बंद हो गया'
+                              ? `🟢 Live Sync enabled (Code: ${activeCode})`
+                              : '⚪ Live Sync disabled'
                           );
                         }}
                         style={{
@@ -6522,13 +6848,13 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        {syncEnabled ? 'सिंक Close (OFF)' : '✅ लाइव सिंक चालू करें'}
+                        {syncEnabled ? 'Turn Sync OFF' : '✅ Enable Live Sync'}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           if (!cleanSyncTopic) {
-                            showToast('पहले गुप्त कोड डालें');
+                            showToast('Please enter Sync Code first');
                             return;
                           }
                           pullSyncHistory(true);
@@ -6550,7 +6876,7 @@ export default function App() {
                         }}
                       >
                         <RefreshCw size={14} />
-                        अभी सिंक करें
+                        Sync Now
                       </button>
                     </div>
                   </div>
@@ -7412,7 +7738,7 @@ export default function App() {
                     if (window.SunnyNativeBridge?.exportBackupJson) {
                       const ok = window.SunnyNativeBridge.exportBackupJson(fileName, payload);
                       if (ok) {
-                        showToast('☁️ Google Drive / WhatsApp चुनें (Documents में भी सेव ✓)');
+                        showToast('☁️ Choose Google Drive / WhatsApp (Also saved in Documents ✓)');
                         return;
                       }
                     }
@@ -7423,7 +7749,7 @@ export default function App() {
                     a.download = fileName;
                     a.click();
                     URL.revokeObjectURL(url);
-                    showToast('📥 पूरा खाता बैकअप डाउनलोड हो गया ✓');
+                    showToast('📥 Full Khata backup downloaded ✓');
                   };
 
                   const handleImportBackup = (e) => {
@@ -7460,9 +7786,9 @@ export default function App() {
                             return [...map.values()];
                           });
                         }
-                        showToast('✅ बैकअप से पूरा खाता रीस्टोर हो गया!');
+                        showToast('✅ Full Khata restored from backup!');
                       } catch {
-                        showToast('❌ बैकअप फाइल सही नहीं है');
+                        showToast('❌ Invalid backup file');
                       }
                     };
                     reader.readAsText(file);
@@ -7476,7 +7802,7 @@ export default function App() {
                       (c) => (c.name || '').trim().toLowerCase() === nm.toLowerCase()
                     );
                     if (exists) {
-                      showToast('यह कस्टमर पहले से जुड़ा है');
+                      showToast('Customer already exists');
                       return;
                     }
                     const nowTs = Date.now();
@@ -7498,7 +7824,7 @@ export default function App() {
                       ...prev,
                     ]);
                     setKhataNewNameInput('');
-                    showToast(`👤 ${nm} कस्टमर जुड़ गया ✓`);
+                    showToast(`👤 Customer ${nm} added ✓`);
                   };
 
                   if (selectedStats) {
@@ -7629,7 +7955,7 @@ export default function App() {
                           const addCustPayment = (payType) => {
                             const amt = parseFloat(khataPayAmt);
                             if (!amt || amt <= 0) {
-                              showToast('रकम (₹) डालें');
+                              showToast('Enter amount (₹)');
                               return;
                             }
                             const nowTs = Date.now();
@@ -7655,8 +7981,8 @@ export default function App() {
                             setKhataPayNote('');
                             showToast(
                               payType === 'paid'
-                                ? `₹${amt.toLocaleString('en-IN')} दिया (Paid) सेव हो गया`
-                                : `₹${amt.toLocaleString('en-IN')} मिला (Received) सेव हो गया`
+                                ? `Saved Paid ₹${amt.toLocaleString('en-IN')}`
+                                : `Saved Received ₹${amt.toLocaleString('en-IN')}`
                             );
                           };
 
@@ -7721,7 +8047,7 @@ export default function App() {
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
                                   <span style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
-                                    💰 लेन-देन (Paid: ₹{totalPaid.toLocaleString('en-IN')} • Got: ₹{totalGot.toLocaleString('en-IN')})
+                                    💰 Payments (Paid: ₹{totalPaid.toLocaleString('en-IN')} • Got: ₹{totalGot.toLocaleString('en-IN')})
                                   </span>
                                   <span
                                     style={{
@@ -7731,10 +8057,10 @@ export default function App() {
                                     }}
                                   >
                                     {remBal === 0
-                                      ? '✅ हिसाब बराबर (₹0)'
+                                      ? '✅ Settled (₹0)'
                                       : remBal > 0
-                                        ? `लेने हैं: ₹${remBal.toLocaleString('en-IN')}`
-                                        : `देने हैं: ₹${Math.abs(remBal).toLocaleString('en-IN')}`}
+                                        ? `To Receive: ₹${remBal.toLocaleString('en-IN')}`
+                                        : `To Pay: ₹${Math.abs(remBal).toLocaleString('en-IN')}`}
                                   </span>
                                 </div>
 
@@ -7744,7 +8070,7 @@ export default function App() {
                                     inputMode="numeric"
                                     value={khataPayAmt}
                                     onChange={(e) => setKhataPayAmt(e.target.value)}
-                                    placeholder="₹ रकम (जैसे 1900)"
+                                    placeholder="₹ Amount (e.g. 1900)"
                                     style={{
                                       width: '44%',
                                       background: t.frameBg,
@@ -7760,7 +8086,7 @@ export default function App() {
                                     type="text"
                                     value={khataPayNote}
                                     onChange={(e) => setKhataPayNote(e.target.value)}
-                                    placeholder="नोट (जैसे 950+950)"
+                                    placeholder="Note (e.g. 950+950)"
                                     style={{
                                       flex: 1,
                                       background: t.frameBg,
@@ -7789,7 +8115,7 @@ export default function App() {
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    ➖ मैंने दिया (Paid)
+                                    ➖ Paid
                                   </button>
                                   <button
                                     type="button"
@@ -7806,7 +8132,7 @@ export default function App() {
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    ➕ मुझे मिला (Got)
+                                    ➕ Received
                                   </button>
                                 </div>
 
@@ -7827,7 +8153,7 @@ export default function App() {
                                         }}
                                       >
                                         <span style={{ color: p.type === 'paid' ? '#fb7185' : '#34d399', fontWeight: 800 }}>
-                                          {p.type === 'paid' ? '➖ दिया' : '➕ मिला'} ₹{Number(p.amount).toLocaleString('en-IN')}
+                                          {p.type === 'paid' ? '➖ Paid' : '➕ Got'} ₹{Number(p.amount).toLocaleString('en-IN')}
                                           {p.note ? ` • ${p.note}` : ''} ({p.dateKey})
                                         </span>
                                         <button
@@ -8415,7 +8741,7 @@ export default function App() {
                                           window.SunnyNativeBridge.disconnectOneDrive();
                                         } else {
                                           if (!oneDriveClientIdInput.trim()) {
-                                            showToast('पहले OneDrive Azure Client ID डालें');
+                                            showToast('Please enter OneDrive Azure Client ID first');
                                             return;
                                           }
                                           window.SunnyNativeBridge.connectOneDrive(oneDriveClientIdInput.trim());
@@ -8441,7 +8767,7 @@ export default function App() {
                                     type="text"
                                     value={oneDriveClientIdInput}
                                     onChange={(e) => setOneDriveClientIdInput(e.target.value)}
-                                    placeholder="Microsoft Azure App Client ID डालें..."
+                                    placeholder="Enter Microsoft Azure App Client ID..."
                                     style={{
                                       width: '100%',
                                       background: t.frameBg,
@@ -9524,7 +9850,7 @@ export default function App() {
                       payout: r.payout,
                       net: r.net,
                     }));
-                    const text = formatHisaabText(`📊 *आज का हिसाब (${todayLabel})*`, items, totalDeclaredSale, totalDeclaredPayout, grandNet);
+                    const text = formatHisaabText(`📊 *Today's Summary (${todayLabel})*`, items, totalDeclaredSale, totalDeclaredPayout, grandNet);
                     navigator.clipboard?.writeText(text).then(() => {
                       setPlCopied(true);
                       setTimeout(() => setPlCopied(false), 1800);
@@ -9543,7 +9869,7 @@ export default function App() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <button
                             onClick={() => setToolsView('menu')}
-                            title="Tools पर Back जाएं"
+                            title="Back to Menu"
                             style={{
                               background: t.inputBg,
                               border: `1px solid ${t.cardBorder}`,
@@ -9850,7 +10176,7 @@ export default function App() {
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    💾 Save करें ({unsavedDeclaredRows.length} घड़ी)
+                                    💾 Save ({unsavedDeclaredRows.length} Games)
                                   </button>
                                 )}
                                 <button
@@ -9867,7 +10193,7 @@ export default function App() {
                                     cursor: 'pointer',
                                   }}
                                 >
-                                  {plCopied ? '✓ Copied!' : '📋 Copy हिसाब'}
+                                  {plCopied ? '✓ Copied!' : '📋 Copy Summary'}
                                 </button>
                               </div>
                             )}
@@ -10052,7 +10378,7 @@ export default function App() {
                                       }}
                                     >
                                       <div style={{ display: 'flex', justifyContent: 'space-between', color: t.textSecondary }}>
-                                        <span>जोड़ी [{row.resNum}] लगी: ₹{row.betOnRes.toLocaleString('en-IN')} × {row.usedRateMult}</span>
+                                        <span>Jodi [{row.resNum}] Hit: ₹{row.betOnRes.toLocaleString('en-IN')} × {row.usedRateMult}</span>
                                         <span style={{ color: '#fbbf24', fontWeight: 700 }}>
                                           ₹{row.payout.toLocaleString('en-IN')}
                                         </span>
@@ -10068,7 +10394,7 @@ export default function App() {
                                         }}
                                       >
                                         <span style={{ color: t.textPrimary }}>
-                                          हिसब (₹{row.sale.toLocaleString('en-IN')} − ₹{row.payout.toLocaleString('en-IN')}):
+                                          Net (₹{row.sale.toLocaleString('en-IN')} − ₹{row.payout.toLocaleString('en-IN')}):
                                         </span>
                                         <span style={{ color: isProfit ? '#34d399' : '#fb7185' }}>
                                           {isProfit ? '+₹' : '-₹'}
@@ -10129,7 +10455,7 @@ export default function App() {
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                               <span style={{ fontSize: '12px', fontWeight: 800, color: '#38bdf8' }}>
-                                {plGameFilter === 'ALL' ? 'कुल फाइनल हिसाब' : `${plGameFilter} का फाइनल हिसाब`} ({filteredHistory.length})
+                                {plGameFilter === 'ALL' ? 'Total Final Summary' : `${plGameFilter} Final Summary`} ({filteredHistory.length})
                               </span>
                               {filteredHistory.length > 0 && (
                                 <button
@@ -10172,7 +10498,7 @@ export default function App() {
                                 fontWeight: 900,
                               }}
                             >
-                              <span style={{ color: t.textPrimary }}>Final Net (Minus करके):</span>
+                              <span style={{ color: t.textPrimary }}>Final Net:</span>
                               <span style={{ color: histNet >= 0 ? '#34d399' : '#fb7185' }}>
                                 {histNet >= 0 ? '+₹' : '-₹'}
                                 {Math.abs(histNet).toLocaleString('en-IN')} ({histNet >= 0 ? 'PROFIT' : 'LOSS'})
@@ -10193,7 +10519,7 @@ export default function App() {
                                 color: t.textSecondary,
                               }}
                             >
-                              अभी कोई हिसाब सेव नहीं है। &ldquo;📝 आज का हिसाब&rdquo; में रिजल्ट डालकर Save करें।
+                              No saved summary yet. Enter results in Today P&amp;L and tap Save.
                             </div>
                           ) : (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
@@ -10254,7 +10580,7 @@ export default function App() {
                                       Total Game: ₹{Number(h.totalSale).toLocaleString('en-IN')}
                                     </div>
                                     <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                                      जोड़ी [{h.resultNum}] लगी: ₹{Number(h.betOnResult).toLocaleString('en-IN')} × {h.rateMult} = ₹
+                                      Jodi [{h.resultNum}] Hit: ₹{Number(h.betOnResult).toLocaleString('en-IN')} × {h.rateMult} = ₹
                                       {Number(h.payout).toLocaleString('en-IN')}
                                     </div>
                                     <div
@@ -10264,7 +10590,7 @@ export default function App() {
                                         color: isP ? '#34d399' : '#fb7185',
                                       }}
                                     >
-                                      हिसब: {isP ? '+₹' : '-₹'}
+                                      Net: {isP ? '+₹' : '-₹'}
                                       {Math.abs(h.net).toLocaleString('en-IN')} ({isP ? 'PROFIT' : 'LOSS'})
                                     </div>
                                   </div>
@@ -10289,7 +10615,7 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <button
                         onClick={() => setToolsView('menu')}
-                        title="Tools पर Back जाएं"
+                        title="Back to Menu"
                         style={{
                           background: t.inputBg,
                           border: `1px solid ${t.cardBorder}`,
@@ -10308,7 +10634,7 @@ export default function App() {
                           ⚠️ Failed Patterns History ({failedPatterns.length})
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          इन्हें कॉपी करके भेजें ताकि हम तुरंत फिक्स कर सकें
+                          Copy and send these so we can fix them quickly
                         </p>
                       </div>
                     </div>
@@ -10316,7 +10642,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => pullFailedBackup(true)}
-                        title="चारों फोनों के Failed Patterns एक जगह लाएं"
+                        title="Sync Failed Patterns from all 4 phones"
                         style={{
                           background: 'rgba(2, 132, 199, 0.16)',
                           border: '1px solid #38bdf8',
@@ -10328,14 +10654,14 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        🔄 4-फोन लाएं
+                        🔄 Sync 4 Phones
                       </button>
                       {failedPatterns.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
                             setFailedPatterns([]);
-                            showToast('Failed Patterns History साफ़ हो गई');
+                            showToast('Failed Patterns History cleared');
                           }}
                           style={{
                             background: 'rgba(225, 29, 72, 0.14)',
@@ -10384,7 +10710,7 @@ export default function App() {
                           padding: '24px 0',
                         }}
                       >
-                        अभी कोई भी Failed Patterns नहीं है ✓
+                        No Failed Patterns yet ✓
                       </p>
                     ) : (
                       failedPatterns.map((fp) => (
@@ -10449,8 +10775,8 @@ export default function App() {
                     >
                       {copiedKey === 'FAILED_ALL' ? <Check size={16} /> : <Copy size={16} />}
                       {copiedKey === 'FAILED_ALL'
-                        ? 'फेल History कॉपी हो गई ✓'
-                        : `सारी फेल History Copy (${failedPatterns.length})`}
+                        ? 'Failed History copied ✓'
+                        : `Copy All Failed History (${failedPatterns.length})`}
                     </button>
                   )}
                 </>
@@ -10467,7 +10793,7 @@ export default function App() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <button
                         onClick={() => setToolsView('menu')}
-                        title="Tools पर Back जाएं"
+                        title="Back to Menu"
                         style={{
                           background: t.inputBg,
                           border: `1px solid ${t.cardBorder}`,
@@ -10899,7 +11225,7 @@ export default function App() {
                       fontWeight: 700,
                     }}
                   >
-                    कुल: ₹{boxTotals[selectedBox]}
+                    Total: ₹{boxTotals[selectedBox]}
                   </span>
                 </div>
                 <button
@@ -10966,7 +11292,7 @@ export default function App() {
                   }}
                 >
                   <div style={{ fontSize: '11px', color: '#38bdf8', marginBottom: '2px' }}>
-                    📊 कुल हिसाब ({selectedBoxEntries.length} बार लगा):
+                    📊 Total Summary ({selectedBoxEntries.length} entries):
                   </div>
                   <div>
                     {selectedBoxEntries.map((x) => `₹${x.amount}`).join(' + ')} ={' '}
@@ -10995,7 +11321,7 @@ export default function App() {
                       padding: '16px 0',
                     }}
                   >
-                    अभी इस Numbers पर कोई एंट्री नहीं है।
+                    No entries for this number yet.
                   </p>
                 ) : (
                   selectedBoxEntries.map((item) => {
@@ -11045,7 +11371,7 @@ export default function App() {
                                   color: t.accentText,
                                 }}
                               >
-                                {isExpanded ? '▲ कम करें' : '▼ पूरा पर्चा'}
+                                {isExpanded ? '▲ Less' : '▼ Full Slip'}
                               </span>
                             )}
                           </div>
@@ -11057,7 +11383,7 @@ export default function App() {
                                   e.stopPropagation();
                                   try {
                                     await navigator.clipboard.writeText(srcMsg);
-                                    showToast('पर्चा कॉपी हो गया — WhatsApp में Search करें ✓');
+                                    showToast('Slip copied — search in WhatsApp ✓');
                                   } catch {
                                     showToast('Copy failed');
                                   }
@@ -11125,7 +11451,7 @@ export default function App() {
                               color: t.textMuted,
                             }}
                           >
-                            📝 मैनुअल एंट्री / पुराना डेटा (WhatsApp पर्चा उपलब्ध नहीं)
+                            📝 Manual Entry / Old Data (WhatsApp slip not available)
                           </div>
                         )}
                       </div>
@@ -11200,7 +11526,7 @@ export default function App() {
                 }}
               >
                 {historyWhatsAppPopup.rawText ||
-                  'Manual entry / पुराना डेटा (इस एंट्री का WhatsApp मैसेज सेव नहीं था)'}
+                  'Manual entry / Old data (WhatsApp message not saved)'}
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
@@ -11226,7 +11552,7 @@ export default function App() {
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(historyWhatsAppPopup.rawText);
-                        showToast('WhatsApp Message Copied — Search में पेस्ट करें ✓');
+                        showToast('WhatsApp Message Copied — paste in Search ✓');
                       } catch {
                         showToast('Copy failed');
                       }
@@ -11288,7 +11614,7 @@ export default function App() {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fb7185' }}>
-                      ❌ FAILED — पैटर्न समझ नहीं आया
+                      ❌ FAILED — Pattern Not Recognized
                     </h2>
                     <button
                       onClick={handleCancelPendingAdd}
@@ -11303,9 +11629,9 @@ export default function App() {
                     </button>
                   </div>
                   <p style={{ fontSize: '12px', color: t.textSecondary }}>
-                    यह पर्ची Failed Patterns History में सेव हो गई है।{' '}
+                    This slip was saved to Failed Patterns History.{' '}
                     <strong style={{ color: '#fbbf24' }}>
-                      {failCountdown} सेकंड में अपने-आप बंद हो जाएगा...
+                      Auto-closing in {failCountdown} seconds...
                     </strong>
                   </p>
                   <div
@@ -11340,7 +11666,7 @@ export default function App() {
                       cursor: 'pointer',
                     }}
                   >
-                    ठीक है (Back चैट पर जाएं)
+                    OK (Return to Chat)
                   </button>
                 </div>
               </div>
@@ -11418,7 +11744,7 @@ export default function App() {
                     }}
                   >
                     <div>
-                      ⚠️ यह मैसेज पहले से जुड़ा हुआ है! ({pendingConfirm.duplicateMatch.category} •{' '}
+                      ⚠️ This message is already submitted! ({pendingConfirm.duplicateMatch.category} •{' '}
                       {pendingConfirm.duplicateMatch.time} • {pendingConfirm.duplicateMatch.count}J • ₹
                       {pendingConfirm.duplicateMatch.total.toLocaleString('en-IN')})
                     </div>
@@ -11438,7 +11764,7 @@ export default function App() {
                         }
                         setPendingConfirm(null);
                         showToast(
-                          `🗑️ पुरानी पर्ची (${dm.category} • ₹${dm.total.toLocaleString('en-IN')}) सिस्टम से डिलीट हो गई`
+                          `🗑️ Old slip (${dm.category} • ₹${dm.total.toLocaleString('en-IN')}) deleted from system`
                         );
                       }}
                       style={{
@@ -11453,7 +11779,7 @@ export default function App() {
                         cursor: 'pointer',
                       }}
                     >
-                      🗑️ पुरानी पर्ची डिलीट करें (सिस्टम से हटाएं)
+                      🗑️ Delete Old Slip (Remove from System)
                     </button>
                   </div>
                 )}
@@ -11472,10 +11798,10 @@ export default function App() {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 800, color: pendingConfirm.customerName ? '#34d399' : t.textSecondary }}>
-                      👤 कस्टमर खाता:{' '}
+                      👤 Customer Khata:{' '}
                       {pendingConfirm.customerName
                         ? `${pendingConfirm.customerName}${pendingConfirm.customerAutoDetected ? ' (Auto ✓)' : ''}`
-                        : 'नहीं चुना गया (वैकल्पिक)'}
+                        : 'Not selected (Optional)'}
                     </span>
                     {pendingConfirm.customerName && (
                       <button
@@ -11502,7 +11828,7 @@ export default function App() {
                           cursor: 'pointer',
                         }}
                       >
-                        हटाएं
+                        Clear
                       </button>
                     )}
                   </div>
@@ -11522,7 +11848,7 @@ export default function App() {
                             : null
                         )
                       }
-                      placeholder="नाम/नंबर लिखें..."
+                      placeholder="Type name or phone..."
                       style={{
                         width: '125px',
                         flexShrink: 0,
@@ -11651,7 +11977,7 @@ export default function App() {
                       cursor: 'pointer',
                     }}
                   >
-                    ⚠️ {pendingConfirm.failed.length} लाइन समझ नहीं आई — यहाँ क्लिक करके अलग देखें / कॉपी करें
+                    ⚠️ {pendingConfirm.failed.length} line(s) not recognized — tap to view / copy
                   </button>
                 )}
 
@@ -11705,7 +12031,7 @@ export default function App() {
                                 border: `1px solid ${!sp.isJodaCut ? t.accent : t.cardBorder}`,
                               }}
                             >
-                              With Joda (जोड़े के साथ)
+                              With Joda (Doubles Included)
                             </button>
                             <button
                               type="button"
@@ -11722,7 +12048,7 @@ export default function App() {
                                 border: `1px solid ${sp.isJodaCut ? t.accent : t.cardBorder}`,
                               }}
                             >
-                              Joda Cut (11..100 कट)
+                              Joda Cut (No Doubles)
                             </button>
                           </div>
                         )}
@@ -11844,7 +12170,7 @@ export default function App() {
                                         border: `1px solid ${sp.isJodaCut ? t.accent : t.cardBorder}`,
                                       }}
                                     >
-                                      Joda Cut (11..100 कट)
+                                      Joda Cut (No Doubles)
                                     </button>
                                   </div>
                                 )}
@@ -11932,7 +12258,7 @@ export default function App() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: '11px', color: '#fb7185', fontWeight: 700 }}>
-                            Unparsed Lines (बाद में फिक्स करने के लिए)
+                            Unparsed Lines (To fix later)
                           </span>
                           <button
                             type="button"
@@ -12227,7 +12553,7 @@ export default function App() {
                       }}
                     >
                       <span style={{ fontSize: '11px', fontWeight: 800, color: t.textSecondary }}>
-                        किस घड़ी में जोड़ना है (एक से ज़्यादा चुनें):
+                        Select target games (choose one or more):
                       </span>
                       <div
                         style={{
