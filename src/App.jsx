@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
-const PARSER_VERSION = 'v9';
+const PARSER_VERSION = 'v10';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -139,7 +139,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   let amt = 0;
   let digitPart = line;
   const parenAmt = line.match(/\(\s*@?\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:into|in|rs|₹)?\s*\)?/i);
-  const intoAmt = line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|×|x|\*|-|:)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)/i);
+  const intoAmt = line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|×|x|\*|-|:|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
   const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+(?:\.\d+)?)/);
 
@@ -692,6 +692,7 @@ function analyzeWhatsAppText(raw) {
 
     let cleaned = line
       .replace(/[₹]/g, ' ')
+      .replace(/\[+/g, ' ')
       .replace(
         /(^|[\s,=*\-/.])rs\.?\s*(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|nitu)\s*[/\-.,]*\s*$/i,
         '$1 into $2'
@@ -1222,6 +1223,8 @@ export default function App() {
   const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [boxViewFilter, setBoxViewFilter] = useState('all'); // 'all' | 'group' | 'new' | 'profit' | 'loss'
   const [khataShowOptions, setKhataShowOptions] = useState(false);
+  const [khataDetailMode, setKhataDetailMode] = useState('days'); // 'days' | 'slips'
+  const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -5942,10 +5945,77 @@ export default function App() {
 
                     const tier = getCustomerTier(cust, khataInactiveDays);
                     const net = declaredSale - totalPayout;
+
+                    // Group batches by dateKey to compute Day-by-Day Loss & Day Gap
+                    const dayMap = new Map();
+                    for (const b of enrichedBatches) {
+                      const dk = b.dateKey || 'unknown';
+                      if (!dayMap.has(dk)) {
+                        dayMap.set(dk, {
+                          dateKey: dk,
+                          dateLabel: b.dateLabel || dk,
+                          sale: 0,
+                          declaredSale: 0,
+                          payout: 0,
+                          games: [],
+                          batches: [],
+                        });
+                      }
+                      const dRec = dayMap.get(dk);
+                      const bSale = Number(b.total) || 0;
+                      dRec.sale += bSale;
+                      if (b.resNum) {
+                        dRec.declaredSale += bSale;
+                        dRec.payout += Number(b.payout) || 0;
+                      }
+                      if (b.category && !dRec.games.includes(b.category)) {
+                        dRec.games.push(b.category);
+                      }
+                      dRec.batches.push(b);
+                    }
+                    const chronoDays = [...dayMap.values()].sort((a, b) =>
+                      a.dateKey.localeCompare(b.dateKey)
+                    );
+                    let lastGapDays = 0;
+                    let maxGapDays = 0;
+                    let lossDaysCount = 0;
+                    for (let di = 0; di < chronoDays.length; di++) {
+                      const dRec = chronoDays[di];
+                      dRec.net = dRec.declaredSale - dRec.payout;
+                      if (dRec.declaredSale > 0 && dRec.net < 0) lossDaysCount++;
+                      if (di === 0) {
+                        dRec.gapDays = null;
+                        dRec.gapLabel = 'First Day';
+                      } else {
+                        const prevMs = Date.parse(chronoDays[di - 1].dateKey);
+                        const currMs = Date.parse(dRec.dateKey);
+                        const gap =
+                          Number.isFinite(prevMs) && Number.isFinite(currMs)
+                            ? Math.max(0, Math.round((currMs - prevMs) / 86400000))
+                            : null;
+                        dRec.gapDays = gap;
+                        dRec.gapLabel =
+                          gap === null
+                            ? ''
+                            : gap <= 1
+                              ? 'Next Day'
+                              : `After ${gap} Days`;
+                        if (gap !== null) {
+                          lastGapDays = gap;
+                          if (gap > maxGapDays) maxGapDays = gap;
+                        }
+                      }
+                    }
+                    const dayRecords = [...chronoDays].reverse();
+
                     return {
                       cust,
                       tier,
                       batches: enrichedBatches,
+                      dayRecords,
+                      lossDaysCount,
+                      lastGapDays,
+                      maxGapDays,
                       totalSale,
                       declaredSale,
                       totalPayout,
@@ -6315,12 +6385,188 @@ export default function App() {
                           })}
                         </div>
 
-                        {/* Customer Slip History */}
+                        {/* View Mode: Day-by-Day Record vs All Slips */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '5px' }}>
+                            {[
+                              { id: 'days', label: `Day Record (${selectedStats.dayRecords.length})` },
+                              { id: 'slips', label: `All Slips (${batches.length})` },
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                onClick={() => setKhataDetailMode(m.id)}
+                                style={{
+                                  background: khataDetailMode === m.id ? '#7c3aed' : t.inputBg,
+                                  border: `1px solid ${khataDetailMode === m.id ? '#7c3aed' : t.cardBorder}`,
+                                  color: khataDetailMode === m.id ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '7px',
+                                  padding: '4px 9px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                          {khataDetailMode === 'days' && (
+                            <button
+                              onClick={() => setKhataDetailLossOnly((v) => !v)}
+                              style={{
+                                background: khataDetailLossOnly ? '#e11d48' : t.inputBg,
+                                border: `1px solid ${khataDetailLossOnly ? '#e11d48' : t.cardBorder}`,
+                                color: khataDetailLossOnly ? '#ffffff' : '#fb7185',
+                                borderRadius: '7px',
+                                padding: '4px 9px',
+                                fontSize: '10.5px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {khataDetailLossOnly ? 'Loss Days Only ✓' : `Loss Days (${selectedStats.lossDaysCount})`}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Customer Day-by-Day Record or All Slips */}
                         <div
                           className="grid-scroll"
-                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px' }}
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '285px' }}
                         >
-                          {batches.length === 0 ? (
+                          {khataDetailMode === 'days' ? (
+                            (() => {
+                              const shownDays = khataDetailLossOnly
+                                ? selectedStats.dayRecords.filter((d) => d.declaredSale > 0 && d.net < 0)
+                                : selectedStats.dayRecords;
+                              if (shownDays.length === 0) {
+                                return (
+                                  <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
+                                    {khataDetailLossOnly ? 'No loss days recorded.' : 'No day records yet.'}
+                                  </p>
+                                );
+                              }
+                              return shownDays.map((dRec) => {
+                                const isDayLoss = dRec.declaredSale > 0 && dRec.net < 0;
+                                const isDayOpen = expandedCustBatchId === `day_${cust.id}_${dRec.dateKey}`;
+                                return (
+                                  <div
+                                    key={dRec.dateKey}
+                                    style={{
+                                      flexShrink: 0,
+                                      background: t.inputBg,
+                                      border: `1px solid ${
+                                        dRec.declaredSale > 0
+                                          ? isDayLoss
+                                            ? 'rgba(244, 63, 94, 0.55)'
+                                            : 'rgba(16, 185, 129, 0.45)'
+                                          : t.cardBorder
+                                      }`,
+                                      borderRadius: '11px',
+                                      padding: '9px 11px',
+                                      fontSize: '11px',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                      <div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                          <span style={{ fontSize: '12.5px', fontWeight: 800, color: t.textPrimary }}>
+                                            {dRec.dateLabel}
+                                          </span>
+                                          {dRec.gapLabel && (
+                                            <span
+                                              style={{
+                                                fontSize: '9.5px',
+                                                fontWeight: 800,
+                                                padding: '2px 6px',
+                                                borderRadius: '5px',
+                                                background:
+                                                  dRec.gapDays >= 7
+                                                    ? 'rgba(251, 191, 36, 0.18)'
+                                                    : 'rgba(56, 189, 248, 0.15)',
+                                                color: dRec.gapDays >= 7 ? '#fbbf24' : '#38bdf8',
+                                              }}
+                                            >
+                                              {dRec.gapLabel}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                          Games: {dRec.games.join(', ')} • Sale: ₹{dRec.sale.toLocaleString('en-IN')}
+                                          {dRec.payout > 0 ? ` • Hit: ₹${dRec.payout.toLocaleString('en-IN')}` : ''}
+                                        </div>
+                                      </div>
+                                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                        {dRec.declaredSale > 0 ? (
+                                          <div style={{ fontSize: '13px', fontWeight: 900, color: isDayLoss ? '#fb7185' : '#34d399' }}>
+                                            {isDayLoss ? `-₹${Math.abs(dRec.net).toLocaleString('en-IN')}` : `+₹${dRec.net.toLocaleString('en-IN')}`}
+                                            <div style={{ fontSize: '9px' }}>{isDayLoss ? 'LOSS' : 'PROFIT'}</div>
+                                          </div>
+                                        ) : (
+                                          <span style={{ fontSize: '10px', color: t.textMuted }}>Pending</span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div style={{ marginTop: '6px' }}>
+                                      <button
+                                        onClick={() =>
+                                          setExpandedCustBatchId(
+                                            isDayOpen ? null : `day_${cust.id}_${dRec.dateKey}`
+                                          )
+                                        }
+                                        style={{
+                                          background: 'rgba(167, 139, 250, 0.15)',
+                                          border: '1px solid rgba(167, 139, 250, 0.4)',
+                                          color: '#a78bfa',
+                                          borderRadius: '6px',
+                                          padding: '3px 8px',
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {isDayOpen ? 'Hide Slips' : `View Slips (${dRec.batches.length})`}
+                                      </button>
+                                    </div>
+
+                                    {isDayOpen && (
+                                      <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                        {dRec.batches.map((b) => {
+                                          const txt =
+                                            (b.rawText && b.rawText.trim()) ||
+                                            (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
+                                          return (
+                                            <div
+                                              key={b.id}
+                                              style={{
+                                                background: themeMode === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(0,0,0,0.28)',
+                                                border: `1px solid ${t.cardBorder}`,
+                                                borderRadius: '7px',
+                                                padding: '6px 8px',
+                                              }}
+                                            >
+                                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', fontWeight: 700, color: '#38bdf8', marginBottom: '2px' }}>
+                                                <span>{b.category} ({b.time}) • ₹{Number(b.total).toLocaleString('en-IN')}</span>
+                                                {b.resNum && (
+                                                  <span style={{ color: b.net >= 0 ? '#34d399' : '#fb7185' }}>
+                                                    [{b.resNum}] {b.net >= 0 ? `+₹${b.net}` : `-₹${Math.abs(b.net)}`}
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '10.5px', color: t.textPrimary }}>
+                                                {txt}
+                                              </pre>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              });
+                            })()
+                          ) : batches.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
                               No slips found for this customer.
                             </p>
@@ -7442,6 +7688,8 @@ export default function App() {
                                     )}
                                     <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '3px' }}>
                                       {joinedStr} to {lastStr} • {(s.cust.activeDays || []).length} Days • {s.batches.length} Slips
+                                      {s.lossDaysCount > 0 ? ` • Loss ${s.lossDaysCount}d` : ''}
+                                      {s.maxGapDays >= 2 ? ` • Max Gap ${s.maxGapDays}d` : ''}
                                     </div>
                                     <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 700, marginTop: '2px' }}>
                                       Sale: ₹{s.totalSale.toLocaleString('en-IN')}
