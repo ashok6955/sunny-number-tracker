@@ -1057,7 +1057,7 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
   }
 
   if (!detectedPhone) {
-    const phoneMatch = rawText.match(/(?:^|[\s,+])(?:\+?91[\s-]?)?([6-9]\d{9})(?:\b|$)/);
+    const phoneMatch = rawText.match(/(?:^|\n)\s*(?:\+91[\s-]?)?([6-9]\d{9})\s*(?:\n|$)/);
     if (phoneMatch) {
       detectedPhone = phoneMatch[1];
       if (!detectedName) detectedName = detectedPhone;
@@ -1221,6 +1221,7 @@ export default function App() {
   const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [boxViewFilter, setBoxViewFilter] = useState('all'); // 'all' | 'group' | 'new' | 'profit' | 'loss'
+  const [khataShowOptions, setKhataShowOptions] = useState(false);
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -2749,12 +2750,12 @@ export default function App() {
     const filterTags = {
       all: '',
       group: ' (Group)',
-      new: ' (नए ग्राहक)',
-      profit: ' (Profit ग्राहक)',
-      loss: ' (Loss ग्राहक)',
+      new: ' (New)',
+      profit: ' (Profit)',
+      loss: ' (Loss)',
     };
     const tag = filterTags[boxViewFilter] || '';
-    const lines = [`*${activeCategory}${tag} टोटल: ₹${displayedCategoryTotal}*`];
+    const lines = [`*${activeCategory}${tag} Total: ₹${displayedCategoryTotal}*`];
     for (let i = 1; i <= 100; i++) {
       if (boxTotals[i] > 0) {
         lines.push(`${String(i).padStart(2, '0')} = ₹${boxTotals[i]}`);
@@ -3357,11 +3358,11 @@ export default function App() {
           }}
         >
           {[
-            { id: 'all', label: '🌐 सभी', color: '#38bdf8' },
-            { id: 'group', label: '👥 Group', color: '#0ea5e9' },
-            { id: 'new', label: '🆕 नए ग्राहक', color: '#a78bfa' },
-            { id: 'profit', label: '📈 Profit', color: '#34d399' },
-            { id: 'loss', label: '📉 Loss', color: '#fb7185' },
+            { id: 'all', label: 'All', color: '#38bdf8' },
+            { id: 'group', label: 'Group', color: '#0ea5e9' },
+            { id: 'new', label: 'New', color: '#a78bfa' },
+            { id: 'profit', label: 'Profit', color: '#34d399' },
+            { id: 'loss', label: 'Loss', color: '#fb7185' },
           ].map((opt) => {
             const active = boxViewFilter === opt.id;
             return (
@@ -3917,7 +3918,7 @@ export default function App() {
                     {boxViewFilter === 'group'
                       ? 'Group'
                       : boxViewFilter === 'new'
-                        ? 'नए ग्राहक'
+                        ? 'New'
                         : boxViewFilter === 'profit'
                           ? 'Profit'
                           : 'Loss'}
@@ -5954,7 +5955,7 @@ export default function App() {
                   };
 
                   const formatShortDate = (ts) => {
-                    if (!ts) return 'आज';
+                    if (!ts) return 'Today';
                     try {
                       return new Date(ts).toLocaleDateString('en-IN', {
                         day: '2-digit',
@@ -6014,7 +6015,7 @@ export default function App() {
                   const allStats = sortStats(customers.map(computeCustomerStats));
                   const groupStats = computeCustomerStats({
                     id: '__GROUP__',
-                    name: '👥 Group (बिना खाते का काम)',
+                    name: 'Group (No Khata)',
                     phone: '',
                     activeDays: [],
                   });
@@ -6174,7 +6175,7 @@ export default function App() {
                   if (selectedStats) {
                     const { cust, tier, batches, totalSale, totalPayout, net, byCat } = selectedStats;
                     const tierLabel =
-                      tier === 'daily' ? '🔥 Daily' : tier === 'new' ? '🆕 New' : '⏳ कभी-कभार';
+                      tier === 'daily' ? 'Daily' : tier === 'new' ? 'New' : 'Occasional';
                     const disp = getCustDisplay(cust);
                     const joinedStr = formatShortDate(cust.firstSeenAt);
                     const lastStr = formatShortDate(cust.lastActiveAt);
@@ -6207,23 +6208,23 @@ export default function App() {
                                 </div>
                               )}
                               <p style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
-                                {tierLabel} • {(cust.activeDays || []).length} दिन खेले • {batches.length} पर्ची
+                                {tierLabel} • {(cust.activeDays || []).length} Days • {batches.length} Slips
                               </p>
                               <p style={{ fontSize: '10px', color: '#a78bfa', fontWeight: 700, marginTop: '1px' }}>
-                                📅 डेटा: {joinedStr} से {lastStr} तक (स्थायी)
+                                Joined: {joinedStr} to {lastStr}
                               </p>
                             </div>
                           </div>
                         </div>
 
-                        {/* Manual Tier Override */}
+                        {/* Manual Category Move */}
                         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                           {[
                             { k: null, label: 'Auto' },
-                            { k: 'daily', label: '🔥 Daily' },
-                            { k: 'profit', label: '📈 Profit में' },
-                            { k: 'loss', label: '📉 Loss में' },
-                            { k: 'occasional', label: '⏳ कभी-कभार' },
+                            { k: 'daily', label: 'Daily' },
+                            { k: 'profit', label: 'Profit' },
+                            { k: 'loss', label: 'Loss' },
+                            { k: 'occasional', label: 'Occasional' },
                           ].map((opt) => {
                             const active = (cust.manualTier ?? null) === opt.k;
                             const activeColor =
@@ -6275,7 +6276,7 @@ export default function App() {
                               Total Sale: ₹{totalSale.toLocaleString('en-IN')}
                             </div>
                             <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                              Jodi Lagi (Payout): ₹{totalPayout.toLocaleString('en-IN')}
+                              Jodi Hit (Payout): ₹{totalPayout.toLocaleString('en-IN')}
                             </div>
                           </div>
                           <div style={{ textAlign: 'right' }}>
@@ -6284,12 +6285,12 @@ export default function App() {
                               {Math.abs(net).toLocaleString('en-IN')}
                             </div>
                             <div style={{ fontSize: '10px', fontWeight: 700, color: net >= 0 ? '#34d399' : '#fb7185' }}>
-                              {net >= 0 ? 'आपको PROFIT' : 'आपको LOSS'}
+                              {net >= 0 ? 'PROFIT' : 'LOSS'}
                             </div>
                           </div>
                         </div>
 
-                        {/* 6-Game Matrix (shows which games played vs skipped) */}
+                        {/* 6-Game Matrix */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                           {CATEGORIES.map((cat) => {
                             const info = byCat[cat];
@@ -6307,21 +6308,21 @@ export default function App() {
                                   {cat} ({info.count})
                                 </div>
                                 <div style={{ fontSize: '11px', fontWeight: 700, color: t.textPrimary }}>
-                                  {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'नहीं खेला'}
+                                  {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'Not Played'}
                                 </div>
                               </div>
                             );
                           })}
                         </div>
 
-                        {/* Customer Parcha History */}
+                        {/* Customer Slip History */}
                         <div
                           className="grid-scroll"
                           style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px' }}
                         >
                           {batches.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
-                              अभी इस कस्टमर की कोई पर्ची नहीं जुड़ी है।
+                              No slips found for this customer.
                             </p>
                           ) : (
                             batches.map((b) => {
@@ -6372,10 +6373,10 @@ export default function App() {
                                       }}
                                     >
                                       <span>
-                                        🎯 Result [{b.resNum}]{' '}
+                                        Result [{b.resNum}]{' '}
                                         {b.betOnWin > 0
-                                          ? `• जोड़ी लगी: ₹${b.betOnWin} → ₹${b.payout.toLocaleString('en-IN')}`
-                                          : '• कोई जोड़ी नहीं लगी'}
+                                          ? `• Hit: ₹${b.betOnWin} -> ₹${b.payout.toLocaleString('en-IN')}`
+                                          : '• No Hit'}
                                       </span>
                                       <span>
                                         {b.net >= 0 ? `+₹${b.net.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(b.net).toLocaleString('en-IN')} LOSS`}
@@ -6395,12 +6396,12 @@ export default function App() {
                                     >
                                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
                                         <span style={{ fontSize: '10px', fontWeight: 700, color: t.textSecondary }}>
-                                          📄 WhatsApp पर्ची:
+                                          Slip:
                                         </span>
                                         <button
                                           onClick={() => {
                                             navigator.clipboard?.writeText(parchaText);
-                                            showToast('📋 पर्ची कॉपी हो गई ✓');
+                                            showToast('Slip copied');
                                           }}
                                           style={{
                                             background: 'rgba(56, 189, 248, 0.15)',
@@ -6413,7 +6414,7 @@ export default function App() {
                                             cursor: 'pointer',
                                           }}
                                         >
-                                          📋 कॉपी
+                                          Copy
                                         </button>
                                       </div>
                                       <pre
@@ -6461,169 +6462,215 @@ export default function App() {
                           >
                             <ArrowLeft size={15} />
                           </button>
-                          <div>
-                            <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#a78bfa' }}>
-                              📒 कस्टमर खाता ({customers.length})
-                            </h2>
-                            <p style={{ fontSize: '10px', color: t.textSecondary }}>
-                              पक्का डेटाबेस • Clear करने पर भी सुरक्षित
-                            </p>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', gap: '5px' }}>
-                          <button
-                            onClick={exportKhataBackup}
-                            style={{
-                              background: 'rgba(16, 185, 129, 0.16)',
-                              border: '1px solid rgba(16, 185, 129, 0.45)',
-                              color: '#34d399',
-                              borderRadius: '7px',
-                              padding: '5px 8px',
-                              fontSize: '10px',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            📥 बैकअप
-                          </button>
-                          <button
-                            onClick={() => khataImportRef.current?.click()}
-                            style={{
-                              background: 'rgba(56, 189, 248, 0.16)',
-                              border: '1px solid rgba(56, 189, 248, 0.45)',
-                              color: '#38bdf8',
-                              borderRadius: '7px',
-                              padding: '5px 8px',
-                              fontSize: '10px',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            📤 रीस्टोर
-                          </button>
-                          <input
-                            ref={khataImportRef}
-                            type="file"
-                            accept="*/*"
-                            onChange={handleImportBackup}
-                            style={{ display: 'none' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Google Drive Auto-Backup Card */}
-                      {window.SunnyNativeBridge && (
-                        <div style={{
-                          background: driveStatus.connected
-                            ? 'rgba(16, 185, 129, 0.10)'
-                            : 'rgba(167, 139, 250, 0.10)',
-                          border: `1px solid ${driveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(167,139,250,0.4)'}`,
-                          borderRadius: '12px',
-                          padding: '10px 12px',
-                          marginBottom: '8px',
-                        }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <div>
-                              <div style={{ fontSize: '12px', fontWeight: 800, color: driveStatus.connected ? '#34d399' : '#a78bfa' }}>
-                                {driveStatus.connected ? '✅ Google Drive Auto-Backup' : '☁️ Google Drive Auto-Backup'}
-                              </div>
-                              <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
-                                {driveStatus.connected
-                                  ? `रोज़ 6 AM को ${driveStatus.account} में save होगा`
-                                  : 'एक बार Connect करो — फिर हमेशा Auto होगा'}
-                              </div>
-                            </div>
-                            <div style={{ display: 'flex', gap: '5px' }}>
-                              {driveStatus.connected && (
-                                <button
-                                  onClick={() => window.SunnyNativeBridge.triggerDriveBackupNow()}
-                                  style={{
-                                    background: 'rgba(16,185,129,0.2)',
-                                    border: '1px solid rgba(16,185,129,0.5)',
-                                    color: '#34d399',
-                                    borderRadius: '7px',
-                                    padding: '5px 8px',
-                                    fontSize: '10px',
-                                    fontWeight: 800,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  🔄 अभी
-                                </button>
-                              )}
-                              <button
-                                onClick={() => driveStatus.connected
-                                  ? window.SunnyNativeBridge.disconnectGoogleDrive()
-                                  : window.SunnyNativeBridge.connectGoogleDrive()}
-                                style={{
-                                  background: driveStatus.connected
-                                    ? 'rgba(239,68,68,0.15)'
-                                    : 'rgba(167,139,250,0.2)',
-                                  border: `1px solid ${driveStatus.connected ? 'rgba(239,68,68,0.4)' : 'rgba(167,139,250,0.5)'}`,
-                                  color: driveStatus.connected ? '#f87171' : '#a78bfa',
-                                  borderRadius: '7px',
-                                  padding: '5px 10px',
-                                  fontSize: '10px',
-                                  fontWeight: 800,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {driveStatus.connected ? '🔌 Disconnect' : '🔗 Connect'}
-                              </button>
+                              <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#a78bfa' }}>
+                                Customers ({customers.length})
+                              </h2>
+                              <p style={{ fontSize: '10px', color: t.textSecondary }}>
+                                Permanent Data • Safe on Clear
+                              </p>
                             </div>
                           </div>
-                        </div>
-                      )}
 
-                      {/* Auto-Move Inactivity Timeframe */}
-                      <div
-                        style={{
-                          background: t.inputBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '10px',
-                          padding: '7px 10px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: '6px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
-                          ⏳ काम न आए तो कभी-कभार में भेजें:
-                        </span>
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          {[2, 3, 5, 7].map((d) => (
+                          <div style={{ display: 'flex', gap: '5px' }}>
                             <button
-                              key={d}
-                              onClick={() => setKhataInactiveDays(d)}
+                              onClick={exportKhataBackup}
                               style={{
-                                background: khataInactiveDays === d ? '#7c3aed' : t.cardBg,
-                                border: `1px solid ${khataInactiveDays === d ? '#7c3aed' : t.cardBorder}`,
-                                color: khataInactiveDays === d ? '#ffffff' : t.textPrimary,
-                                borderRadius: '6px',
-                                padding: '3px 7px',
+                                background: 'rgba(16, 185, 129, 0.16)',
+                                border: '1px solid rgba(16, 185, 129, 0.45)',
+                                color: '#34d399',
+                                borderRadius: '7px',
+                                padding: '5px 8px',
                                 fontSize: '10px',
                                 fontWeight: 800,
                                 cursor: 'pointer',
                               }}
                             >
-                              {d} दिन
+                              Backup
                             </button>
-                          ))}
+                            <button
+                              onClick={() => khataImportRef.current?.click()}
+                              style={{
+                                background: 'rgba(56, 189, 248, 0.16)',
+                                border: '1px solid rgba(56, 189, 248, 0.45)',
+                                color: '#38bdf8',
+                                borderRadius: '7px',
+                                padding: '5px 8px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Restore
+                            </button>
+                            <button
+                              onClick={() => setKhataShowOptions((v) => !v)}
+                              title="Backup & Auto-Move Settings"
+                              style={{
+                                background: khataShowOptions ? '#7c3aed' : t.inputBg,
+                                border: `1px solid ${khataShowOptions ? '#7c3aed' : t.cardBorder}`,
+                                color: khataShowOptions ? '#ffffff' : t.textPrimary,
+                                borderRadius: '7px',
+                                padding: '5px 7px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ⚙️
+                            </button>
+                            <input
+                              ref={khataImportRef}
+                              type="file"
+                              accept="*/*"
+                              onChange={handleImportBackup}
+                              style={{ display: 'none' }}
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Quick Add + Search */}
-                      <div style={{ display: 'flex', gap: '6px' }}>
+                        {/* Collapsible Options (Drive Auto-Backup + Inactive Days) */}
+                        {khataShowOptions && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {window.SunnyNativeBridge && (
+                              <div style={{
+                                background: driveStatus.connected
+                                  ? 'rgba(16, 185, 129, 0.10)'
+                                  : 'rgba(167, 139, 250, 0.10)',
+                                border: `1px solid ${driveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(167,139,250,0.4)'}`,
+                                borderRadius: '10px',
+                                padding: '8px 10px',
+                              }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <div>
+                                    <div style={{ fontSize: '11px', fontWeight: 800, color: driveStatus.connected ? '#34d399' : '#a78bfa' }}>
+                                      Google Drive Auto-Backup (6 AM)
+                                    </div>
+                                    <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
+                                      {driveStatus.connected ? `Connected: ${driveStatus.account}` : 'Connect once for daily 6 AM backup'}
+                                    </div>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '5px' }}>
+                                    {driveStatus.connected && (
+                                      <button
+                                        onClick={() => window.SunnyNativeBridge.triggerDriveBackupNow()}
+                                        style={{
+                                          background: 'rgba(16,185,129,0.2)',
+                                          border: '1px solid rgba(16,185,129,0.5)',
+                                          color: '#34d399',
+                                          borderRadius: '7px',
+                                          padding: '4px 8px',
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        Now
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => driveStatus.connected
+                                        ? window.SunnyNativeBridge.disconnectGoogleDrive()
+                                        : window.SunnyNativeBridge.connectGoogleDrive()}
+                                      style={{
+                                        background: driveStatus.connected ? 'rgba(239,68,68,0.15)' : 'rgba(167,139,250,0.2)',
+                                        border: `1px solid ${driveStatus.connected ? 'rgba(239,68,68,0.4)' : 'rgba(167,139,250,0.5)'}`,
+                                        color: driveStatus.connected ? '#f87171' : '#a78bfa',
+                                        borderRadius: '7px',
+                                        padding: '4px 9px',
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {driveStatus.connected ? 'Disconnect' : 'Connect'}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            <div
+                              style={{
+                                background: t.inputBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                borderRadius: '10px',
+                                padding: '6px 10px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <span style={{ fontSize: '11px', color: t.textSecondary, fontWeight: 600 }}>
+                                Move inactive to Occasional after:
+                              </span>
+                              <div style={{ display: 'flex', gap: '4px' }}>
+                                {[2, 3, 5, 7].map((d) => (
+                                  <button
+                                    key={d}
+                                    onClick={() => setKhataInactiveDays(d)}
+                                    style={{
+                                      background: khataInactiveDays === d ? '#7c3aed' : t.cardBg,
+                                      border: `1px solid ${khataInactiveDays === d ? '#7c3aed' : t.cardBorder}`,
+                                      color: khataInactiveDays === d ? '#ffffff' : t.textPrimary,
+                                      borderRadius: '6px',
+                                      padding: '3px 7px',
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {d}d
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Quick Add + Search */}
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <input
+                            type="text"
+                            value={khataNewNameInput}
+                            onChange={(e) => setKhataNewNameInput(e.target.value)}
+                            placeholder="Add Customer Name or Phone..."
+                            style={{
+                              flex: 1,
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '7px 10px',
+                              fontSize: '12px',
+                              outline: 'none',
+                            }}
+                          />
+                          <button
+                            onClick={addManualCustomer}
+                            style={{
+                              background: '#7c3aed',
+                              border: 'none',
+                              color: '#ffffff',
+                              borderRadius: '8px',
+                              padding: '7px 12px',
+                              fontSize: '12px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            + Add
+                          </button>
+                        </div>
+
                         <input
                           type="text"
-                          value={khataNewNameInput}
-                          onChange={(e) => setKhataNewNameInput(e.target.value)}
-                          placeholder="नया कस्टमर नाम/नंबर..."
+                          value={khataSearch}
+                          onChange={(e) => setKhataSearch(e.target.value)}
+                          placeholder="Search Customer..."
                           style={{
-                            flex: 1,
+                            width: '100%',
                             background: t.inputBg,
                             border: `1px solid ${t.cardBorder}`,
                             color: t.textPrimary,
@@ -6633,114 +6680,81 @@ export default function App() {
                             outline: 'none',
                           }}
                         />
-                        <button
-                          onClick={addManualCustomer}
-                          style={{
-                            background: '#7c3aed',
-                            border: 'none',
-                            color: '#ffffff',
-                            borderRadius: '8px',
-                            padding: '7px 12px',
-                            fontSize: '12px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          + जोड़ें
-                        </button>
-                      </div>
 
-                      <input
-                        type="text"
-                        value={khataSearch}
-                        onChange={(e) => setKhataSearch(e.target.value)}
-                        placeholder="🔍 कस्टमर खोजें..."
-                        style={{
-                          width: '100%',
-                          background: t.inputBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          color: t.textPrimary,
-                          borderRadius: '8px',
-                          padding: '7px 10px',
-                          fontSize: '12px',
-                          outline: 'none',
-                        }}
-                      />
+                        {/* Sort Bar */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
+                            Sort:
+                          </span>
+                          {[
+                            { id: 'recent', label: 'Recent' },
+                            { id: 'name', label: 'A-Z' },
+                            { id: 'sale', label: 'Top Sale' },
+                            { id: 'loss', label: 'Top Loss' },
+                          ].map((opt) => {
+                            const active = khataSortBy === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                onClick={() => setKhataSortBy(opt.id)}
+                                style={{
+                                  background: active ? 'rgba(56, 189, 248, 0.22)' : t.inputBg,
+                                  border: `1px solid ${active ? '#38bdf8' : t.cardBorder}`,
+                                  color: active ? '#38bdf8' : t.textSecondary,
+                                  borderRadius: '6px',
+                                  padding: '3px 7px',
+                                  fontSize: '10px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
 
-                      {/* Sort Bar (Same order across all phones) */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
-                          क्रम:
-                        </span>
-                        {[
-                          { id: 'recent', label: '🕒 नया काम' },
-                          { id: 'name', label: '🔤 A-Z' },
-                          { id: 'sale', label: '💰 Sale' },
-                          { id: 'loss', label: '📉 Loss' },
-                        ].map((opt) => {
-                          const active = khataSortBy === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              onClick={() => setKhataSortBy(opt.id)}
-                              style={{
-                                background: active ? 'rgba(56, 189, 248, 0.22)' : t.inputBg,
-                                border: `1px solid ${active ? '#38bdf8' : t.cardBorder}`,
-                                color: active ? '#38bdf8' : t.textSecondary,
-                                borderRadius: '6px',
-                                padding: '3px 7px',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Smart Tabs */}
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        {[
-                          { id: 'daily', label: `🔥 Daily (${dailyList.length})` },
-                          { id: 'new', label: `🆕 New (${newList.length})` },
-                          { id: 'profit_cust', label: `📈 Profit (${profitCustList.length})` },
-                          { id: 'loss_cust', label: `📉 Loss (${lossCustList.length})` },
-                          { id: 'occasional', label: `⏳ कभी-कभार (${occList.length})` },
-                          { id: 'group', label: `👥 Group (${groupStats.batches.length})` },
-                          { id: 'pnl', label: '📊 रिजल्ट / लॉस' },
-                          { id: 'all', label: `सभी (${allStats.length})` },
-                        ].map((tab) => {
-                          const active = khataTab === tab.id;
-                          const tabColor =
-                            tab.id === 'group'
-                              ? '#0ea5e9'
-                              : tab.id === 'profit_cust'
-                                ? '#059669'
-                                : tab.id === 'loss_cust'
-                                  ? '#e11d48'
-                                  : '#7c3aed';
-                          return (
-                            <button
-                              key={tab.id}
-                              onClick={() => setKhataTab(tab.id)}
-                              style={{
-                                background: active ? tabColor : t.inputBg,
-                                border: `1px solid ${active ? tabColor : t.cardBorder}`,
-                                color: active ? '#ffffff' : t.textPrimary,
-                                borderRadius: '8px',
-                                padding: '5px 8px',
-                                fontSize: '10.5px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {tab.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                        {/* Clean Simple Tabs */}
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                          {[
+                            { id: 'daily', label: `Daily (${dailyList.length})` },
+                            { id: 'new', label: `New (${newList.length})` },
+                            { id: 'profit_cust', label: `Profit (${profitCustList.length})` },
+                            { id: 'loss_cust', label: `Loss (${lossCustList.length})` },
+                            { id: 'group', label: `Group (${groupStats.batches.length})` },
+                            { id: 'pnl', label: 'Result P&L' },
+                            { id: 'occasional', label: `Occasional (${occList.length})` },
+                            { id: 'all', label: `All (${allStats.length})` },
+                          ].map((tab) => {
+                            const active = khataTab === tab.id;
+                            const tabColor =
+                              tab.id === 'group'
+                                ? '#0ea5e9'
+                                : tab.id === 'profit_cust'
+                                  ? '#059669'
+                                  : tab.id === 'loss_cust'
+                                    ? '#e11d48'
+                                    : '#7c3aed';
+                            return (
+                              <button
+                                key={tab.id}
+                                onClick={() => setKhataTab(tab.id)}
+                                style={{
+                                  background: active ? tabColor : t.inputBg,
+                                  border: `1px solid ${active ? tabColor : t.cardBorder}`,
+                                  color: active ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '8px',
+                                  padding: '5px 8px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {tab.label}
+                              </button>
+                            );
+                          })}
+                        </div>
 
                       {khataTab === 'group' ? (
                         (() => {
@@ -6787,7 +6801,7 @@ export default function App() {
                                         cursor: 'pointer',
                                       }}
                                     >
-                                      {cat === 'ALL' ? `सभी (${cnt})` : `${cat} (${cnt})`}
+                                      {cat === 'ALL' ? `All (${cnt})` : `${cat} (${cnt})`}
                                     </button>
                                   );
                                 })}
@@ -6837,11 +6851,11 @@ export default function App() {
                               >
                                 <div>
                                   <div style={{ fontWeight: 800, color: t.textPrimary }}>
-                                    👥 Group ({khataGroupGame === 'ALL' ? 'सभी गेम' : khataGroupGame}) • {filteredGroupBatches.length} पर्ची
+                                    Group ({khataGroupGame === 'ALL' ? 'All Games' : khataGroupGame}) • {filteredGroupBatches.length} Slips
                                   </div>
                                   <div style={{ fontSize: '10px', color: t.textSecondary }}>
-                                    कुल Sale: ₹{gSale.toLocaleString('en-IN')}
-                                    {gPayout > 0 ? ` • जोड़ी लगी: ₹${gPayout.toLocaleString('en-IN')}` : ''}
+                                    Total Sale: ₹{gSale.toLocaleString('en-IN')}
+                                    {gPayout > 0 ? ` • Hit: ₹${gPayout.toLocaleString('en-IN')}` : ''}
                                   </div>
                                 </div>
                                 {gDeclaredSale > 0 && (
@@ -6860,8 +6874,8 @@ export default function App() {
                                 {filteredGroupBatches.length === 0 ? (
                                   <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
                                     {khataGroupGame === 'ALL'
-                                      ? 'अभी Group का कोई काम नहीं जुड़ा है। बिना कस्टमर सेलेक्ट किए जो काम जोड़ेंगे, वो यहाँ दिखेगा।'
-                                      : `${khataGroupGame} में अभी Group का कोई काम नहीं है।`}
+                                      ? 'No Group slips yet. Work added without a customer goes here automatically.'
+                                      : `No Group slips in ${khataGroupGame} yet.`}
                                   </p>
                                 ) : (
                                   filteredGroupBatches.map((b) => {
@@ -6909,10 +6923,10 @@ export default function App() {
                                             }}
                                           >
                                             <span>
-                                              🎯 Result [{b.resNum}]{' '}
+                                              Result [{b.resNum}]{' '}
                                               {b.betOnWin > 0
-                                                ? `• जोड़ी लगी: ₹${b.betOnWin} → ₹${b.payout.toLocaleString('en-IN')}`
-                                                : '• कोई जोड़ी नहीं लगी'}
+                                                ? `• Hit: ₹${b.betOnWin} -> ₹${b.payout.toLocaleString('en-IN')}`
+                                                : '• No Hit'}
                                             </span>
                                             <span>
                                               {b.net >= 0 ? `+₹${b.net.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(b.net).toLocaleString('en-IN')} LOSS`}
@@ -6932,12 +6946,12 @@ export default function App() {
                                           >
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
                                               <span style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary }}>
-                                                📄 Group पर्ची:
+                                                Group Slip:
                                               </span>
                                               <button
                                                 onClick={() => {
                                                   navigator.clipboard?.writeText(parchaText);
-                                                  showToast('📋 Group पर्ची कॉपी हो गई ✓');
+                                                  showToast('Group slip copied');
                                                 }}
                                                 style={{
                                                   background: 'rgba(56, 189, 248, 0.15)',
@@ -6950,7 +6964,7 @@ export default function App() {
                                                   cursor: 'pointer',
                                                 }}
                                               >
-                                                📋 कॉपी
+                                                Copy
                                               </button>
                                             </div>
                                             <pre
@@ -7052,7 +7066,7 @@ export default function App() {
                                         cursor: 'pointer',
                                       }}
                                     >
-                                      {cat === 'ALL' ? 'सभी गेम' : resInfo ? `${cat} [${resInfo.resultNum}]` : cat}
+                                      {cat === 'ALL' ? 'All Games' : resInfo ? `${cat} [${resInfo.resultNum}]` : cat}
                                     </button>
                                   );
                                 })}
@@ -7072,7 +7086,7 @@ export default function App() {
                                 }}
                               >
                                 <span style={{ color: t.textPrimary, fontWeight: 700 }}>
-                                  👥 {gameRows.length} कस्टमर • Sale ₹{sumSale.toLocaleString('en-IN')} • Lagi ₹
+                                  {gameRows.length} Customers • Sale ₹{sumSale.toLocaleString('en-IN')} • Hit ₹
                                   {sumPayout.toLocaleString('en-IN')}
                                 </span>
                                 <span style={{ fontWeight: 900, color: sumNet >= 0 ? '#34d399' : '#fb7185' }}>
@@ -7112,7 +7126,7 @@ export default function App() {
                                       </div>
                                       {profitRows.length === 0 ? (
                                         <div style={{ fontSize: '10px', color: t.textMuted, padding: '8px 0', textAlign: 'center' }}>
-                                          कोई Profit नहीं
+                                          No Profit
                                         </div>
                                       ) : (
                                         profitRows.map((r) => {
@@ -7170,7 +7184,7 @@ export default function App() {
                                       </div>
                                       {lossRows.length === 0 ? (
                                         <div style={{ fontSize: '10px', color: t.textMuted, padding: '8px 0', textAlign: 'center' }}>
-                                          कोई Loss नहीं
+                                          No Loss
                                         </div>
                                       ) : (
                                         lossRows.map((r) => {
@@ -7218,7 +7232,7 @@ export default function App() {
                               >
                                 {gameRows.length === 0 ? (
                                   <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '20px 0' }}>
-                                    इस गेम में अभी किसी कस्टमर का काम नहीं जुड़ा है।
+                                    No customer work in this game yet.
                                   </p>
                                 ) : (
                                   gameRows.map((r) => {
@@ -7263,25 +7277,25 @@ export default function App() {
                                               {disp.primary}
                                             </div>
                                             <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
-                                              {r.batches.length} पर्ची • Sale ₹{r.sale.toLocaleString('en-IN')}
-                                              {r.payout > 0 ? ` • Lagi ₹${r.payout.toLocaleString('en-IN')}` : ''}
+                                              {r.batches.length} Slips • Sale ₹{r.sale.toLocaleString('en-IN')}
+                                              {r.payout > 0 ? ` • Hit ₹${r.payout.toLocaleString('en-IN')}` : ''}
                                             </div>
                                           </button>
                                           <div style={{ textAlign: 'right' }}>
                                             {r.declaredSale > 0 ? (
                                               <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
                                                 {isP ? `+₹${r.net.toLocaleString('en-IN')}` : `-₹${Math.abs(r.net).toLocaleString('en-IN')}`}
-                                                <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'आपको LOSS'}</div>
+                                                <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
                                               </div>
                                             ) : (
-                                              <span style={{ fontSize: '10px', color: t.textMuted }}>रिज़ल्ट बाकी</span>
+                                              <span style={{ fontSize: '10px', color: t.textMuted }}>Pending Result</span>
                                             )}
                                           </div>
                                         </div>
 
                                         {r.winningHits.length > 0 && (
                                           <div style={{ marginTop: '4px', fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>
-                                            🎯 जोड़ी लगी: {r.winningHits.join(' | ')} → Payout ₹{r.payout.toLocaleString('en-IN')}
+                                            Hit: {r.winningHits.join(' | ')} -&gt; Payout ₹{r.payout.toLocaleString('en-IN')}
                                           </div>
                                         )}
 
@@ -7301,7 +7315,7 @@ export default function App() {
                                               cursor: 'pointer',
                                             }}
                                           >
-                                            {isExpanded ? '▲ पर्ची छुपाएं' : `📄 पर्ची देखें (${r.batches.length})`}
+                                            {isExpanded ? 'Hide Slips' : `View Slips (${r.batches.length})`}
                                           </button>
                                           <button
                                             onClick={() =>
@@ -7318,7 +7332,7 @@ export default function App() {
                                               cursor: 'pointer',
                                             }}
                                           >
-                                            पूरा खाता ›
+                                            Open &rsaquo;
                                           </button>
                                         </div>
 
@@ -7374,14 +7388,14 @@ export default function App() {
                         >
                           {activeList.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
-                              इस लिस्ट में अभी कोई कस्टमर नहीं है।
+                              No customers in this list.
                             </p>
                           ) : (
                             activeList.map((s) => {
                               const isP = s.net >= 0;
                               const disp = getCustDisplay(s.cust);
                               const tierTag =
-                                s.tier === 'daily' ? '🔥 Daily' : s.tier === 'new' ? '🆕 New' : '⏳ कभी-कभार';
+                                s.tier === 'daily' ? 'Daily' : s.tier === 'new' ? 'New' : 'Occasional';
                               const joinedStr = formatShortDate(s.cust.firstSeenAt);
                               const lastStr = formatShortDate(s.cust.lastActiveAt);
                               return (
@@ -7427,11 +7441,11 @@ export default function App() {
                                       </div>
                                     )}
                                     <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '3px' }}>
-                                      📅 {joinedStr} → {lastStr} • {(s.cust.activeDays || []).length} दिन • {s.batches.length} पर्ची
+                                      {joinedStr} to {lastStr} • {(s.cust.activeDays || []).length} Days • {s.batches.length} Slips
                                     </div>
                                     <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 700, marginTop: '2px' }}>
                                       Sale: ₹{s.totalSale.toLocaleString('en-IN')}
-                                      {s.totalPayout > 0 ? ` • Lagi: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
+                                      {s.totalPayout > 0 ? ` • Hit: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
                                     </div>
                                   </div>
                                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -7443,7 +7457,7 @@ export default function App() {
                                       </div>
                                     ) : (
                                       <span style={{ fontSize: '11px', color: '#a78bfa', fontWeight: 800 }}>
-                                        देखें ›
+                                        View &rsaquo;
                                       </span>
                                     )}
                                   </div>
