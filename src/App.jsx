@@ -9767,7 +9767,8 @@ export default function App() {
                   const rateVal = Number(jodiRatePer10) || 0;
                   const rateMult = rateVal / 10;
                   const todayKey = getTodayDateKey();
-                  const todayLabel = now.toLocaleDateString('en-IN', {
+                  const [tY, tM, tD] = todayKey.split('-').map(Number);
+                  const todayLabel = new Date(tY, tM - 1, tD).toLocaleDateString('en-IN', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
