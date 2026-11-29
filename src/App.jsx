@@ -1342,7 +1342,9 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.DRAFT, inputText);
       localStorage.setItem(STORAGE_KEYS.COLUMNS, String(columns));
       localStorage.setItem(STORAGE_KEYS.THEME, themeMode);
-      localStorage.setItem(STORAGE_KEYS.BATCH_SOURCES, JSON.stringify(batchSources));
+      localStorage.setItem(STORAGE_KEYS.BATCH_SOURCES, JSON.stringify(
+        Object.fromEntries(Object.entries(batchSources || {}).slice(-400))
+      ));
       localStorage.setItem('sunny_jodi_rate_v1', String(jodiRatePer10));
       localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
       localStorage.setItem('sunny_game_results_date_v1', getTodayDateKey());
@@ -1350,12 +1352,14 @@ export default function App() {
       localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
       localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
       localStorage.setItem('sunny_khata_inactive_days_v1', String(khataInactiveDays));
+      saveKhataVault('entries', entries);
+      saveKhataVault('batchSources', batchSources);
       saveKhataVault('customers', customers);
       saveKhataVault('customerBatches', customerBatches);
       saveKhataVault('plHistory', plHistory);
       saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
-      localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns));
+      localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns.slice(0, 50)));
       const backupPayload = JSON.stringify(
         {
           parserVersion: PARSER_VERSION,
@@ -1483,7 +1487,15 @@ export default function App() {
       }
       setConnectedCount(active);
     }
-    if (payload.type !== 'SUNNY_SYNC_V1' || payload.senderId === deviceId) return false;
+    if (
+      !payload ||
+      (payload.type !== 'SUNNY_SYNC_V1' &&
+        payload.type !== 'SUNNY_DELTA_V1' &&
+        payload.type !== 'SUNNY_KHATA_V1') ||
+      payload.senderId === deviceId
+    ) {
+      return false;
+    }
     let changed = false;
 
     if (Array.isArray(payload.deletedIds)) {
@@ -1497,8 +1509,10 @@ export default function App() {
 
     if (payload.categoryClearAt && typeof payload.categoryClearAt === 'object') {
       const clearedCats = [];
+      const nowSafe = Date.now();
       for (const cat of CATEGORIES) {
-        const remoteTs = Number(payload.categoryClearAt[cat] || 0);
+        // Cap remoteTs at local Date.now() to prevent clock-skew from deleting newer local entries
+        const remoteTs = Math.min(Number(payload.categoryClearAt[cat] || 0), nowSafe);
         const localTs = Number(categoryClearAtRef.current[cat] || 0);
         if (remoteTs > localTs) {
           categoryClearAtRef.current[cat] = remoteTs;
@@ -1591,7 +1605,8 @@ export default function App() {
       return true;
     });
 
-    const localHasExtra = filtered.some((item) => !remoteIds.has(item.id));
+    const isDeltaOrKhata = payload.type === 'SUNNY_DELTA_V1' || payload.type === 'SUNNY_KHATA_V1';
+    const localHasExtra = !isDeltaOrKhata && filtered.some((item) => !remoteIds.has(item.id));
     if (localHasExtra) {
       setTimeout(() => pushSyncSnapshot(filtered), 400);
     }
@@ -1614,20 +1629,27 @@ export default function App() {
   const pushSyncSnapshot = async (customEntries) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     try {
-      const body = JSON.stringify({
+      const compactSources = Object.fromEntries(Object.entries(batchSources || {}).slice(-250));
+      const syncBody = JSON.stringify({
         type: 'SUNNY_SYNC_V1',
         senderId: deviceId,
         sentAt: Date.now(),
         entries: customEntries || entriesRef.current,
-        deletedIds: [...deletedIdsRef.current].slice(-2000),
+        deletedIds: [...deletedIdsRef.current].slice(-400),
         categoryClearAt: categoryClearAtRef.current,
-        batchSources,
+        batchSources: compactSources,
+      });
+      const khataBody = JSON.stringify({
+        type: 'SUNNY_KHATA_V1',
+        senderId: deviceId,
+        sentAt: Date.now(),
         customers,
-        customerBatches: customerBatches.slice(0, 600),
+        customerBatches: customerBatches.slice(0, 250),
         plHistory,
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
-        mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, body, { retain: true, qos: 0 });
+        mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 0 });
+        mqttClientRef.current.publish(`${cleanSyncTopic}/khata`, khataBody, { retain: true, qos: 0 });
         pendingPushRef.current = false;
       } else {
         pendingPushRef.current = true;
@@ -1635,6 +1657,25 @@ export default function App() {
       setLastSyncTime(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
     } catch {
       pendingPushRef.current = true;
+    }
+  };
+
+  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = []) => {
+    if (!syncEnabled || !cleanSyncTopic) return;
+    if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
+    try {
+      const deltaBody = JSON.stringify({
+        type: 'SUNNY_DELTA_V1',
+        senderId: deviceId,
+        sentAt: Date.now(),
+        entries: newItems,
+        batchSources: newSources,
+        customers: extraCustomers,
+        customerBatches: extraBatches,
+      });
+      mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
+    } catch {
+      // ignore
     }
   };
 
@@ -1647,7 +1688,12 @@ export default function App() {
           JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, sentAt: Date.now() }),
           { retain: true, qos: 0 }
         );
-        mqttClientRef.current.subscribe([`${cleanSyncTopic}/sync`, `${cleanSyncTopic}/dev/+`]);
+        mqttClientRef.current.subscribe([
+          `${cleanSyncTopic}/sync`,
+          `${cleanSyncTopic}/delta`,
+          `${cleanSyncTopic}/khata`,
+          `${cleanSyncTopic}/dev/+`,
+        ]);
         if (syncEnabled) setSyncStatus('live');
         if (showNotice) {
           showToast(`🔄 Sync refreshed (Connected: ${connectedCount})`);
@@ -1735,7 +1781,13 @@ export default function App() {
 
     client.on('connect', () => {
       setSyncStatus('live');
-      client.subscribe([`${cleanSyncTopic}/sync`, `${cleanSyncTopic}/dev/+`, `${cleanSyncTopic}/category`]);
+      client.subscribe([
+        `${cleanSyncTopic}/sync`,
+        `${cleanSyncTopic}/delta`,
+        `${cleanSyncTopic}/khata`,
+        `${cleanSyncTopic}/dev/+`,
+        `${cleanSyncTopic}/category`,
+      ]);
       sendHeartbeat();
       setTimeout(() => {
         if (pendingPushRef.current && entriesRef.current.length > 0) {
@@ -2193,6 +2245,7 @@ export default function App() {
     const singleCatTotal = parsed.reduce((sum, item) => sum + item.amount, 0);
     setEntries((prev) => [...prev, ...allNewItems]);
     setInputText('');
+    pushDeltaSync(allNewItems, newSources);
 
     // Record into Permanent Customer Khata if a customer name/id is attached
     const selName = (customerSel?.customerName || '').trim();

@@ -170,8 +170,8 @@ public class SunnySyncService extends Service {
                     int connAck = readMqttPacketType(in);
                     if (connAck != 2) throw new Exception("CONNACK=" + connAck);
 
-                    // 2. MQTT SUBSCRIBE to topic/sync, topic/dev/+, and topic/stats
-                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/dev/+", topic + "/stats"}));
+                    // 2. MQTT SUBSCRIBE to topic/sync, topic/delta, topic/khata, topic/dev/+, and topic/stats
+                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/delta", topic + "/khata", topic + "/dev/+", topic + "/stats"}));
                     out.flush();
 
                     updateLiveNotification("🟢 लाइव सिंक जुड़ा है (" + topic.replace("sunny_jnt_", "") + ")");
@@ -252,16 +252,22 @@ public class SunnySyncService extends Service {
                         }
                     } catch (Exception ignored) {}
                 }
-                if (msg.contains("SUNNY_SYNC_V1")) {
-                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                            .edit()
-                            .putString(KEY_PENDING_SYNC_JSON, msg)
-                            .apply();
+                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1")) {
+                    try {
+                        java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_payload.json");
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, false)) {
+                            fos.write(msg.getBytes(StandardCharsets.UTF_8));
+                        }
+                    } catch (Exception ignored) {}
                 }
-                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_PING_V1")) {
+                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1")) {
                     Intent b = new Intent(ACTION_SYNC_RECEIVED);
                     b.setPackage(getPackageName());
-                    b.putExtra("payload", msg);
+                    if (msg.length() < 100000) {
+                        b.putExtra("payload", msg);
+                    } else {
+                        b.putExtra("from_file", true);
+                    }
                     sendBroadcast(b);
                 }
             }

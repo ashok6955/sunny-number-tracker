@@ -41,6 +41,9 @@ public class MainActivity extends BridgeActivity {
                 }
             } else if (SunnySyncService.ACTION_SYNC_RECEIVED.equals(act)) {
                 String payload = intent.getStringExtra("payload");
+                if ((payload == null || payload.isEmpty()) && intent.getBooleanExtra("from_file", false)) {
+                    payload = readPendingSyncFile();
+                }
                 if (payload != null && !payload.isEmpty()) {
                     deliverSyncPayloadToWeb(payload);
                 }
@@ -251,6 +254,11 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public String consumePendingBackgroundSync() {
+            String fileRaw = readPendingSyncFile();
+            if (fileRaw != null && !fileRaw.isEmpty()) {
+                clearPendingSyncFile();
+                return fileRaw;
+            }
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             String raw = prefs.getString(KEY_PENDING_SYNC_JSON, "");
             if (raw != null && !raw.isEmpty()) {
@@ -491,15 +499,20 @@ public class MainActivity extends BridgeActivity {
 
     private boolean forceReadClipboardOnResume = false;
 
-    @Override
+        @Override
     public void onResume() {
         super.onResume();
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().post(() -> {
                 deliverPendingClipToWeb();
-                String bgSync = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_PENDING_SYNC_JSON, "");
-                if (bgSync != null && !bgSync.isEmpty()) {
-                    deliverSyncPayloadToWeb(bgSync);
+                String fileSync = readPendingSyncFile();
+                if (fileSync != null && !fileSync.isEmpty()) {
+                    deliverSyncPayloadToWeb(fileSync);
+                } else {
+                    String bgSync = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_PENDING_SYNC_JSON, "");
+                    if (bgSync != null && !bgSync.isEmpty()) {
+                        deliverSyncPayloadToWeb(bgSync);
+                    }
                 }
             });
         }
@@ -581,6 +594,32 @@ public class MainActivity extends BridgeActivity {
         }));
     }
 
+    private String readPendingSyncFile() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "pending_sync_payload.json");
+            if (!f.exists() || f.length() == 0) return "";
+            byte[] bytes = new byte[(int) f.length()];
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                int read = 0;
+                while (read < bytes.length) {
+                    int n = fis.read(bytes, read, bytes.length - read);
+                    if (n < 0) break;
+                    read += n;
+                }
+            }
+            return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void clearPendingSyncFile() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "pending_sync_payload.json");
+            if (f.exists()) f.delete();
+        } catch (Exception ignored) {}
+    }
+
     private void deliverSyncPayloadToWeb(String payload) {
         if (getBridge() == null || getBridge().getWebView() == null) return;
         WebView webView = getBridge().getWebView();
@@ -589,6 +628,7 @@ public class MainActivity extends BridgeActivity {
         webView.post(() -> webView.evaluateJavascript(js, value -> {
             if (value != null && value.contains("OK")) {
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(KEY_PENDING_SYNC_JSON).apply();
+                clearPendingSyncFile();
             }
         }));
     }
