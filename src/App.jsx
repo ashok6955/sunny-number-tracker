@@ -1279,6 +1279,7 @@ export default function App() {
   });
   const [oneDriveClientIdInput, setOneDriveClientIdInput] = useState(() => oneDriveStatus.clientId || '');
   const [oneDriveCodePrompt, setOneDriveCodePrompt] = useState(null);
+  const [cloudBackupMsg, setCloudBackupMsg] = useState('');
   // Listen for Drive / OneDrive status changes from native
   useEffect(() => {
     window.onDriveStatusChanged = (status) => setDriveStatus(status);
@@ -1291,11 +1292,15 @@ export default function App() {
       navigator.clipboard?.writeText(code).catch(() => {});
       showToast(`OneDrive Code copied: ${code}`);
     };
+    window.onCloudBackupResult = (_ok, msg) => {
+      setCloudBackupMsg(msg || '');
+    };
     window.showSunnyToast = (msg) => showToast(msg);
     return () => {
       delete window.onDriveStatusChanged;
       delete window.onOneDriveStatusChanged;
       delete window.onOneDriveDeviceCode;
+      delete window.onCloudBackupResult;
       delete window.showSunnyToast;
     };
   }, []);
@@ -4761,7 +4766,7 @@ export default function App() {
               fontWeight: 600,
               boxShadow: '0 8px 20px rgba(0,0,0,0.35)',
               whiteSpace: 'nowrap',
-              zIndex: 30,
+              zIndex: 100,
               maxWidth: '92%',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -6591,7 +6596,11 @@ export default function App() {
                       <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                         {driveStatus.connected && (
                           <button
-                            onClick={() => window.SunnyNativeBridge.triggerDriveBackupNow()}
+                            onClick={() => {
+                              setCloudBackupMsg('⏳ Uploading to Google Drive...');
+                              showToast('⏳ Uploading to Google Drive...');
+                              window.SunnyNativeBridge.triggerDriveBackupNow();
+                            }}
                             style={{ background: 'rgba(16,185,129,0.2)', border: '1px solid rgba(16,185,129,0.5)', color: '#34d399', borderRadius: '8px', padding: '6px 10px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
                           >
                             Backup Now
@@ -6642,7 +6651,11 @@ export default function App() {
                         <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                           {oneDriveStatus.connected && (
                             <button
-                              onClick={() => window.SunnyNativeBridge.triggerOneDriveBackupNow()}
+                              onClick={() => {
+                                setCloudBackupMsg('⏳ Uploading to OneDrive...');
+                                showToast('⏳ Uploading to OneDrive...');
+                                window.SunnyNativeBridge.triggerOneDriveBackupNow();
+                              }}
                               style={{ background: 'rgba(16,185,129,0.2)', border: '1px solid rgba(16,185,129,0.5)', color: '#34d399', borderRadius: '8px', padding: '6px 10px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
                             >
                               Backup Now
@@ -6689,6 +6702,12 @@ export default function App() {
                           Code: {oneDriveCodePrompt.code} (Copied! Open {oneDriveCodePrompt.url})
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {cloudBackupMsg && (
+                    <div style={{ background: t.inputBg, border: '1px solid #38bdf8', borderRadius: '9px', padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, color: '#38bdf8' }}>
+                      {cloudBackupMsg}
                     </div>
                   )}
 

@@ -395,8 +395,10 @@ public class MainActivity extends BridgeActivity {
                 byte[] data = snap.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 try {
                     DriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    notifyCloudBackupResult(true, "✅ Backup saved to Google Drive (" + fileName + ")");
                     showToastJs("✅ Backup saved to Google Drive!");
                 } catch (Exception e) {
+                    notifyCloudBackupResult(false, "❌ Google Drive failed: " + e.getMessage());
                     showToastJs("❌ Upload failed: " + e.getMessage());
                 }
             }).start();
@@ -477,6 +479,7 @@ public class MainActivity extends BridgeActivity {
                     SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
                     String snapshot = prefs.getString("khata_snapshot_json", null);
                     if (snapshot == null || snapshot.isEmpty()) {
+                        notifyCloudBackupResult(false, "⚠️ No data yet — please add some entries first.");
                         showToastJs("No data yet — please add some entries first.");
                         return;
                     }
@@ -485,8 +488,10 @@ public class MainActivity extends BridgeActivity {
                     String fileName = "sunny-khata-backup-" + today + ".json";
                     byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     OneDriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    notifyCloudBackupResult(true, "✅ Backup saved to OneDrive (" + fileName + ")");
                     showToastJs("✅ Backup saved to OneDrive!");
                 } catch (Exception e) {
+                    notifyCloudBackupResult(false, "❌ OneDrive Backup Failed: " + e.getMessage());
                     showToastJs("❌ OneDrive Backup Failed: " + e.getMessage());
                 }
             }).start();
@@ -543,6 +548,13 @@ public class MainActivity extends BridgeActivity {
         WebView wv = getBridge().getWebView();
         String status = OneDriveUploader.getStatusJson(this);
         String js = "window.onOneDriveStatusChanged && window.onOneDriveStatusChanged(" + status + ");";
+        wv.post(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private void notifyCloudBackupResult(boolean ok, String msg) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView wv = getBridge().getWebView();
+        String js = "window.onCloudBackupResult && window.onCloudBackupResult(" + ok + "," + JSONObject.quote(msg) + ");";
         wv.post(() -> wv.evaluateJavascript(js, null));
     }
 
