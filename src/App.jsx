@@ -2198,10 +2198,16 @@ export default function App() {
       };
     });
     const inBoxBatchIds = new Set(inBoxList.map((tx) => tx.batchId));
+    const inBoxRawTextSet = new Set();
+    for (const tx of inBoxList) {
+      const txt = (batchSources[tx.batchId] || '').trim();
+      if (txt) inBoxRawTextSet.add(`${tx.category}::${txt}`);
+    }
     const todayKey = getTodayDateKey();
 
     const pendingList = [];
     const seenPendingIds = new Set();
+    const seenPendingTexts = new Set();
 
     // 1. Check copiedSlips not yet in Jantri Box
     for (const s of copiedSlips) {
@@ -2211,9 +2217,14 @@ export default function App() {
       const clearTs = Number(categoryClearAtRef.current?.[s.category] || 0);
       if (clearTs > 0 && Number(s.createdAt || 0) <= clearTs) continue;
       if (s.batchId && inBoxBatchIds.has(s.batchId)) continue;
+      const cleanSlipTxt = (s.rawText || '').trim();
+      const slipTextKey = cleanSlipTxt ? `${s.category}::${cleanSlipTxt}` : '';
+      if (slipTextKey && inBoxRawTextSet.has(slipTextKey)) continue;
       const pid = s.batchId || s.id;
       if (seenPendingIds.has(pid)) continue;
+      if (slipTextKey && seenPendingTexts.has(slipTextKey)) continue;
       seenPendingIds.add(pid);
+      if (slipTextKey) seenPendingTexts.add(slipTextKey);
       pendingList.push({
         batchId: pid,
         copySlipId: s.id,
@@ -2255,7 +2266,7 @@ export default function App() {
     }
 
     return [...pendingList, ...inBoxList].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  }, [entries, effectiveHistoryCat, activeCategory, categoryEntries, copiedSlips, customerBatches]);
+  }, [entries, effectiveHistoryCat, activeCategory, categoryEntries, copiedSlips, customerBatches, batchSources]);
 
   const selectedBoxEntries = useMemo(() => {
     if (!selectedBox) return [];
@@ -2352,24 +2363,27 @@ export default function App() {
     setEntries((prev) => [...prev, ...allNewItems]);
     setInputText('');
 
-    // Link any matching Pending History slip to the committed batchId
+    // Link all matching Pending History slips to the committed batchId
+    const linkedSlipsForSync = [];
     if (committedBatchIds.length > 0) {
+      const catToBid = new Map(committedBatchIds.map((b) => [b.cat, b.batchId]));
       const firstBid = committedBatchIds[0].batchId;
       setCopiedSlips((prev) => {
-        let linked = false;
+        let changed = false;
         const next = prev.map((s) => {
           if (
-            !linked &&
             !s.batchId &&
             catsToCommit.includes(s.category) &&
             ((cleanSrc && (s.rawText || '').trim() === cleanSrc) || s.totalAmount === singleCatTotal)
           ) {
-            linked = true;
-            return { ...s, batchId: firstBid };
+            changed = true;
+            const updatedSlip = { ...s, batchId: catToBid.get(s.category) || firstBid };
+            linkedSlipsForSync.push(updatedSlip);
+            return updatedSlip;
           }
           return s;
         });
-        return linked ? next : prev;
+        return changed ? next : prev;
       });
     }
 
@@ -2475,7 +2489,7 @@ export default function App() {
             totalGamesCount: catsToCommit.length,
             totalSaleAllTime: singleCatTotal * catsToCommit.length,
           };
-      pushDeltaSync(allNewItems, newSources, [deltaCust], newCustBatches);
+      pushDeltaSync(allNewItems, newSources, [deltaCust], newCustBatches, linkedSlipsForSync);
     } else {
       // Work added without a customer khata goes into Group (while still added to Main Box above)
       const newGroupBatches = committedBatchIds.map(({ cat, batchId }) => ({
@@ -2494,7 +2508,7 @@ export default function App() {
         createdAt: now,
       }));
       setCustomerBatches((prev) => [...newGroupBatches, ...prev]);
-      pushDeltaSync(allNewItems, newSources, [], newGroupBatches);
+      pushDeltaSync(allNewItems, newSources, [], newGroupBatches, linkedSlipsForSync);
     }
 
     if (catsToCommit.length > 1) {
@@ -2685,39 +2699,41 @@ export default function App() {
       }
     }
     const detectedCust = extractCustomerFromText(rawText, customers);
-    // Always create History record immediately on copy/paste (marked Pending until added to Jantri Box)
+    // Create History record immediately on copy/paste (marked Pending unless already in Jantri Box)
     const copyNow = Date.now();
     const copySlipId = `cs-${copyNow}-${Math.random().toString(36).slice(2, 6)}`;
-    const copyTimeStr = new Date(copyNow).toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const copyTotal = sortedResults.reduce((s, x) => s + Number(x.amount || 0), 0);
-    const copySlipObj = {
-      id: copySlipId,
-      batchId: null,
-      category: activeCategory,
-      dateKey: getTodayDateKey(),
-      time: copyTimeStr,
-      rawText: trimmedIncoming,
-      items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
-      totalAmount: copyTotal,
-      customerId: detectedCust.matchedCustomer?.id || null,
-      customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
-      customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
-      createdAt: copyNow,
-    };
-    setCopiedSlips((prev) => {
-      const isRecentDup = prev.some(
-        (s) =>
-          s.category === activeCategory &&
-          (s.rawText || '').trim() === trimmedIncoming &&
-          copyNow - (s.createdAt || 0) < 15000
-      );
-      if (isRecentDup) return prev;
-      pushDeltaSync([], {}, [], [], [copySlipObj]);
-      return [copySlipObj, ...prev].slice(0, 120);
-    });
+    if (!duplicateMatch) {
+      const copyTimeStr = new Date(copyNow).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const copyTotal = sortedResults.reduce((s, x) => s + Number(x.amount || 0), 0);
+      const copySlipObj = {
+        id: copySlipId,
+        batchId: null,
+        category: activeCategory,
+        dateKey: getTodayDateKey(),
+        time: copyTimeStr,
+        rawText: trimmedIncoming,
+        items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
+        totalAmount: copyTotal,
+        customerId: detectedCust.matchedCustomer?.id || null,
+        customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
+        customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
+        createdAt: copyNow,
+      };
+      setCopiedSlips((prev) => {
+        const isRecentDup = prev.some(
+          (s) =>
+            s.category === activeCategory &&
+            (s.rawText || '').trim() === trimmedIncoming &&
+            copyNow - (s.createdAt || 0) < 15000
+        );
+        if (isRecentDup) return prev;
+        pushDeltaSync([], {}, [], [], [copySlipObj]);
+        return [copySlipObj, ...prev].slice(0, 120);
+      });
+    }
 
     setPendingConfirm({
       isError: false,
@@ -2835,6 +2851,9 @@ export default function App() {
         showToast(`${sourceLabel}${results.length} Numbers जुड़े (${savedCount} लाइन फेल History में सेव)`);
       }
     }
+    if (window.SunnyNativeBridge?.markClipHandled) {
+      window.SunnyNativeBridge.markClipHandled(rawText || '');
+    }
     setPendingConfirm(null);
     if (fromBridge && window.SunnyNativeBridge?.returnToPreviousApp) {
       setTimeout(() => window.SunnyNativeBridge.returnToPreviousApp(), 250);
@@ -2877,12 +2896,12 @@ export default function App() {
   };
 
   const handleCancelPendingAdd = () => {
-    const wasBridge = pendingConfirm?.fromBridge;
+    const raw = pendingConfirm?.rawText || '';
+    if (window.SunnyNativeBridge?.markClipHandled) {
+      window.SunnyNativeBridge.markClipHandled(raw);
+    }
     setPendingConfirm(null);
     setInputText('');
-    if (wasBridge && window.SunnyNativeBridge?.returnToPreviousApp) {
-      window.SunnyNativeBridge.returnToPreviousApp();
-    }
   };
 
   const handleMarkWrongAndSaveFailed = () => {

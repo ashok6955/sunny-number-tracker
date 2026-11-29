@@ -82,6 +82,16 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void markClipHandled(String text) {
+            SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit();
+            ed.remove(KEY_PENDING_CLIP);
+            if (text != null && !text.trim().isEmpty()) {
+                ed.putString(KEY_LAST_CLIP, text.trim());
+            }
+            ed.apply();
+        }
+
+        @JavascriptInterface
         public boolean exportBackupJson(String fileName, String jsonContent) {
             if (jsonContent == null || jsonContent.isEmpty()) return false;
             try {
@@ -494,6 +504,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         handleIncomingIntent(intent);
     }
 
@@ -552,12 +563,18 @@ public class MainActivity extends BridgeActivity {
             }
         }
         if (text != null && !text.trim().isEmpty()) {
+            intent.removeExtra("clip_text");
+            intent.removeExtra(Intent.EXTRA_TEXT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                intent.removeExtra(Intent.EXTRA_PROCESS_TEXT);
+            }
             if (!text.matches("(?s).*\\d.*")) {
                 return;
             }
             storePendingClip(text);
             deliverPendingClipToWeb();
         } else if (intent.getBooleanExtra("from_copy_trigger", false)) {
+            intent.removeExtra("from_copy_trigger");
             forceReadClipboardOnResume = true;
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().post(() -> {
