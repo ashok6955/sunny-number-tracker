@@ -1176,8 +1176,21 @@ export default function App() {
     const n = Number(localStorage.getItem('sunny_jodi_rate_v1') || '950');
     return Number.isFinite(n) && n > 0 ? n : 950;
   });
+  const getTodayDateKey = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const [gameResults, setGameResults] = useState(() => {
     try {
+      const todayKey = getTodayDateKey();
+      const savedDate = localStorage.getItem('sunny_game_results_date_v1');
+      if (savedDate !== todayKey) {
+        // New day (or migrating from legacy undated results): start fresh with 0 / empty results
+        localStorage.setItem('sunny_game_results_date_v1', todayKey);
+        localStorage.setItem('sunny_game_results_v1', '{}');
+        return {};
+      }
       const raw = localStorage.getItem('sunny_game_results_v1');
       return raw ? JSON.parse(raw) : {};
     } catch {
@@ -1332,6 +1345,7 @@ export default function App() {
       localStorage.setItem(STORAGE_KEYS.BATCH_SOURCES, JSON.stringify(batchSources));
       localStorage.setItem('sunny_jodi_rate_v1', String(jodiRatePer10));
       localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
+      localStorage.setItem('sunny_game_results_date_v1', getTodayDateKey());
       localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
       localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
       localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
@@ -1339,7 +1353,7 @@ export default function App() {
       saveKhataVault('customers', customers);
       saveKhataVault('customerBatches', customerBatches);
       saveKhataVault('plHistory', plHistory);
-      saveKhataVault('gameResults', gameResults);
+      saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
       localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns));
       const backupPayload = JSON.stringify(
@@ -1398,12 +1412,42 @@ export default function App() {
       if (Array.isArray(vPl) && vPl.length > 0 && plHistory.length === 0) {
         setPlHistory(vPl);
       }
-      if (vRes && typeof vRes === 'object' && Object.keys(vRes).length > 0 && Object.keys(gameResults).length === 0) {
-        setGameResults(vRes);
+      const savedResDate = localStorage.getItem('sunny_game_results_date_v1');
+      if (
+        savedResDate === getTodayDateKey() &&
+        vRes &&
+        typeof vRes === 'object' &&
+        vRes.dateKey === savedResDate &&
+        Object.keys(vRes.results || {}).length > 0 &&
+        Object.keys(gameResults).length === 0
+      ) {
+        setGameResults(vRes.results);
       }
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Automatically reset active results to empty when the calendar day changes (while keeping Final Hisaab safe)
+  useEffect(() => {
+    const checkDayRollover = () => {
+      const todayKey = getTodayDateKey();
+      const savedDate = localStorage.getItem('sunny_game_results_date_v1');
+      if (savedDate && savedDate !== todayKey) {
+        localStorage.setItem('sunny_game_results_date_v1', todayKey);
+        localStorage.setItem('sunny_game_results_v1', '{}');
+        setGameResults({});
+        setEditingPlCats({});
+      }
+    };
+    const timer = setInterval(checkDayRollover, 60000);
+    window.addEventListener('focus', checkDayRollover);
+    document.addEventListener('visibilitychange', checkDayRollover);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', checkDayRollover);
+      document.removeEventListener('visibilitychange', checkDayRollover);
     };
   }, []);
 
