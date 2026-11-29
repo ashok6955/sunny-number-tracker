@@ -3348,47 +3348,56 @@ export default function App() {
           </button>
         </form>
 
-        {/* Box View Filter Strip (सभी / Group / नए ग्राहक / Profit / Loss) */}
+        {/* Box View Filter Strip (macOS Segmented Control) */}
         <div
           style={{
-            padding: '5px 10px',
+            padding: '6px 10px',
             background: t.headerBg,
             borderBottom: `1px solid ${t.cardBorder}`,
-            display: 'flex',
-            gap: '5px',
-            overflowX: 'auto',
-            alignItems: 'center',
           }}
         >
-          {[
-            { id: 'all', label: 'All', color: '#38bdf8' },
-            { id: 'group', label: 'Group', color: '#0ea5e9' },
-            { id: 'new', label: 'New', color: '#a78bfa' },
-            { id: 'profit', label: 'Profit', color: '#34d399' },
-            { id: 'loss', label: 'Loss', color: '#fb7185' },
-          ].map((opt) => {
-            const active = boxViewFilter === opt.id;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => setBoxViewFilter(opt.id)}
-                style={{
-                  flexShrink: 0,
-                  background: active ? opt.color : t.inputBg,
-                  border: `1px solid ${active ? opt.color : t.cardBorder}`,
-                  color: active ? '#0f172a' : t.textPrimary,
-                  borderRadius: '8px',
-                  padding: '4px 9px',
-                  fontSize: '10.5px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+          <div
+            style={{
+              display: 'flex',
+              gap: '3px',
+              background: themeMode === 'light' ? 'rgba(15, 23, 42, 0.06)' : 'rgba(2, 6, 23, 0.55)',
+              border: `1px solid ${t.cardBorder}`,
+              borderRadius: '11px',
+              padding: '3px',
+            }}
+          >
+            {[
+              { id: 'all', label: 'All', color: '#0ea5e9' },
+              { id: 'group', label: 'Group', color: '#38bdf8' },
+              { id: 'new', label: 'New', color: '#8b5cf6' },
+              { id: 'profit', label: 'Profit', color: '#10b981' },
+              { id: 'loss', label: 'Loss', color: '#f43f5e' },
+            ].map((opt) => {
+              const active = boxViewFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => setBoxViewFilter(opt.id)}
+                  style={{
+                    flex: 1,
+                    background: active ? opt.color : 'transparent',
+                    border: 'none',
+                    color: active ? '#ffffff' : t.textSecondary,
+                    borderRadius: '8px',
+                    padding: '6px 4px',
+                    fontSize: '11px',
+                    fontWeight: active ? 800 : 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    boxShadow: active ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Live Tier Summary Strip (सबसे मोटा -> उससे नीचे -> Lowest) */}
@@ -4159,15 +4168,14 @@ export default function App() {
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
+                height: '100%',
+                maxHeight: '100%',
                 background: toolsView === 'menu' ? '#f0f2f5' : t.headerBg,
-                borderTopLeftRadius: '20px',
-                borderTopRightRadius: '20px',
-                borderTop: `1px solid ${toolsView === 'menu' ? '#e5e7eb' : t.cardBorder}`,
-                padding: toolsView === 'menu' ? '0' : '16px',
-                maxHeight: '88%',
+                borderRadius: 0,
+                padding: toolsView === 'menu' ? '0' : '14px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: toolsView === 'menu' ? '0' : '12px',
+                gap: toolsView === 'menu' ? '0' : '10px',
                 overflowY: 'auto',
               }}
             >
@@ -4188,11 +4196,11 @@ export default function App() {
                     }}
                   >
                     <div>
-                      <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#000000' }}>
-                        सेटिंग्स (Settings)
+                      <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.3px' }}>
+                        Settings
                       </h2>
-                      <p style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                        {activeCategory} घड़ी • सब कुछ आसान भाषा में
+                      <p style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px', fontWeight: 600 }}>
+                        {activeCategory} Active • Control Center
                       </p>
                     </div>
                     <button
@@ -4261,11 +4269,11 @@ export default function App() {
                             📒
                           </div>
                           <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              कस्टमर खाता (Customer Khata)
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Customer Khata
                             </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Daily / New ग्राहक • किसने Loss दिया • पक्का बैकअप
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Daily / New / Profit / Loss / Group • Backup
                             </div>
                           </div>
                         </div>
@@ -6432,7 +6440,7 @@ export default function App() {
                         {/* Customer Day-by-Day Record or All Slips */}
                         <div
                           className="grid-scroll"
-                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '285px' }}
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: '220px' }}
                         >
                           {khataDetailMode === 'days' ? (
                             (() => {
@@ -7115,7 +7123,7 @@ export default function App() {
                               {/* Group Parcha List */}
                               <div
                                 className="grid-scroll"
-                                style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '220px' }}
+                                style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: '200px' }}
                               >
                                 {filteredGroupBatches.length === 0 ? (
                                   <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
@@ -7351,23 +7359,24 @@ export default function App() {
                                 const profitBoxTotal = profitRows.reduce((s, r) => s + r.net, 0);
                                 const lossBoxTotal = lossRows.reduce((s, r) => s + r.net, 0);
                                 return (
-                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                                     {/* LEFT BOX: PROFIT */}
                                     <div
                                       style={{
                                         background: 'rgba(16, 185, 129, 0.08)',
                                         border: '1px solid rgba(16, 185, 129, 0.45)',
-                                        borderRadius: '10px',
-                                        padding: '7px',
+                                        borderRadius: '12px',
+                                        padding: '9px',
                                         display: 'flex',
                                         flexDirection: 'column',
-                                        gap: '4px',
-                                        maxHeight: '145px',
+                                        gap: '5px',
+                                        minHeight: '170px',
+                                        maxHeight: '235px',
                                         overflowY: 'auto',
                                       }}
                                     >
-                                      <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#34d399', display: 'flex', justifyContent: 'space-between' }}>
-                                        <span>📈 PROFIT ({profitRows.length})</span>
+                                      <div style={{ fontSize: '11px', fontWeight: 900, color: '#34d399', display: 'flex', justifyContent: 'space-between', paddingBottom: '3px', borderBottom: '1px solid rgba(16, 185, 129, 0.25)' }}>
+                                        <span>PROFIT ({profitRows.length})</span>
                                         <span>+₹{profitBoxTotal.toLocaleString('en-IN')}</span>
                                       </div>
                                       {profitRows.length === 0 ? (
@@ -7415,17 +7424,18 @@ export default function App() {
                                       style={{
                                         background: 'rgba(244, 63, 94, 0.08)',
                                         border: '1px solid rgba(244, 63, 94, 0.45)',
-                                        borderRadius: '10px',
-                                        padding: '7px',
+                                        borderRadius: '12px',
+                                        padding: '9px',
                                         display: 'flex',
                                         flexDirection: 'column',
-                                        gap: '4px',
-                                        maxHeight: '145px',
+                                        gap: '5px',
+                                        minHeight: '170px',
+                                        maxHeight: '235px',
                                         overflowY: 'auto',
                                       }}
                                     >
-                                      <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#fb7185', display: 'flex', justifyContent: 'space-between' }}>
-                                        <span>📉 LOSS ({lossRows.length})</span>
+                                      <div style={{ fontSize: '11px', fontWeight: 900, color: '#fb7185', display: 'flex', justifyContent: 'space-between', paddingBottom: '3px', borderBottom: '1px solid rgba(244, 63, 94, 0.25)' }}>
+                                        <span>LOSS ({lossRows.length})</span>
                                         <span>-₹{Math.abs(lossBoxTotal).toLocaleString('en-IN')}</span>
                                       </div>
                                       {lossRows.length === 0 ? (
@@ -7630,7 +7640,7 @@ export default function App() {
                         /* Customer List */
                         <div
                           className="grid-scroll"
-                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '295px' }}
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, minHeight: '240px' }}
                         >
                           {activeList.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
