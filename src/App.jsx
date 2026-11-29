@@ -1206,6 +1206,7 @@ export default function App() {
   const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
   const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
+  const [boxViewFilter, setBoxViewFilter] = useState('all'); // 'all' | 'group' | 'new' | 'profit' | 'loss'
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -1746,15 +1747,103 @@ export default function App() {
     [categoryTotals]
   );
 
+  // Map batchId -> customerId & customer tier/P&L status for Main Box filtering
+  const { batchToCustMap, custFilterMetaMap } = useMemo(() => {
+    const bMap = new Map();
+    for (const b of customerBatches) {
+      if (b?.batchId) bMap.set(b.batchId, b.customerId || '__GROUP__');
+    }
+
+    const rateVal = Number(jodiRatePer10) || 950;
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const resMap = new Map();
+    plHistory.forEach((h) => {
+      resMap.set(`${h.dateKey}_${h.category}`, {
+        resultNum: h.resultNum,
+        rateMult: Number(h.rateMult) || rateVal / 10,
+      });
+    });
+    CATEGORIES.forEach((cat) => {
+      const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+      if (r.length === 2 && !resMap.has(`${todayKey}_${cat}`)) {
+        resMap.set(`${todayKey}_${cat}`, {
+          resultNum: normalizeJodiNumber(r),
+          rateMult: rateVal / 10,
+        });
+      }
+    });
+
+    const statsByCust = new Map();
+    for (const c of customers) {
+      statsByCust.set(c.id, {
+        tier: getCustomerTier(c, khataInactiveDays),
+        effRateMult: c.ratePer10 ? Number(c.ratePer10) / 10 : null,
+        declaredSale: 0,
+        totalPayout: 0,
+      });
+    }
+    for (const b of customerBatches) {
+      const st = statsByCust.get(b.customerId);
+      if (!st) continue;
+      const resInfo = resMap.get(`${b.dateKey}_${b.category}`);
+      if (resInfo) {
+        const sale = Number(b.total) || 0;
+        st.declaredSale += sale;
+        const mult = st.effRateMult ?? resInfo.rateMult;
+        const betOnWin = (b.items || []).reduce(
+          (s, it) => (it.number === resInfo.resultNum ? s + (Number(it.amount) || 0) : s),
+          0
+        );
+        st.totalPayout += Math.round(betOnWin * mult);
+      }
+    }
+
+    const meta = new Map();
+    for (const [cid, st] of statsByCust.entries()) {
+      const hasDeclared = st.declaredSale > 0;
+      const net = st.declaredSale - st.totalPayout;
+      meta.set(cid, {
+        tier: st.tier,
+        hasDeclared,
+        isProfit: hasDeclared && net >= 0,
+        isLoss: hasDeclared && net < 0,
+      });
+    }
+    return { batchToCustMap: bMap, custFilterMetaMap: meta };
+  }, [customers, customerBatches, plHistory, gameResults, jodiRatePer10, khataInactiveDays]);
+
+  const entryMatchesBoxFilter = (e) => {
+    if (boxViewFilter === 'all') return true;
+    const cid = batchToCustMap.get(e.batchId);
+    if (boxViewFilter === 'group') {
+      return !cid || cid === '__GROUP__';
+    }
+    if (!cid || cid === '__GROUP__') return false;
+    const meta = custFilterMetaMap.get(cid);
+    if (!meta) return false;
+    if (boxViewFilter === 'new') return meta.tier === 'new';
+    if (boxViewFilter === 'profit') return meta.isProfit;
+    if (boxViewFilter === 'loss') return meta.isLoss;
+    return true;
+  };
+
   const boxTotals = useMemo(() => {
     const totals = Array(101).fill(0);
     for (const e of entries) {
-      if (e.category === activeCategory && e.number >= 1 && e.number <= 100) {
+      if (e.category === activeCategory && e.number >= 1 && e.number <= 100 && entryMatchesBoxFilter(e)) {
         totals[e.number] += e.amount;
       }
     }
     return totals;
-  }, [entries, activeCategory]);
+  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap]);
+
+  const displayedCategoryTotal = useMemo(() => {
+    if (boxViewFilter === 'all') return categoryTotals[activeCategory] || 0;
+    let sum = 0;
+    for (let i = 1; i <= 100; i++) sum += boxTotals[i];
+    return sum;
+  }, [boxViewFilter, categoryTotals, activeCategory, boxTotals]);
 
   // Highest to Lowest ranking ("सबसे मोटा" -> "उससे नीचे" -> "Lowest") in active category
   const { maxAmount, minAmount, highestNumbers, rankedList, tierByAmount } = useMemo(() => {
@@ -1846,9 +1935,9 @@ export default function App() {
 
   const categoryEntries = useMemo(() => {
     return entries
-      .filter((e) => e.category === activeCategory)
+      .filter((e) => e.category === activeCategory && entryMatchesBoxFilter(e))
       .sort((a, b) => b.createdAt - a.createdAt);
-  }, [entries, activeCategory]);
+  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap]);
 
   // Entry-level 2-part split: separates individual entries (e.g. two ₹100 entries on 01 => 01=₹200 in Upper, while ₹20+₹10 on 01 => 01=₹30 in Lower)
   const cutSplitData = useMemo(() => {
@@ -2643,7 +2732,15 @@ export default function App() {
   };
 
   const handleCopySummary = async () => {
-    const lines = [`*${activeCategory} टोटल: ₹${categoryTotals[activeCategory]}*`];
+    const filterTags = {
+      all: '',
+      group: ' (Group)',
+      new: ' (नए ग्राहक)',
+      profit: ' (Profit ग्राहक)',
+      loss: ' (Loss ग्राहक)',
+    };
+    const tag = filterTags[boxViewFilter] || '';
+    const lines = [`*${activeCategory}${tag} टोटल: ₹${displayedCategoryTotal}*`];
     for (let i = 1; i <= 100; i++) {
       if (boxTotals[i] > 0) {
         lines.push(`${String(i).padStart(2, '0')} = ₹${boxTotals[i]}`);
@@ -3233,6 +3330,49 @@ export default function App() {
           </button>
         </form>
 
+        {/* Box View Filter Strip (सभी / Group / नए ग्राहक / Profit / Loss) */}
+        <div
+          style={{
+            padding: '5px 10px',
+            background: t.headerBg,
+            borderBottom: `1px solid ${t.cardBorder}`,
+            display: 'flex',
+            gap: '5px',
+            overflowX: 'auto',
+            alignItems: 'center',
+          }}
+        >
+          {[
+            { id: 'all', label: '🌐 सभी', color: '#38bdf8' },
+            { id: 'group', label: '👥 Group', color: '#0ea5e9' },
+            { id: 'new', label: '🆕 नए ग्राहक', color: '#a78bfa' },
+            { id: 'profit', label: '📈 Profit', color: '#34d399' },
+            { id: 'loss', label: '📉 Loss', color: '#fb7185' },
+          ].map((opt) => {
+            const active = boxViewFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                onClick={() => setBoxViewFilter(opt.id)}
+                style={{
+                  flexShrink: 0,
+                  background: active ? opt.color : t.inputBg,
+                  border: `1px solid ${active ? opt.color : t.cardBorder}`,
+                  color: active ? '#0f172a' : t.textPrimary,
+                  borderRadius: '8px',
+                  padding: '4px 9px',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Live Tier Summary Strip (सबसे मोटा -> उससे नीचे -> Lowest) */}
         {rankedList.length > 0 && (
           <div
@@ -3757,6 +3897,19 @@ export default function App() {
                 }}
               >
                 {activeCategory} Total
+                {boxViewFilter !== 'all' && (
+                  <span style={{ color: '#a78bfa', marginLeft: '4px' }}>
+                    (
+                    {boxViewFilter === 'group'
+                      ? 'Group'
+                      : boxViewFilter === 'new'
+                        ? 'नए ग्राहक'
+                        : boxViewFilter === 'profit'
+                          ? 'Profit'
+                          : 'Loss'}
+                    )
+                  </span>
+                )}
               </div>
               <div
                 style={{
@@ -3766,7 +3919,7 @@ export default function App() {
                   lineHeight: 1.15,
                 }}
               >
-                ₹{categoryTotals[activeCategory].toLocaleString('en-IN')}
+                ₹{displayedCategoryTotal.toLocaleString('en-IN')}
               </div>
             </div>
 
