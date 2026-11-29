@@ -2179,10 +2179,24 @@ export default function App() {
         : effectiveHistoryCat === activeCategory
           ? categoryEntries
           : entries.filter((e) => e.category === effectiveHistoryCat);
-    const inBoxList = buildTransactionsFromList(baseEntries).map((tx) => ({
-      ...tx,
-      inBox: true,
-    }));
+    const batchOwnerMap = new Map();
+    for (const b of customerBatches) {
+      if (b?.batchId) {
+        batchOwnerMap.set(b.batchId, {
+          customerId: b.customerId || '__GROUP__',
+          customerName: b.customerId === '__GROUP__' ? 'Group' : b.customerName || 'Group',
+        });
+      }
+    }
+    const inBoxList = buildTransactionsFromList(baseEntries).map((tx) => {
+      const owner = batchOwnerMap.get(tx.batchId);
+      return {
+        ...tx,
+        customerId: owner?.customerId || '__GROUP__',
+        customerName: owner?.customerName || 'Group',
+        inBox: true,
+      };
+    });
     const inBoxBatchIds = new Set(inBoxList.map((tx) => tx.batchId));
     const todayKey = getTodayDateKey();
 
@@ -2337,7 +2351,6 @@ export default function App() {
     const singleCatTotal = parsed.reduce((sum, item) => sum + item.amount, 0);
     setEntries((prev) => [...prev, ...allNewItems]);
     setInputText('');
-    pushDeltaSync(allNewItems, newSources);
 
     // Link any matching Pending History slip to the committed batchId
     if (committedBatchIds.length > 0) {
@@ -2442,6 +2455,27 @@ export default function App() {
         createdAt: now,
       }));
       setCustomerBatches((prev) => [...newCustBatches, ...prev]);
+      const deltaCust = existingCust
+        ? {
+            ...existingCust,
+            lastActiveAt: now,
+            totalGamesCount: (existingCust.totalGamesCount || 0) + catsToCommit.length,
+            totalSaleAllTime: (existingCust.totalSaleAllTime || 0) + singleCatTotal * catsToCommit.length,
+          }
+        : {
+            id: finalCustId,
+            name: finalCustName,
+            aliases: selName ? [selName] : [],
+            phone: selPhone || '',
+            ratePer10: null,
+            manualTier: null,
+            firstSeenAt: now,
+            lastActiveAt: now,
+            activeDays: [dateKey],
+            totalGamesCount: catsToCommit.length,
+            totalSaleAllTime: singleCatTotal * catsToCommit.length,
+          };
+      pushDeltaSync(allNewItems, newSources, [deltaCust], newCustBatches);
     } else {
       // Work added without a customer khata goes into Group (while still added to Main Box above)
       const newGroupBatches = committedBatchIds.map(({ cat, batchId }) => ({
@@ -2460,6 +2494,7 @@ export default function App() {
         createdAt: now,
       }));
       setCustomerBatches((prev) => [...newGroupBatches, ...prev]);
+      pushDeltaSync(allNewItems, newSources, [], newGroupBatches);
     }
 
     if (catsToCommit.length > 1) {
@@ -9787,6 +9822,26 @@ export default function App() {
                                   >
                                     {isPendingBox ? '⏳ Pending' : '✓ In Box'}
                                   </span>
+                                  <span
+                                    style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      padding: '1px 6px',
+                                      borderRadius: '6px',
+                                      background:
+                                        tx.customerName && tx.customerName !== 'Group'
+                                          ? 'rgba(139, 92, 246, 0.2)'
+                                          : 'rgba(14, 165, 233, 0.18)',
+                                      color:
+                                        tx.customerName && tx.customerName !== 'Group'
+                                          ? '#a78bfa'
+                                          : '#38bdf8',
+                                    }}
+                                  >
+                                    {tx.customerName && tx.customerName !== 'Group'
+                                      ? `👤 ${tx.customerName}`
+                                      : '👥 Group'}
+                                  </span>
                                   <span style={{ fontSize: '12px', fontWeight: 800, color: t.textPrimary }}>
                                     #{filteredHistoryTransactions.length - idx} • {tx.items.length}J
                                   </span>
@@ -9806,18 +9861,29 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      let cId = tx.customerId || null;
+                                      let cName = tx.customerName && tx.customerName !== 'Group' ? tx.customerName : '';
+                                      let cPhone = tx.customerPhone || '';
+                                      if (!cId && !cName && srcMsg) {
+                                        const det = extractCustomerFromText(srcMsg, customers);
+                                        cId = det.matchedCustomer?.id || null;
+                                        cName = det.matchedCustomer?.name || det.detectedName || '';
+                                        cPhone = det.matchedCustomer?.phone || det.detectedPhone || '';
+                                      }
                                       commitParsedEntries(
                                         tx.items,
                                         '',
                                         srcMsg,
                                         [tx.category],
                                         {
-                                          customerId: tx.customerId || null,
-                                          customerName: tx.customerName || '',
-                                          customerPhone: tx.customerPhone || '',
+                                          customerId: cId,
+                                          customerName: cName,
+                                          customerPhone: cPhone,
                                         }
                                       );
-                                      showToast(`✅ Added to ${tx.category} Jantri Box`);
+                                      showToast(
+                                        `Added to ${tx.category} Box${cName ? ` (${cName})` : ' (Group)'}`
+                                      );
                                     }}
                                     style={{
                                       background: '#f59e0b',
