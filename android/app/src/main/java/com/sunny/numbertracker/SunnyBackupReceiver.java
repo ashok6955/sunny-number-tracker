@@ -1,7 +1,6 @@
 package com.sunny.numbertracker;
 
 import android.app.AlarmManager;
-import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -13,6 +12,8 @@ import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 
+import com.google.android.gms.auth.UserRecoverableAuthException;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Calendar;
@@ -20,13 +21,17 @@ import java.util.Calendar;
 /**
  * SunnyBackupReceiver
  * --------------------------------------------------
- * 1. Scheduled daily at 6:00 AM via AlarmManager.
- * 2. On alarm: reads the last JS-saved snapshot from
- *    SharedPreferences, writes it to a cache file, and
- *    fires an ACTION_SEND chooser (Google Drive / WhatsApp).
- * 3. If snapshot is empty / stale, shows a reminder
- *    notification to open the app once so the snapshot
- *    can be refreshed.
+ * Triggered daily at 6:00 AM via AlarmManager.
+ *
+ * Flow:
+ *   1. Read khata snapshot saved by JS bridge.
+ *   2. Upload silently to Google Drive (SunnyTrackerBackup folder).
+ *   3. Also save locally to Documents/SunnyTrackerBackup/.
+ *   4. Show a silent success notification (no action needed).
+ *
+ * First-time setup:
+ *   User taps "Google Drive जोड़ें" in app settings → grants Drive
+ *   permission once → after that every backup is 100% silent.
  * --------------------------------------------------
  */
 public class SunnyBackupReceiver extends BroadcastReceiver {
@@ -35,13 +40,13 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
     public static final String ACTION_SCHEDULE     = "com.sunny.numbertracker.SCHEDULE_BACKUP";
 
     private static final String CHANNEL_ID         = "sunny_auto_backup";
-    private static final int    NOTIF_ID           = 2001;
+    private static final int    NOTIF_OK_ID        = 2001;
+    private static final int    NOTIF_WARN_ID      = 2002;
     private static final String PREFS_NAME         = "sunny_bridge_prefs";
     private static final String KEY_SNAPSHOT       = "khata_snapshot_json";
-    private static final String KEY_SNAPSHOT_TS    = "khata_snapshot_ts";
     private static final String KEY_BACKUP_ENABLED = "auto_backup_enabled";
-    private static final String KEY_BACKUP_HOUR    = "auto_backup_hour";   // default 6
-    private static final String KEY_BACKUP_MIN     = "auto_backup_min";    // default 0
+    private static final String KEY_BACKUP_HOUR    = "auto_backup_hour";
+    private static final String KEY_BACKUP_MIN     = "auto_backup_min";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -57,105 +62,116 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
 
         if (!ACTION_AUTO_BACKUP.equals(action)) return;
 
-        // ---- It is 6 AM — do the backup ----
+        // ---- It is 6 AM ----
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         boolean enabled = prefs.getBoolean(KEY_BACKUP_ENABLED, true);
         if (!enabled) {
-            scheduleNextAlarm(context); // keep future alarms alive even if disabled now
+            scheduleNextAlarm(context);
             return;
         }
 
         String snapshot = prefs.getString(KEY_SNAPSHOT, null);
         if (snapshot == null || snapshot.trim().isEmpty()) {
-            // No snapshot yet — show a notification asking user to open the app once
-            showReminderNotification(context,
-                    "📂 बैकअप के लिए ऐप खोलें",
-                    "कल से auto-backup चालू होगा। आज एक बार ऐप खोलें।");
+            showNotif(context, NOTIF_WARN_ID,
+                    "📂 Backup के लिए ऐप खोलें",
+                    "कल से auto-backup चालू होगा। आज एक बार ऐप खोलें।",
+                    false);
             scheduleNextAlarm(context);
             return;
         }
 
-        // Write snapshot to cache and share
-        try {
-            String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
-                    java.util.Locale.getDefault()).format(new java.util.Date());
-            String fileName = "sunny-khata-backup-" + today + ".json";
-            File cacheFile = new File(context.getCacheDir(), fileName);
-            byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            try (FileOutputStream fos = new FileOutputStream(cacheFile, false)) {
-                fos.write(data);
-            }
+        // Run upload on a background thread (network I/O)
+        final String snap = snapshot;
+        new Thread(() -> doBackup(context, snap)).start();
 
-            // Also write to Documents/SunnyTrackerBackup/ on Android Q+
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                try {
-                    android.content.ContentResolver resolver = context.getContentResolver();
-                    String relPath = android.os.Environment.DIRECTORY_DOCUMENTS
-                            + "/SunnyTrackerBackup";
-                    android.net.Uri collection =
-                            android.provider.MediaStore.Files.getContentUri("external");
-                    android.content.ContentValues values = new android.content.ContentValues();
-                    values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                    values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
-                    values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath);
-                    android.net.Uri docUri = resolver.insert(collection, values);
-                    if (docUri != null) {
-                        try (java.io.OutputStream os = resolver.openOutputStream(docUri)) {
-                            if (os != null) os.write(data);
-                        }
-                    }
-                } catch (Exception ignored) {}
-            }
-
-            // Share via Google Drive / WhatsApp chooser
-            android.net.Uri shareUri = androidx.core.content.FileProvider.getUriForFile(
-                    context,
-                    context.getPackageName() + ".fileprovider",
-                    cacheFile
-            );
-            Intent shareIntent = new Intent(Intent.ACTION_SEND);
-            shareIntent.setType("application/json");
-            shareIntent.putExtra(Intent.EXTRA_STREAM, shareUri);
-            shareIntent.putExtra(Intent.EXTRA_SUBJECT, fileName);
-            shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-            Intent chooser = Intent.createChooser(shareIntent,
-                    "☁️ Google Drive में बैकअप सेव करें");
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-
-            // Show notification that fires this chooser on tap
-            createChannel(context);
-            PendingIntent pi = PendingIntent.getActivity(
-                    context, NOTIF_ID, chooser,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-            NotificationCompat.Builder nb = new NotificationCompat.Builder(context, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.ic_menu_save)
-                    .setContentTitle("☁️ बैकअप तैयार है")
-                    .setContentText("Google Drive में सेव करने के लिए यहाँ टैप करें")
-                    .setAutoCancel(true)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setContentIntent(pi)
-                    // Also offer a quick-save action button
-                    .addAction(android.R.drawable.ic_menu_upload,
-                            "Google Drive में Save करें", pi);
-
-            NotificationManager nm = (NotificationManager)
-                    context.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(NOTIF_ID, nb.build());
-
-        } catch (Exception e) {
-            showReminderNotification(context,
-                    "⚠️ Auto-Backup में समस्या",
-                    "ऐप खोलें और मैन्युअल बैकअप लें: " + e.getMessage());
-        }
-
-        // Schedule next alarm (tomorrow 6 AM)
         scheduleNextAlarm(context);
     }
 
     // -------------------------------------------------------
-    // Public static helper — call from MainActivity / JS bridge
+    private void doBackup(Context context, String snapshot) {
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                java.util.Locale.getDefault()).format(new java.util.Date());
+        String fileName = "sunny-khata-backup-" + today + ".json";
+        byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        // 1. Save locally to Documents/SunnyTrackerBackup/ (always)
+        saveLocal(context, fileName, data);
+
+        // 2. Upload to Google Drive if account is connected
+        String driveAccount = DriveUploader.getStoredAccount(context);
+        if (driveAccount == null || driveAccount.isEmpty()) {
+            // No Drive account connected — notify user to connect once
+            showNotif(context, NOTIF_WARN_ID,
+                    "☁️ Google Drive कनेक्ट करें",
+                    "ऐप खोलें → Settings → 'Google Drive जोड़ें' — एक बार करने के बाद हमेशा Auto होगा",
+                    true);
+            return;
+        }
+
+        try {
+            DriveUploader.uploadBackup(context, fileName, data);
+            showNotif(context, NOTIF_OK_ID,
+                    "✅ बैकअप Google Drive में Save हो गया",
+                    "फ़ाइल: " + fileName + " | Drive: SunnyTrackerBackup/",
+                    false);
+        } catch (UserRecoverableAuthException e) {
+            // Drive permission revoked — user needs to re-authorize
+            Intent reauth = e.getIntent();
+            reauth.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pi = PendingIntent.getActivity(context, 2010, reauth,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            createChannel(context);
+            NotificationCompat.Builder nb = new NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle("⚠️ Drive Permission चाहिए")
+                    .setContentText("टैप करें और Google Drive को फिर से Allow करें")
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setContentIntent(pi);
+            NotificationManager nm = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(NOTIF_WARN_ID, nb.build());
+        } catch (Exception e) {
+            showNotif(context, NOTIF_WARN_ID,
+                    "⚠️ Drive Upload Failed",
+                    "Local backup safe है। Error: " + e.getMessage(),
+                    false);
+        }
+    }
+
+    private static void saveLocal(Context ctx, String fileName, byte[] data) {
+        // Cache dir copy (FileProvider safe)
+        try {
+            File cacheFile = new File(ctx.getCacheDir(), fileName);
+            try (FileOutputStream fos = new FileOutputStream(cacheFile, false)) {
+                fos.write(data);
+            }
+        } catch (Exception ignored) {}
+
+        // MediaStore Documents/SunnyTrackerBackup/ on Android Q+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                android.content.ContentResolver resolver = ctx.getContentResolver();
+                String relPath = android.os.Environment.DIRECTORY_DOCUMENTS
+                        + "/SunnyTrackerBackup";
+                android.net.Uri collection =
+                        android.provider.MediaStore.Files.getContentUri("external");
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+                android.net.Uri docUri = resolver.insert(collection, values);
+                if (docUri != null) {
+                    try (java.io.OutputStream os = resolver.openOutputStream(docUri)) {
+                        if (os != null) os.write(data);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    // -------------------------------------------------------
+    // Public static helpers
     // -------------------------------------------------------
     public static void scheduleNextAlarm(Context context) {
         SharedPreferences prefs =
@@ -175,17 +191,15 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
                 context, 6001, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        // Next occurrence of HH:MM
         Calendar cal = Calendar.getInstance();
         cal.set(Calendar.HOUR_OF_DAY, hour);
         cal.set(Calendar.MINUTE, min);
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
         if (cal.getTimeInMillis() <= System.currentTimeMillis()) {
-            cal.add(Calendar.DAY_OF_YEAR, 1); // already past today, schedule tomorrow
+            cal.add(Calendar.DAY_OF_YEAR, 1);
         }
 
-        // Use setExactAndAllowWhileIdle so it fires even in Doze mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), pi);
         } else {
@@ -205,27 +219,43 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
     }
 
     // -------------------------------------------------------
-    private void showReminderNotification(Context ctx, String title, String body) {
+    private void showNotif(Context ctx, int id, String title, String body,
+                           boolean openApp) {
         createChannel(ctx);
+        PendingIntent pi = null;
+        if (openApp) {
+            Intent launch = ctx.getPackageManager()
+                    .getLaunchIntentForPackage(ctx.getPackageName());
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                pi = PendingIntent.getActivity(ctx, id, launch,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            }
+        }
         NotificationCompat.Builder nb = new NotificationCompat.Builder(ctx, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(id == NOTIF_OK_ID
+                        ? android.R.drawable.ic_menu_save
+                        : android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT);
-        NotificationManager nm =
-                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.notify(NOTIF_ID + 1, nb.build());
+                .setPriority(id == NOTIF_OK_ID
+                        ? NotificationCompat.PRIORITY_DEFAULT
+                        : NotificationCompat.PRIORITY_HIGH);
+        if (pi != null) nb.setContentIntent(pi);
+        NotificationManager nm = (NotificationManager)
+                ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(id, nb.build());
     }
 
     private void createChannel(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID, "Auto Backup",
-                    NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("रोज़ 6 बजे खाता बैकअप");
-            NotificationManager nm =
-                    (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription("रोज़ 6 बजे खाता बैकअप Google Drive");
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
         }
     }

@@ -1202,10 +1202,26 @@ export default function App() {
     return Number.isFinite(n) && n >= 1 ? n : 3;
   });
   const [khataTab, setKhataTab] = useState('daily'); // 'daily' | 'new' | 'occasional' | 'pnl' | 'all'
+  const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
+  const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
+  const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
   const [khataNewNameInput, setKhataNewNameInput] = useState('');
   const khataImportRef = useRef(null);
+  // Google Drive auto-backup status
+  const [driveStatus, setDriveStatus] = useState(() => {
+    try {
+      const raw = window.SunnyNativeBridge?.getDriveStatus?.();
+      return raw ? JSON.parse(raw) : { connected: false, account: '' };
+    } catch { return { connected: false, account: '' }; }
+  });
+  // Listen for Drive status changes from native
+  useEffect(() => {
+    window.onDriveStatusChanged = (status) => setDriveStatus(status);
+    window.showSunnyToast = (msg) => showToast(msg);
+    return () => { delete window.onDriveStatusChanged; delete window.showSunnyToast; };
+  }, []);
   const [batchSources, setBatchSources] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.BATCH_SOURCES);
@@ -5736,11 +5752,69 @@ export default function App() {
                     };
                   };
 
-                  const allStats = customers.map(computeCustomerStats);
+                  const formatShortDate = (ts) => {
+                    if (!ts) return 'आज';
+                    try {
+                      return new Date(ts).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: '2-digit',
+                      });
+                    } catch {
+                      return '';
+                    }
+                  };
+
+                  const getCustDisplay = (cust) => {
+                    const rawName = (cust?.name || '').trim();
+                    const rawPhone = (cust?.phone || '').trim();
+                    const digitsName = rawName.replace(/\D/g, '');
+                    const isPhoneOnly =
+                      (!rawName && Boolean(rawPhone)) ||
+                      (digitsName.length >= 10 && digitsName.length === rawName.replace(/[\s+\-()]/g, '').length);
+                    if (isPhoneOnly) {
+                      return {
+                        primary: `📞 ${rawPhone || rawName}`,
+                        subPhone: '',
+                        isPhoneOnly: true,
+                      };
+                    }
+                    return {
+                      primary: `👤 ${rawName || 'Unknown'}`,
+                      subPhone: rawPhone && rawPhone !== rawName ? rawPhone : '',
+                      isPhoneOnly: false,
+                    };
+                  };
+
+                  const sortStats = (list) => {
+                    return [...list].sort((a, b) => {
+                      if (khataSortBy === 'name') {
+                        return (a.cust.name || a.cust.phone || '').localeCompare(
+                          b.cust.name || b.cust.phone || '',
+                          'en',
+                          { numeric: true, sensitivity: 'base' }
+                        );
+                      }
+                      if (khataSortBy === 'sale') {
+                        if (b.totalSale !== a.totalSale) return b.totalSale - a.totalSale;
+                      } else if (khataSortBy === 'loss') {
+                        if (a.net !== b.net) return a.net - b.net;
+                      } else {
+                        const tDiff = (b.cust.lastActiveAt || 0) - (a.cust.lastActiveAt || 0);
+                        if (tDiff !== 0) return tDiff;
+                      }
+                      return (a.cust.name || '').localeCompare(b.cust.name || '', 'en', {
+                        numeric: true,
+                        sensitivity: 'base',
+                      });
+                    });
+                  };
+
+                  const allStats = sortStats(customers.map(computeCustomerStats));
                   const dailyList = allStats.filter((s) => s.tier === 'daily');
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
-                  const pnlList = [...allStats].sort((a, b) => a.net - b.net);
+                  const pnlList = [...allStats].sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
 
                   const q = khataSearch.trim().toLowerCase();
                   const activeList = (
@@ -5876,6 +5950,9 @@ export default function App() {
                     const { cust, tier, batches, totalSale, totalPayout, net, byCat } = selectedStats;
                     const tierLabel =
                       tier === 'daily' ? '🔥 Daily' : tier === 'new' ? '🆕 New' : '⏳ कभी-कभार';
+                    const disp = getCustDisplay(cust);
+                    const joinedStr = formatShortDate(cust.firstSeenAt);
+                    const lastStr = formatShortDate(cust.lastActiveAt);
                     return (
                       <>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -5897,10 +5974,18 @@ export default function App() {
                             </button>
                             <div>
                               <h2 style={{ fontSize: '15px', fontWeight: 800, color: t.textPrimary }}>
-                                👤 {cust.name}
+                                {disp.primary}
                               </h2>
-                              <p style={{ fontSize: '11px', color: t.textSecondary }}>
+                              {disp.subPhone && (
+                                <div style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700 }}>
+                                  📞 {disp.subPhone}
+                                </div>
+                              )}
+                              <p style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
                                 {tierLabel} • {(cust.activeDays || []).length} दिन खेले • {batches.length} पर्ची
+                              </p>
+                              <p style={{ fontSize: '10px', color: '#a78bfa', fontWeight: 700, marginTop: '1px' }}>
+                                📅 डेटा: {joinedStr} से {lastStr} तक (स्थायी)
                               </p>
                             </div>
                           </div>
@@ -5999,46 +6084,125 @@ export default function App() {
                         {/* Customer Parcha History */}
                         <div
                           className="grid-scroll"
-                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '280px' }}
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px' }}
                         >
                           {batches.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
                               अभी इस कस्टमर की कोई पर्ची नहीं जुड़ी है।
                             </p>
                           ) : (
-                            batches.map((b) => (
-                              <div
-                                key={b.id}
-                                style={{
-                                  flexShrink: 0,
-                                  background: t.inputBg,
-                                  border: `1px solid ${t.cardBorder}`,
-                                  borderRadius: '10px',
-                                  padding: '8px 10px',
-                                  fontSize: '11px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
-                                  <span style={{ color: '#38bdf8' }}>
-                                    {b.category} • {b.dateLabel} ({b.time})
-                                  </span>
-                                  <span style={{ color: t.textPrimary }}>₹{Number(b.total).toLocaleString('en-IN')}</span>
-                                </div>
-                                {b.resNum && (
-                                  <div
-                                    style={{
-                                      marginTop: '3px',
-                                      fontWeight: 800,
-                                      color: b.net >= 0 ? '#34d399' : '#fb7185',
-                                    }}
-                                  >
-                                    Result [{b.resNum}] • Lagi: ₹{b.payout.toLocaleString('en-IN')} • Net:{' '}
-                                    {b.net >= 0 ? '+₹' : '-₹'}
-                                    {Math.abs(b.net).toLocaleString('en-IN')}
+                            batches.map((b) => {
+                              const parchaText =
+                                (b.rawText && b.rawText.trim()) ||
+                                (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
+                              return (
+                                <div
+                                  key={b.id}
+                                  style={{
+                                    flexShrink: 0,
+                                    background: t.inputBg,
+                                    border: `1px solid ${
+                                      b.resNum
+                                        ? b.net >= 0
+                                          ? 'rgba(16, 185, 129, 0.45)'
+                                          : 'rgba(244, 63, 94, 0.55)'
+                                        : t.cardBorder
+                                    }`,
+                                    borderRadius: '11px',
+                                    padding: '9px 11px',
+                                    fontSize: '11px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800 }}>
+                                    <span style={{ color: '#38bdf8' }}>
+                                      {b.category} • {b.dateLabel} ({b.time})
+                                    </span>
+                                    <span style={{ color: t.textPrimary, fontSize: '12px' }}>
+                                      ₹{Number(b.total).toLocaleString('en-IN')}
+                                    </span>
                                   </div>
-                                )}
-                              </div>
-                            ))
+
+                                  {b.resNum && (
+                                    <div
+                                      style={{
+                                        marginTop: '5px',
+                                        padding: '5px 8px',
+                                        borderRadius: '7px',
+                                        background: b.net >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.15)',
+                                        fontWeight: 800,
+                                        color: b.net >= 0 ? '#34d399' : '#fb7185',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: '4px',
+                                      }}
+                                    >
+                                      <span>
+                                        🎯 Result [{b.resNum}]{' '}
+                                        {b.betOnWin > 0
+                                          ? `• जोड़ी लगी: ₹${b.betOnWin} → ₹${b.payout.toLocaleString('en-IN')}`
+                                          : '• कोई जोड़ी नहीं लगी'}
+                                      </span>
+                                      <span>
+                                        {b.net >= 0 ? `+₹${b.net.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(b.net).toLocaleString('en-IN')} LOSS`}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  {parchaText && (
+                                    <div
+                                      style={{
+                                        marginTop: '6px',
+                                        background: themeMode === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(0,0,0,0.28)',
+                                        border: `1px solid ${t.cardBorder}`,
+                                        borderRadius: '8px',
+                                        padding: '6px 8px',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                                        <span style={{ fontSize: '10px', fontWeight: 700, color: t.textSecondary }}>
+                                          📄 WhatsApp पर्ची:
+                                        </span>
+                                        <button
+                                          onClick={() => {
+                                            navigator.clipboard?.writeText(parchaText);
+                                            showToast('📋 पर्ची कॉपी हो गई ✓');
+                                          }}
+                                          style={{
+                                            background: 'rgba(56, 189, 248, 0.15)',
+                                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                                            color: '#38bdf8',
+                                            borderRadius: '5px',
+                                            padding: '2px 6px',
+                                            fontSize: '9px',
+                                            fontWeight: 800,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          📋 कॉपी
+                                        </button>
+                                      </div>
+                                      <pre
+                                        style={{
+                                          margin: 0,
+                                          whiteSpace: 'pre-wrap',
+                                          wordBreak: 'break-word',
+                                          fontFamily: 'inherit',
+                                          fontSize: '11px',
+                                          lineHeight: 1.4,
+                                          color: t.textPrimary,
+                                          maxHeight: '110px',
+                                          overflowY: 'auto',
+                                        }}
+                                      >
+                                        {parchaText}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
                           )}
                         </div>
                       </>
@@ -6114,6 +6278,70 @@ export default function App() {
                           />
                         </div>
                       </div>
+
+                      {/* Google Drive Auto-Backup Card */}
+                      {window.SunnyNativeBridge && (
+                        <div style={{
+                          background: driveStatus.connected
+                            ? 'rgba(16, 185, 129, 0.10)'
+                            : 'rgba(167, 139, 250, 0.10)',
+                          border: `1px solid ${driveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(167,139,250,0.4)'}`,
+                          borderRadius: '12px',
+                          padding: '10px 12px',
+                          marginBottom: '8px',
+                        }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div>
+                              <div style={{ fontSize: '12px', fontWeight: 800, color: driveStatus.connected ? '#34d399' : '#a78bfa' }}>
+                                {driveStatus.connected ? '✅ Google Drive Auto-Backup' : '☁️ Google Drive Auto-Backup'}
+                              </div>
+                              <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                {driveStatus.connected
+                                  ? `रोज़ 6 AM को ${driveStatus.account} में save होगा`
+                                  : 'एक बार Connect करो — फिर हमेशा Auto होगा'}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '5px' }}>
+                              {driveStatus.connected && (
+                                <button
+                                  onClick={() => window.SunnyNativeBridge.triggerDriveBackupNow()}
+                                  style={{
+                                    background: 'rgba(16,185,129,0.2)',
+                                    border: '1px solid rgba(16,185,129,0.5)',
+                                    color: '#34d399',
+                                    borderRadius: '7px',
+                                    padding: '5px 8px',
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  🔄 अभी
+                                </button>
+                              )}
+                              <button
+                                onClick={() => driveStatus.connected
+                                  ? window.SunnyNativeBridge.disconnectGoogleDrive()
+                                  : window.SunnyNativeBridge.connectGoogleDrive()}
+                                style={{
+                                  background: driveStatus.connected
+                                    ? 'rgba(239,68,68,0.15)'
+                                    : 'rgba(167,139,250,0.2)',
+                                  border: `1px solid ${driveStatus.connected ? 'rgba(239,68,68,0.4)' : 'rgba(167,139,250,0.5)'}`,
+                                  color: driveStatus.connected ? '#f87171' : '#a78bfa',
+                                  borderRadius: '7px',
+                                  padding: '5px 10px',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {driveStatus.connected ? '🔌 Disconnect' : '🔗 Connect'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Auto-Move Inactivity Timeframe */}
                       <div
@@ -6206,13 +6434,46 @@ export default function App() {
                         }}
                       />
 
+                      {/* Sort Bar (Same order across all phones) */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
+                          क्रम:
+                        </span>
+                        {[
+                          { id: 'recent', label: '🕒 नया काम' },
+                          { id: 'name', label: '🔤 A-Z' },
+                          { id: 'sale', label: '💰 Sale' },
+                          { id: 'loss', label: '📉 Loss' },
+                        ].map((opt) => {
+                          const active = khataSortBy === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              onClick={() => setKhataSortBy(opt.id)}
+                              style={{
+                                background: active ? 'rgba(56, 189, 248, 0.22)' : t.inputBg,
+                                border: `1px solid ${active ? '#38bdf8' : t.cardBorder}`,
+                                color: active ? '#38bdf8' : t.textSecondary,
+                                borderRadius: '6px',
+                                padding: '3px 7px',
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       {/* Smart Tabs */}
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {[
                           { id: 'daily', label: `🔥 Daily (${dailyList.length})` },
                           { id: 'new', label: `🆕 New (${newList.length})` },
                           { id: 'occasional', label: `⏳ कभी-कभार (${occList.length})` },
-                          { id: 'pnl', label: '📊 Loss/Profit' },
+                          { id: 'pnl', label: '📊 रिजल्ट / लॉस' },
                           { id: 'all', label: `सभी (${allStats.length})` },
                         ].map((tab) => {
                           const active = khataTab === tab.id;
@@ -6237,64 +6498,341 @@ export default function App() {
                         })}
                       </div>
 
-                      {/* Customer List */}
-                      <div
-                        className="grid-scroll"
-                        style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '290px' }}
-                      >
-                        {activeList.length === 0 ? (
-                          <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
-                            इस लिस्ट में अभी कोई कस्टमर नहीं है।
-                          </p>
-                        ) : (
-                          activeList.map((s) => {
-                            const isP = s.net >= 0;
-                            return (
-                              <button
-                                key={s.cust.id}
-                                onClick={() => setSelectedCustomerId(s.cust.id)}
+                      {khataTab === 'pnl' ? (
+                        (() => {
+                          const gameRows = allStats
+                            .map((s) => {
+                              const matchingBatches =
+                                khataPnlGame === 'ALL'
+                                  ? s.batches
+                                  : s.batches.filter((b) => b.category === khataPnlGame);
+                              if (matchingBatches.length === 0) return null;
+                              let sale = 0;
+                              let declaredSale = 0;
+                              let payout = 0;
+                              let betOnWin = 0;
+                              const winningHits = [];
+                              matchingBatches.forEach((b) => {
+                                sale += Number(b.total) || 0;
+                                if (b.resNum) {
+                                  declaredSale += Number(b.total) || 0;
+                                  payout += Number(b.payout) || 0;
+                                  betOnWin += Number(b.betOnWin) || 0;
+                                  if (b.betOnWin > 0) {
+                                    winningHits.push(`${b.category} [${b.resNum}] × ₹${b.betOnWin}`);
+                                  }
+                                }
+                              });
+                              const netVal = declaredSale - payout;
+                              return {
+                                cust: s.cust,
+                                tier: s.tier,
+                                batches: matchingBatches,
+                                sale,
+                                declaredSale,
+                                payout,
+                                betOnWin,
+                                winningHits,
+                                net: netVal,
+                              };
+                            })
+                            .filter(Boolean)
+                            .filter(
+                              (r) =>
+                                !q ||
+                                (r.cust.name || '').toLowerCase().includes(q) ||
+                                (r.cust.phone || '').includes(q)
+                            )
+                            .sort((a, b) => a.net - b.net || b.payout - a.payout || b.sale - a.sale);
+
+                          const sumSale = gameRows.reduce((acc, r) => acc + r.sale, 0);
+                          const sumPayout = gameRows.reduce((acc, r) => acc + r.payout, 0);
+                          const sumNet = gameRows.reduce((acc, r) => acc + r.net, 0);
+
+                          return (
+                            <>
+                              {/* Game Filter Pills for Result / Loss */}
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                {['ALL', ...CATEGORIES].map((cat) => {
+                                  const active = khataPnlGame === cat;
+                                  const resInfo = cat !== 'ALL' ? resultMap.get(`${todayKey}_${cat}`) : null;
+                                  return (
+                                    <button
+                                      key={cat}
+                                      onClick={() => setKhataPnlGame(cat)}
+                                      style={{
+                                        background: active ? '#0ea5e9' : t.inputBg,
+                                        border: `1px solid ${active ? '#0ea5e9' : t.cardBorder}`,
+                                        color: active ? '#ffffff' : t.textPrimary,
+                                        borderRadius: '7px',
+                                        padding: '4px 8px',
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {cat === 'ALL' ? 'सभी गेम' : resInfo ? `${cat} [${resInfo.resultNum}]` : cat}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Summary Bar */}
+                              <div
                                 style={{
-                                  flexShrink: 0,
-                                  width: '100%',
-                                  textAlign: 'left',
-                                  background: t.inputBg,
-                                  border: `1px solid ${s.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.45)') : t.cardBorder}`,
+                                  background: sumNet >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.14)',
+                                  border: `1px solid ${sumNet >= 0 ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.45)'}`,
                                   borderRadius: '10px',
-                                  padding: '9px 11px',
+                                  padding: '7px 10px',
                                   display: 'flex',
                                   justifyContent: 'space-between',
                                   alignItems: 'center',
-                                  gap: '8px',
-                                  cursor: 'pointer',
+                                  fontSize: '11px',
                                 }}
                               >
-                                <div>
-                                  <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
-                                    👤 {s.cust.name}
-                                  </div>
-                                  <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
-                                    {(s.cust.activeDays || []).length} दिन • {s.batches.length} पर्ची • Sale ₹
-                                    {s.totalSale.toLocaleString('en-IN')}
-                                  </div>
-                                </div>
-                                <div style={{ textAlign: 'right' }}>
-                                  {s.declaredSale > 0 ? (
-                                    <div style={{ fontSize: '12px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
-                                      {isP ? '+₹' : '-₹'}
-                                      {Math.abs(s.net).toLocaleString('en-IN')}
-                                      <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
+                                <span style={{ color: t.textPrimary, fontWeight: 700 }}>
+                                  👥 {gameRows.length} कस्टमर • Sale ₹{sumSale.toLocaleString('en-IN')} • Lagi ₹
+                                  {sumPayout.toLocaleString('en-IN')}
+                                </span>
+                                <span style={{ fontWeight: 900, color: sumNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                  {sumNet >= 0 ? `+₹${sumNet.toLocaleString('en-IN')}` : `-₹${Math.abs(sumNet).toLocaleString('en-IN')}`}
+                                </span>
+                              </div>
+
+                              {/* Game-wise Customer Loss & Jodi List */}
+                              <div
+                                className="grid-scroll"
+                                style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '260px' }}
+                              >
+                                {gameRows.length === 0 ? (
+                                  <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '20px 0' }}>
+                                    इस गेम में अभी किसी कस्टमर का काम नहीं जुड़ा है।
+                                  </p>
+                                ) : (
+                                  gameRows.map((r) => {
+                                    const disp = getCustDisplay(r.cust);
+                                    const isP = r.net >= 0;
+                                    const isExpanded = expandedCustBatchId === `pnl_${r.cust.id}`;
+                                    return (
+                                      <div
+                                        key={r.cust.id}
+                                        style={{
+                                          flexShrink: 0,
+                                          background: t.inputBg,
+                                          border: `1px solid ${
+                                            r.declaredSale > 0
+                                              ? isP
+                                                ? 'rgba(16, 185, 129, 0.4)'
+                                                : 'rgba(244, 63, 94, 0.55)'
+                                              : t.cardBorder
+                                          }`,
+                                          borderRadius: '10px',
+                                          padding: '9px 11px',
+                                          fontSize: '11px',
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                          <button
+                                            onClick={() => setSelectedCustomerId(r.cust.id)}
+                                            style={{
+                                              background: 'none',
+                                              border: 'none',
+                                              padding: 0,
+                                              textAlign: 'left',
+                                              cursor: 'pointer',
+                                              flex: 1,
+                                            }}
+                                          >
+                                            <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                                              {disp.primary}
+                                            </div>
+                                            <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                              {r.batches.length} पर्ची • Sale ₹{r.sale.toLocaleString('en-IN')}
+                                              {r.payout > 0 ? ` • Lagi ₹${r.payout.toLocaleString('en-IN')}` : ''}
+                                            </div>
+                                          </button>
+                                          <div style={{ textAlign: 'right' }}>
+                                            {r.declaredSale > 0 ? (
+                                              <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
+                                                {isP ? `+₹${r.net.toLocaleString('en-IN')}` : `-₹${Math.abs(r.net).toLocaleString('en-IN')}`}
+                                                <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'आपको LOSS'}</div>
+                                              </div>
+                                            ) : (
+                                              <span style={{ fontSize: '10px', color: t.textMuted }}>रिज़ल्ट बाकी</span>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        {r.winningHits.length > 0 && (
+                                          <div style={{ marginTop: '4px', fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>
+                                            🎯 जोड़ी लगी: {r.winningHits.join(' | ')} → Payout ₹{r.payout.toLocaleString('en-IN')}
+                                          </div>
+                                        )}
+
+                                        <div style={{ marginTop: '5px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                          <button
+                                            onClick={() =>
+                                              setExpandedCustBatchId(isExpanded ? null : `pnl_${r.cust.id}`)
+                                            }
+                                            style={{
+                                              background: 'rgba(167, 139, 250, 0.15)',
+                                              border: '1px solid rgba(167, 139, 250, 0.4)',
+                                              color: '#a78bfa',
+                                              borderRadius: '6px',
+                                              padding: '3px 8px',
+                                              fontSize: '10px',
+                                              fontWeight: 800,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            {isExpanded ? '▲ पर्ची छुपाएं' : `📄 पर्ची देखें (${r.batches.length})`}
+                                          </button>
+                                          <button
+                                            onClick={() => setSelectedCustomerId(r.cust.id)}
+                                            style={{
+                                              background: 'none',
+                                              border: 'none',
+                                              color: '#38bdf8',
+                                              fontSize: '10px',
+                                              fontWeight: 700,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            पूरा खाता ›
+                                          </button>
+                                        </div>
+
+                                        {isExpanded && (
+                                          <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                            {r.batches.map((b) => {
+                                              const txt =
+                                                (b.rawText && b.rawText.trim()) ||
+                                                (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
+                                              return (
+                                                <div
+                                                  key={b.id}
+                                                  style={{
+                                                    background: themeMode === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(0,0,0,0.28)',
+                                                    border: `1px solid ${t.cardBorder}`,
+                                                    borderRadius: '7px',
+                                                    padding: '5px 7px',
+                                                  }}
+                                                >
+                                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#38bdf8', marginBottom: '2px' }}>
+                                                    {b.category} • {b.dateLabel} ({b.time}) • ₹{Number(b.total).toLocaleString('en-IN')}
+                                                  </div>
+                                                  <pre
+                                                    style={{
+                                                      margin: 0,
+                                                      whiteSpace: 'pre-wrap',
+                                                      wordBreak: 'break-word',
+                                                      fontFamily: 'inherit',
+                                                      fontSize: '10.5px',
+                                                      color: t.textPrimary,
+                                                    }}
+                                                  >
+                                                    {txt}
+                                                  </pre>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()
+                      ) : (
+                        /* Customer List */
+                        <div
+                          className="grid-scroll"
+                          style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '295px' }}
+                        >
+                          {activeList.length === 0 ? (
+                            <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '22px 0' }}>
+                              इस लिस्ट में अभी कोई कस्टमर नहीं है।
+                            </p>
+                          ) : (
+                            activeList.map((s) => {
+                              const isP = s.net >= 0;
+                              const disp = getCustDisplay(s.cust);
+                              const tierTag =
+                                s.tier === 'daily' ? '🔥 Daily' : s.tier === 'new' ? '🆕 New' : '⏳ कभी-कभार';
+                              const joinedStr = formatShortDate(s.cust.firstSeenAt);
+                              const lastStr = formatShortDate(s.cust.lastActiveAt);
+                              return (
+                                <button
+                                  key={s.cust.id}
+                                  onClick={() => setSelectedCustomerId(s.cust.id)}
+                                  style={{
+                                    flexShrink: 0,
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    background: t.inputBg,
+                                    border: `1px solid ${s.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : t.cardBorder}`,
+                                    borderRadius: '11px',
+                                    padding: '10px 12px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <span style={{ fontSize: '13.5px', fontWeight: 800, color: t.textPrimary }}>
+                                        {disp.primary}
+                                      </span>
+                                      <span
+                                        style={{
+                                          fontSize: '9.5px',
+                                          fontWeight: 700,
+                                          padding: '1px 6px',
+                                          borderRadius: '5px',
+                                          background: 'rgba(167, 139, 250, 0.16)',
+                                          color: '#a78bfa',
+                                        }}
+                                      >
+                                        {tierTag}
+                                      </span>
                                     </div>
-                                  ) : (
-                                    <span style={{ fontSize: '11px', color: '#a78bfa', fontWeight: 700 }}>
-                                      देखें ›
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
+                                    {disp.subPhone && (
+                                      <div style={{ fontSize: '10.5px', color: '#38bdf8', fontWeight: 700, marginTop: '1px' }}>
+                                        📞 {disp.subPhone}
+                                      </div>
+                                    )}
+                                    <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '3px' }}>
+                                      📅 {joinedStr} → {lastStr} • {(s.cust.activeDays || []).length} दिन • {s.batches.length} पर्ची
+                                    </div>
+                                    <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 700, marginTop: '2px' }}>
+                                      Sale: ₹{s.totalSale.toLocaleString('en-IN')}
+                                      {s.totalPayout > 0 ? ` • Lagi: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
+                                    </div>
+                                  </div>
+                                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                    {s.declaredSale > 0 ? (
+                                      <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
+                                        {isP ? '+₹' : '-₹'}
+                                        {Math.abs(s.net).toLocaleString('en-IN')}
+                                        <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
+                                      </div>
+                                    ) : (
+                                      <span style={{ fontSize: '11px', color: '#a78bfa', fontWeight: 800 }}>
+                                        देखें ›
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
                     </>
                   );
                 })()

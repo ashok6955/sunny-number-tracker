@@ -1,6 +1,8 @@
 package com.sunny.numbertracker;
 
 import android.Manifest;
+import android.accounts.Account;
+import android.accounts.AccountManager;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -306,6 +308,145 @@ public class MainActivity extends BridgeActivity {
                 SunnyBackupReceiver.cancelAlarm(MainActivity.this);
             }
         }
+
+        /**
+         * Returns JSON with Drive connection info:
+         * {"connected": true/false, "account": "user@gmail.com"}
+         */
+        @JavascriptInterface
+        public String getDriveStatus() {
+            String acc = DriveUploader.getStoredAccount(MainActivity.this);
+            boolean connected = acc != null && !acc.isEmpty();
+            return "{\"connected\":" + connected + ",\"account\":\""
+                    + (connected ? acc : "") + "\"}";
+        }
+
+        /**
+         * Shows Android account picker so user can choose their Google account.
+         * On selection, the account is saved and all future backups are silent.
+         */
+        @JavascriptInterface
+        public void connectGoogleDrive() {
+            runOnUiThread(() -> {
+                AccountManager am = AccountManager.get(MainActivity.this);
+                Account[] accounts = am.getAccountsByType("com.google");
+                if (accounts.length == 0) {
+                    showToastOnUiThread("कोई Google account नहीं मिला। पहले Google account add करें।");
+                    return;
+                }
+                if (accounts.length == 1) {
+                    // Only one account — use it directly, ask Drive permission
+                    driveSignIn(accounts[0]);
+                } else {
+                    // Multiple accounts — let user pick via system intent
+                    Intent pick = AccountManager.newChooseAccountIntent(
+                            null, null,
+                            new String[]{"com.google"},
+                            null, null, null, null);
+                    startActivityForResult(pick, REQ_PICK_ACCOUNT);
+                }
+            });
+        }
+
+        /**
+         * Disconnect Google Drive — next backup will fall back to local only.
+         */
+        @JavascriptInterface
+        public void disconnectGoogleDrive() {
+            DriveUploader.clearAccount(MainActivity.this);
+            notifyDriveStatusToWeb();
+        }
+
+        /**
+         * JS calls this to trigger an immediate test backup to Drive.
+         */
+        @JavascriptInterface
+        public void triggerDriveBackupNow() {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String snapshot = prefs.getString("khata_snapshot_json", null);
+            if (snapshot == null || snapshot.trim().isEmpty()) {
+                showToastJs("❌ कोई data नहीं है अभी। पहले कुछ data add करें।");
+                return;
+            }
+            final String snap = snapshot;
+            new Thread(() -> {
+                String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                        java.util.Locale.getDefault()).format(new java.util.Date());
+                String fileName = "sunny-khata-backup-" + today + ".json";
+                byte[] data = snap.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try {
+                    DriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    showToastJs("✅ Google Drive में बैकअप हो गया!");
+                } catch (Exception e) {
+                    showToastJs("❌ Upload failed: " + e.getMessage());
+                }
+            }).start();
+        }
+    }
+
+    private static final int REQ_PICK_ACCOUNT = 7001;
+    private static final int REQ_DRIVE_AUTH   = 7002;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_ACCOUNT && resultCode == RESULT_OK && data != null) {
+            String accountName = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+            if (accountName != null && !accountName.isEmpty()) {
+                driveSignIn(new Account(accountName, "com.google"));
+            }
+        } else if (requestCode == REQ_DRIVE_AUTH && resultCode == RESULT_OK) {
+            String acc = DriveUploader.getStoredAccount(this);
+            if (acc != null) {
+                notifyDriveStatusToWeb();
+                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 6 बजे auto-backup होगा।");
+            }
+        }
+    }
+
+    private void driveSignIn(Account account) {
+        DriveUploader.saveAccount(this, account.name);
+        new Thread(() -> {
+            try {
+                com.google.android.gms.auth.GoogleAuthUtil.getToken(
+                        MainActivity.this, account, DriveUploader.DRIVE_SCOPE);
+                notifyDriveStatusToWeb();
+                showToastJs("✅ Google Drive जुड़ गया! कल से रोज़ 6 बजे auto-backup होगा।");
+            } catch (com.google.android.gms.auth.UserRecoverableAuthException e) {
+                runOnUiThread(() ->
+                        startActivityForResult(e.getIntent(), REQ_DRIVE_AUTH));
+            } catch (Exception e) {
+                showToastJs("❌ Drive connect नहीं हुआ: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private void notifyDriveStatusToWeb() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView wv = getBridge().getWebView();
+        String status = getDriveStatusJson();
+        String js = "window.onDriveStatusChanged && window.onDriveStatusChanged(" + status + ");";
+        wv.post(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private String getDriveStatusJson() {
+        String acc = DriveUploader.getStoredAccount(this);
+        boolean connected = acc != null && !acc.isEmpty();
+        return "{\"connected\":" + connected + ",\"account\":\""
+                + (connected ? acc : "") + "\"}";
+    }
+
+    private void showToastJs(String msg) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView wv = getBridge().getWebView();
+        String js = "window.showSunnyToast && window.showSunnyToast("
+                + JSONObject.quote(msg) + ");";
+        wv.post(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private void showToastOnUiThread(String msg) {
+        runOnUiThread(() ->
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
     }
 
     private void requestBatteryExemptionOnce() {
