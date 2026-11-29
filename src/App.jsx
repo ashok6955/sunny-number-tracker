@@ -1207,7 +1207,18 @@ export default function App() {
   const [plHistory, setPlHistory] = useState(() => {
     try {
       const raw = localStorage.getItem('sunny_pl_history_v1');
-      return raw ? JSON.parse(raw) : [];
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) return [];
+      const byDayCat = new Map();
+      for (const h of list) {
+        if (!h?.dateKey || !h?.category) continue;
+        const k = `${h.dateKey}_${h.category}`;
+        const prev = byDayCat.get(k);
+        if (!prev || (h.savedAt || 0) >= (prev.savedAt || 0)) {
+          byDayCat.set(k, h);
+        }
+      }
+      return [...byDayCat.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
     } catch {
       return [];
     }
@@ -1468,12 +1479,18 @@ export default function App() {
         try {
           const rateValSnap = Number(jodiRatePer10) || 950;
           const resLookup = new Map();
-          plHistory.forEach((h) => resLookup.set(`${h.dateKey}_${h.category}`, { resultNum: h.resultNum, rateMult: Number(h.rateMult) || rateValSnap / 10 }));
+          plHistory.forEach((h) => {
+            const k = `${h.dateKey}_${h.category}`;
+            const ex = resLookup.get(k);
+            if (!ex || (h.savedAt || 0) >= ex.savedAt) {
+              resLookup.set(k, { resultNum: h.resultNum, rateMult: Number(h.rateMult) || rateValSnap / 10, savedAt: h.savedAt || 0 });
+            }
+          });
           const tKey = getTodayDateKey();
           CATEGORIES.forEach((cat) => {
             const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-            if (r.length === 2 && !resLookup.has(`${tKey}_${cat}`)) {
-              resLookup.set(`${tKey}_${cat}`, { resultNum: normalizeJodiNumber(r), rateMult: rateValSnap / 10 });
+            if (r.length === 2) {
+              resLookup.set(`${tKey}_${cat}`, { resultNum: normalizeJodiNumber(r), rateMult: rateValSnap / 10, savedAt: Date.now() });
             }
           });
           const customerSummary = customers.map((c) => {
@@ -1713,18 +1730,24 @@ export default function App() {
     }
     if (Array.isArray(payload.plHistory) && payload.plHistory.length > 0) {
       setPlHistory((prev) => {
-        const map = new Map(prev.map((h) => [h.id, h]));
+        const byDayCat = new Map();
+        const addItem = (h) => {
+          if (!h?.dateKey || !h?.category) return false;
+          const k = `${h.dateKey}_${h.category}`;
+          const ex = byDayCat.get(k);
+          if (!ex || (h.savedAt || 0) > (ex.savedAt || 0)) {
+            byDayCat.set(k, h);
+            return true;
+          }
+          return false;
+        };
+        prev.forEach(addItem);
         let plChanged = false;
         for (const rh of payload.plHistory) {
-          if (!rh?.id) continue;
-          const lh = map.get(rh.id);
-          if (!lh || (rh.savedAt || 0) > (lh.savedAt || 0)) {
-            map.set(rh.id, rh);
-            plChanged = true;
-          }
+          if (addItem(rh)) plChanged = true;
         }
         if (plChanged) skipNextResultsPushRef.current = true;
-        return plChanged ? [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)) : prev;
+        return plChanged ? [...byDayCat.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)) : prev;
       });
     }
     if (
@@ -2120,17 +2143,23 @@ export default function App() {
     const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const resMap = new Map();
     plHistory.forEach((h) => {
-      resMap.set(`${h.dateKey}_${h.category}`, {
-        resultNum: h.resultNum,
-        rateMult: Number(h.rateMult) || rateVal / 10,
-      });
+      const k = `${h.dateKey}_${h.category}`;
+      const ex = resMap.get(k);
+      if (!ex || (h.savedAt || 0) >= ex.savedAt) {
+        resMap.set(k, {
+          resultNum: h.resultNum,
+          rateMult: Number(h.rateMult) || rateVal / 10,
+          savedAt: h.savedAt || 0,
+        });
+      }
     });
     CATEGORIES.forEach((cat) => {
       const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-      if (r.length === 2 && !resMap.has(`${todayKey}_${cat}`)) {
+      if (r.length === 2) {
         resMap.set(`${todayKey}_${cat}`, {
           resultNum: normalizeJodiNumber(r),
           rateMult: rateVal / 10,
+          savedAt: Date.now(),
         });
       }
     });
@@ -6961,19 +6990,24 @@ export default function App() {
                   const dayResultMap = new Map();
                   plHistory.forEach((h) => {
                     if (h.dateKey === activeDateKey) {
-                      dayResultMap.set(h.category, {
-                        resultNum: h.resultNum,
-                        rateMult: Number(h.rateMult) || rateVal / 10,
-                      });
+                      const ex = dayResultMap.get(h.category);
+                      if (!ex || (h.savedAt || 0) >= ex.savedAt) {
+                        dayResultMap.set(h.category, {
+                          resultNum: h.resultNum,
+                          rateMult: Number(h.rateMult) || rateVal / 10,
+                          savedAt: h.savedAt || 0,
+                        });
+                      }
                     }
                   });
                   if (activeDateKey === todayKey) {
                     CATEGORIES.forEach((cat) => {
                       const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-                      if (r.length === 2 && !dayResultMap.has(cat)) {
+                      if (r.length === 2) {
                         dayResultMap.set(cat, {
                           resultNum: normalizeJodiNumber(r),
                           rateMult: rateVal / 10,
+                          savedAt: Date.now(),
                         });
                       }
                     });
@@ -7523,17 +7557,23 @@ export default function App() {
                   // Build lookup of declared results: key = `${dateKey}_${cat}` -> { resultNum, rateMult }
                   const resultMap = new Map();
                   plHistory.forEach((h) => {
-                    resultMap.set(`${h.dateKey}_${h.category}`, {
-                      resultNum: h.resultNum,
-                      rateMult: Number(h.rateMult) || rateVal / 10,
-                    });
+                    const k = `${h.dateKey}_${h.category}`;
+                    const ex = resultMap.get(k);
+                    if (!ex || (h.savedAt || 0) >= ex.savedAt) {
+                      resultMap.set(k, {
+                        resultNum: h.resultNum,
+                        rateMult: Number(h.rateMult) || rateVal / 10,
+                        savedAt: h.savedAt || 0,
+                      });
+                    }
                   });
                   CATEGORIES.forEach((cat) => {
                     const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-                    if (r.length === 2 && !resultMap.has(`${todayKey}_${cat}`)) {
+                    if (r.length === 2) {
                       resultMap.set(`${todayKey}_${cat}`, {
                         resultNum: normalizeJodiNumber(r),
                         rateMult: rateVal / 10,
+                        savedAt: Date.now(),
                       });
                     }
                   });
@@ -9799,12 +9839,10 @@ export default function App() {
                     setPlHistory((prev) => {
                       const next = [...prev];
                       rowsToSave.forEach((row) => {
-                        const catClearedAt = categoryClearAtRef.current?.[row.cat] || 0;
                         const idx = next.findIndex(
                           (item) =>
                             item.dateKey === todayKey &&
-                            item.category === row.cat &&
-                            (item.savedAt || 0) > catClearedAt
+                            item.category === row.cat
                         );
                         const rec = {
                           id: idx >= 0 ? next[idx].id : `${todayKey}_${row.cat}_${Date.now()}`,
