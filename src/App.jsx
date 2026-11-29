@@ -3823,7 +3823,13 @@ export default function App() {
                 )
               : 0;
             const todayKey = getTodayDateKey();
-            const savedTodayCat = plHistory.find((h) => h.dateKey === todayKey && h.category === activeCategory);
+            const activeCatClearedAt = categoryClearAtRef.current?.[activeCategory] || 0;
+            const savedTodayCat = plHistory.find(
+              (h) =>
+                h.dateKey === todayKey &&
+                h.category === activeCategory &&
+                (h.savedAt || 0) > activeCatClearedAt
+            );
             const activeNet = hasActiveRes
               ? activeSale - Math.round(activeBet * rateMult)
               : savedTodayCat
@@ -3841,7 +3847,10 @@ export default function App() {
                 0
               );
               const n = sc - Math.round(bc * rateMult);
-              const prev = plHistory.find((h) => h.dateKey === todayKey && h.category === cat);
+              const catClearedAt = categoryClearAtRef.current?.[cat] || 0;
+              const prev = plHistory.find(
+                (h) => h.dateKey === todayKey && h.category === cat && (h.savedAt || 0) > catClearedAt
+              );
               return s + (prev ? n - (Number(prev.net) || 0) : n);
             }, 0);
             const liveNet = activeNet !== null ? activeNet : savedHistNet + todayUnsavedDelta;
@@ -3886,7 +3895,7 @@ export default function App() {
                 >
                   <span>{isPlus ? '📈' : '📉'}</span>
                   <span>
-                    {activeNet !== null ? `${activeCategory}: ` : ''}
+                    {activeNet !== null ? `${activeCategory}: ` : 'Overall: '}
                     {isPlus ? '+₹' : '-₹'}
                     {Math.abs(liveNet).toLocaleString('en-IN')} {isPlus ? 'Plus' : 'Minus'}
                   </span>
