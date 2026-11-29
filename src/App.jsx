@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
-const PARSER_VERSION = 'v8';
+const PARSER_VERSION = 'v9';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -381,7 +381,7 @@ function analyzeWhatsAppText(raw) {
       /This message was deleted/i.test(line) ||
       /last\s*time/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
-      /\b\d{10}\b/.test(line)
+      /^\s*(?:\+?91[\s-]*)?[6-9]\d{9}\s*$/.test(line)
     ) {
       continue;
     }
