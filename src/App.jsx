@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
-const PARSER_VERSION = 'v6';
+const PARSER_VERSION = 'v7';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -424,8 +424,8 @@ function analyzeWhatsAppText(raw) {
         ' '
       )
       .replace(
-        /(\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\s*$/i,
-        '$1'
+        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        ' '
       )
       .replace(
         /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
@@ -688,13 +688,14 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(
         /(^|[\s,=*\-/.])(\d+(?:\.\d+)?)[,\s.*]*(?:into|intu|ento|intoo|nitu|rs\.?|inr|rupe|rupay|rupy)\s*[/\-.,]*\s*$/i,
-        '$1 into $2'
+        (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
       .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
+      .replace(/\)(?=\d)/g, ') ')
       .replace(/\(+/g, '(')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\(\s*$/g, '($1)')
       // Strip trailing "=lineTotal" or "Rs=340"
