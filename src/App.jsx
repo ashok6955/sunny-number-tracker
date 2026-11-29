@@ -1225,6 +1225,8 @@ export default function App() {
   const [khataShowOptions, setKhataShowOptions] = useState(false);
   const [khataDetailMode, setKhataDetailMode] = useState('days'); // 'days' | 'slips'
   const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
+  const [dailyReportDateKey, setDailyReportDateKey] = useState('');
+  const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -4340,6 +4342,54 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={() => {
+                          setDailyReportDateKey('');
+                          setToolsView('daily_report');
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#0284c7',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            📋
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Daily Report
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Total Customers • Winners/Losers • Absent List
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
                         onClick={() => setToolsView('moti_jodi')}
                         style={{
                           width: '100%',
@@ -5884,6 +5934,474 @@ export default function App() {
                     </div>
                   </div>
                 </>
+              ) : toolsView === 'daily_report' ? (
+                (() => {
+                  const rateVal = Number(jodiRatePer10) || 950;
+                  const now = new Date();
+                  const toDateKey = (d) =>
+                    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  const todayKey = toDateKey(now);
+                  const yest = new Date(now);
+                  yest.setDate(yest.getDate() - 1);
+                  const yesterdayKey = toDateKey(yest);
+
+                  // Collect all available dateKeys (Today, Yesterday, plus any historical dates)
+                  const dateSet = new Set([todayKey, yesterdayKey]);
+                  customerBatches.forEach((b) => {
+                    if (b?.dateKey) dateSet.add(b.dateKey);
+                  });
+                  plHistory.forEach((h) => {
+                    if (h?.dateKey) dateSet.add(h.dateKey);
+                  });
+                  const allDateKeys = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 14);
+                  const activeDateKey = dailyReportDateKey || todayKey;
+
+                  // Results for activeDateKey
+                  const dayResultMap = new Map();
+                  plHistory.forEach((h) => {
+                    if (h.dateKey === activeDateKey) {
+                      dayResultMap.set(h.category, {
+                        resultNum: h.resultNum,
+                        rateMult: Number(h.rateMult) || rateVal / 10,
+                      });
+                    }
+                  });
+                  if (activeDateKey === todayKey) {
+                    CATEGORIES.forEach((cat) => {
+                      const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+                      if (r.length === 2 && !dayResultMap.has(cat)) {
+                        dayResultMap.set(cat, {
+                          resultNum: normalizeJodiNumber(r),
+                          rateMult: rateVal / 10,
+                        });
+                      }
+                    });
+                  }
+
+                  const dayBatches = customerBatches.filter((b) => b.dateKey === activeDateKey);
+
+                  // Group dayBatches by customerId (including __GROUP__)
+                  const custDayMap = new Map();
+                  for (const b of dayBatches) {
+                    const cid = b.customerId || '__GROUP__';
+                    if (!custDayMap.has(cid)) {
+                      const custObj =
+                        cid === '__GROUP__'
+                          ? { id: '__GROUP__', name: 'Group (No Khata)', phone: '' }
+                          : customers.find((c) => c.id === cid) || {
+                              id: cid,
+                              name: b.customerName || 'Unknown',
+                              phone: '',
+                            };
+                      custDayMap.set(cid, {
+                        cust: custObj,
+                        isGroup: cid === '__GROUP__',
+                        sale: 0,
+                        declaredSale: 0,
+                        payout: 0,
+                        slips: 0,
+                        gamesSet: new Set(),
+                      });
+                    }
+                    const rec = custDayMap.get(cid);
+                    const bSale = Number(b.total) || 0;
+                    rec.sale += bSale;
+                    rec.slips += 1;
+                    if (b.category) rec.gamesSet.add(b.category);
+                    const resInfo = dayResultMap.get(b.category);
+                    if (resInfo) {
+                      rec.declaredSale += bSale;
+                      const custObj = rec.cust;
+                      const mult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : resInfo.rateMult;
+                      const hitAmt = (b.items || []).reduce(
+                        (s, it) => (it.number === resInfo.resultNum ? s + (Number(it.amount) || 0) : s),
+                        0
+                      );
+                      rec.payout += Math.round(hitAmt * mult);
+                    }
+                  }
+
+                  const playedRows = [...custDayMap.values()]
+                    .map((r) => ({ ...r, net: r.declaredSale - r.payout }))
+                    .sort((a, b) => a.net - b.net || b.sale - a.sale);
+
+                  const playedCustomerOnlyCount = playedRows.filter((r) => !r.isGroup).length;
+                  const absentList = customers
+                    .filter((c) => !custDayMap.has(c.id))
+                    .map((c) => {
+                      const lastTs = Number(c.lastActiveAt || c.firstSeenAt || 0);
+                      const daysAgo =
+                        lastTs > 0 ? Math.max(0, Math.floor((Date.now() - lastTs) / 86400000)) : null;
+                      return { cust: c, daysAgo };
+                    })
+                    .sort((a, b) => (a.daysAgo ?? 999) - (b.daysAgo ?? 999));
+
+                  // 6-Game Breakdown for activeDateKey
+                  const gameBreakdown = CATEGORIES.map((cat) => {
+                    const gBatches = dayBatches.filter((b) => b.category === cat);
+                    const uniqueCusts = new Set(
+                      gBatches.filter((b) => b.customerId && b.customerId !== '__GROUP__').map((b) => b.customerId)
+                    );
+                    const resInfo = dayResultMap.get(cat);
+                    let gSale = 0;
+                    let gPayout = 0;
+                    gBatches.forEach((b) => {
+                      gSale += Number(b.total) || 0;
+                      if (resInfo) {
+                        const custObj = customers.find((c) => c.id === b.customerId);
+                        const mult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : resInfo.rateMult;
+                        const hitAmt = (b.items || []).reduce(
+                          (s, it) => (it.number === resInfo.resultNum ? s + (Number(it.amount) || 0) : s),
+                          0
+                        );
+                        gPayout += Math.round(hitAmt * mult);
+                      }
+                    });
+                    return {
+                      cat,
+                      custCount: uniqueCusts.size,
+                      slipCount: gBatches.length,
+                      sale: gSale,
+                      resNum: resInfo?.resultNum || null,
+                      payout: gPayout,
+                      net: resInfo ? gSale - gPayout : null,
+                    };
+                  });
+
+                  const totalDaySale = playedRows.reduce((s, r) => s + r.sale, 0);
+                  const totalDayDeclared = playedRows.reduce((s, r) => s + r.declaredSale, 0);
+                  const totalDayPayout = playedRows.reduce((s, r) => s + r.payout, 0);
+                  const totalDayNet = totalDayDeclared - totalDayPayout;
+                  const winnersCount = playedRows.filter((r) => r.declaredSale > 0 && r.net < 0).length;
+                  const losersCount = playedRows.filter((r) => r.declaredSale > 0 && r.net >= 0).length;
+
+                  const copyDailyReport = () => {
+                    const lbl =
+                      activeDateKey === todayKey
+                        ? `Today (${activeDateKey})`
+                        : activeDateKey === yesterdayKey
+                          ? `Yesterday (${activeDateKey})`
+                          : activeDateKey;
+                    const lines = [
+                      `DAILY REPORT — ${lbl}`,
+                      `Total Customers: ${customers.length} | Played: ${playedCustomerOnlyCount} | Absent: ${absentList.length}`,
+                      `Total Sale: ₹${totalDaySale.toLocaleString('en-IN')} | Payout: ₹${totalDayPayout.toLocaleString('en-IN')} | Net: ${totalDayNet >= 0 ? '+₹' : '-₹'}${Math.abs(totalDayNet).toLocaleString('en-IN')}`,
+                      '',
+                      '--- 6 GAMES ---',
+                      ...gameBreakdown.map(
+                        (g) =>
+                          `${g.cat}: ${g.custCount} Cust | Sale ₹${g.sale}${g.resNum ? ` | [${g.resNum}] Net ${g.net >= 0 ? '+₹' : '-₹'}${Math.abs(g.net)}` : ' | Pending'}`
+                      ),
+                      '',
+                      `--- ABSENT (${absentList.length}) ---`,
+                      ...absentList.slice(0, 30).map((a) => `- ${a.cust.name || a.cust.phone}`),
+                    ];
+                    navigator.clipboard?.writeText(lines.join('\n'));
+                    showToast('Daily Report copied');
+                  };
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#38bdf8' }}>
+                              Daily Report
+                            </h2>
+                            <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                              Total Customers: {customers.length} • Complete Day Summary
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={copyDailyReport}
+                          style={{
+                            background: 'rgba(56, 189, 248, 0.16)',
+                            border: '1px solid rgba(56, 189, 248, 0.45)',
+                            color: '#38bdf8',
+                            borderRadius: '8px',
+                            padding: '6px 10px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Copy Report
+                        </button>
+                      </div>
+
+                      {/* Date Selector */}
+                      <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+                        {allDateKeys.map((dk) => {
+                          const active = activeDateKey === dk;
+                          const label =
+                            dk === todayKey ? 'Today' : dk === yesterdayKey ? 'Yesterday' : dk;
+                          return (
+                            <button
+                              key={dk}
+                              onClick={() => setDailyReportDateKey(dk)}
+                              style={{
+                                flexShrink: 0,
+                                background: active ? '#0284c7' : t.inputBg,
+                                border: `1px solid ${active ? '#0284c7' : t.cardBorder}`,
+                                color: active ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 10px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 4 KPI Summary Cards */}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                        <div style={{ background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '10px', padding: '8px 10px' }}>
+                          <div style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
+                            Total Customers: {customers.length}
+                          </div>
+                          <div style={{ fontSize: '13px', fontWeight: 900, color: '#38bdf8', marginTop: '2px' }}>
+                            Played: {playedCustomerOnlyCount} • Absent: {absentList.length}
+                          </div>
+                        </div>
+                        <div
+                          style={{
+                            background: totalDayNet >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.14)',
+                            border: `1px solid ${totalDayNet >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'}`,
+                            borderRadius: '10px',
+                            padding: '8px 10px',
+                          }}
+                        >
+                          <div style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
+                            Sale ₹{totalDaySale.toLocaleString('en-IN')} • Hit ₹{totalDayPayout.toLocaleString('en-IN')}
+                          </div>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: totalDayNet >= 0 ? '#34d399' : '#fb7185', marginTop: '2px' }}>
+                            {totalDayNet >= 0 ? `+₹${totalDayNet.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(totalDayNet).toLocaleString('en-IN')} LOSS`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Sub-Tabs: Games (6) | Played | Absent */}
+                      <div style={{ display: 'flex', gap: '5px' }}>
+                        {[
+                          { id: 'games', label: '6 Games' },
+                          { id: 'played', label: `Played (${playedRows.length})` },
+                          { id: 'absent', label: `Absent (${absentList.length})` },
+                        ].map((tab) => {
+                          const active = dailyReportSubTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              onClick={() => setDailyReportSubTab(tab.id)}
+                              style={{
+                                flex: 1,
+                                background: active ? '#7c3aed' : t.inputBg,
+                                border: `1px solid ${active ? '#7c3aed' : t.cardBorder}`,
+                                color: active ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '6px 8px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Sub-Tab Content */}
+                      <div
+                        className="grid-scroll"
+                        style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', flex: 1, minHeight: '220px' }}
+                      >
+                        {dailyReportSubTab === 'games' ? (
+                          gameBreakdown.map((g) => (
+                            <div
+                              key={g.cat}
+                              style={{
+                                flexShrink: 0,
+                                background: t.inputBg,
+                                border: `1px solid ${
+                                  g.net !== null
+                                    ? g.net >= 0
+                                      ? 'rgba(16, 185, 129, 0.45)'
+                                      : 'rgba(244, 63, 94, 0.5)'
+                                    : t.cardBorder
+                                }`,
+                                borderRadius: '10px',
+                                padding: '9px 11px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '13px', fontWeight: 800, color: '#38bdf8' }}>
+                                  {g.cat} {g.resNum ? `[${g.resNum}]` : '(Pending)'}
+                                </div>
+                                <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '2px' }}>
+                                  {g.custCount} Customers • {g.slipCount} Slips • Sale ₹{g.sale.toLocaleString('en-IN')}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                {g.net !== null ? (
+                                  <div style={{ fontSize: '13px', fontWeight: 900, color: g.net >= 0 ? '#34d399' : '#fb7185' }}>
+                                    {g.net >= 0 ? `+₹${g.net.toLocaleString('en-IN')}` : `-₹${Math.abs(g.net).toLocaleString('en-IN')}`}
+                                    <div style={{ fontSize: '9px' }}>Hit ₹{g.payout.toLocaleString('en-IN')}</div>
+                                  </div>
+                                ) : (
+                                  <span style={{ fontSize: '10px', color: t.textMuted }}>No Result</span>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        ) : dailyReportSubTab === 'played' ? (
+                          playedRows.length === 0 ? (
+                            <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 0' }}>
+                              No customer activity on this date.
+                            </p>
+                          ) : (
+                            <>
+                              <div style={{ fontSize: '10.5px', color: t.textSecondary, fontWeight: 700, padding: '0 2px' }}>
+                                Profit to You: {losersCount} • Loss to You (Customer Won): {winnersCount}
+                              </div>
+                              {playedRows.map((r) => {
+                                const isP = r.net >= 0;
+                                return (
+                                  <button
+                                    key={r.cust.id}
+                                    onClick={() => {
+                                      if (r.isGroup) {
+                                        setKhataTab('group');
+                                        setSelectedCustomerId(null);
+                                      } else {
+                                        setSelectedCustomerId(r.cust.id);
+                                      }
+                                      setToolsView('customer_khata');
+                                    }}
+                                    style={{
+                                      flexShrink: 0,
+                                      width: '100%',
+                                      textAlign: 'left',
+                                      background: t.inputBg,
+                                      border: `1px solid ${r.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : t.cardBorder}`,
+                                      borderRadius: '10px',
+                                      padding: '9px 11px',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                                        {r.cust.name || r.cust.phone}
+                                      </div>
+                                      {r.declaredSale > 0 ? (
+                                        <span style={{ fontSize: '12.5px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
+                                          {isP ? `+₹${r.net.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(r.net).toLocaleString('en-IN')} LOSS`}
+                                        </span>
+                                      ) : (
+                                        <span style={{ fontSize: '10px', color: t.textMuted }}>Pending</span>
+                                      )}
+                                    </div>
+                                    <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                      Sale: ₹{r.sale.toLocaleString('en-IN')} • Hit: ₹{r.payout.toLocaleString('en-IN')} • {r.slips} Slips
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' }}>
+                                      {CATEGORIES.map((cat) => {
+                                        const played = r.gamesSet.has(cat);
+                                        return (
+                                          <span
+                                            key={cat}
+                                            style={{
+                                              fontSize: '9.5px',
+                                              fontWeight: 800,
+                                              padding: '2px 5px',
+                                              borderRadius: '4px',
+                                              background: played ? 'rgba(16, 185, 129, 0.16)' : 'rgba(148, 163, 184, 0.10)',
+                                              color: played ? '#34d399' : t.textMuted,
+                                              border: `1px solid ${played ? 'rgba(16, 185, 129, 0.4)' : t.cardBorder}`,
+                                            }}
+                                          >
+                                            {cat} {played ? '✓' : '✗'}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </>
+                          )
+                        ) : absentList.length === 0 ? (
+                          <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 0' }}>
+                            No absent customers — everyone played!
+                          </p>
+                        ) : (
+                          absentList.map((a) => (
+                            <button
+                              key={a.cust.id}
+                              onClick={() => {
+                                setSelectedCustomerId(a.cust.id);
+                                setToolsView('customer_khata');
+                              }}
+                              style={{
+                                flexShrink: 0,
+                                width: '100%',
+                                textAlign: 'left',
+                                background: t.inputBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                borderRadius: '10px',
+                                padding: '9px 11px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                                  {a.cust.name || a.cust.phone}
+                                </div>
+                                {a.cust.phone && a.cust.name !== a.cust.phone && (
+                                  <div style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
+                                    {a.cust.phone}
+                                  </div>
+                                )}
+                              </div>
+                              <div style={{ textAlign: 'right', fontSize: '10.5px', fontWeight: 700, color: '#fbbf24' }}>
+                                {a.daysAgo === null
+                                  ? 'No games yet'
+                                  : a.daysAgo === 0
+                                    ? 'Active Today'
+                                    : `${a.daysAgo}d ago`}
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  );
+                })()
               ) : toolsView === 'customer_khata' ? (
                 (() => {
                   const rateVal = Number(jodiRatePer10) || 950;
