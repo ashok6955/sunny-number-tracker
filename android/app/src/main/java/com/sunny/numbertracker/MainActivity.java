@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
@@ -499,6 +500,31 @@ public class MainActivity extends BridgeActivity {
         handleIncomingIntent(getIntent());
         // Schedule daily 6 AM auto-backup (safe to call repeatedly — always overwrites)
         SunnyBackupReceiver.scheduleNextAlarm(this);
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                    return;
+                }
+                WebView wv = getBridge().getWebView();
+                wv.evaluateJavascript(
+                    "(function(){ return typeof window.handleSunnyBack === 'function' ? window.handleSunnyBack() : 'EXIT'; })();",
+                    value -> {
+                        if (value == null || value.contains("EXIT")) {
+                            runOnUiThread(() -> {
+                                setEnabled(false);
+                                getOnBackPressedDispatcher().onBackPressed();
+                                setEnabled(true);
+                            });
+                        }
+                    }
+                );
+            }
+        });
     }
 
     @Override

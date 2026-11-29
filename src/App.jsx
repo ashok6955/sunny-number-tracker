@@ -1266,6 +1266,48 @@ export default function App() {
     window.showSunnyToast = (msg) => showToast(msg);
     return () => { delete window.onDriveStatusChanged; delete window.showSunnyToast; };
   }, []);
+
+  // Handle Android system back button / back gesture so it goes to previous screen instead of exiting app
+  useEffect(() => {
+    window.handleSunnyBack = () => {
+      if (showClearConfirm) {
+        setShowClearConfirm(false);
+        return 'HANDLED';
+      }
+      if (historyWhatsAppPopup) {
+        setHistoryWhatsAppPopup(null);
+        return 'HANDLED';
+      }
+      if (pendingConfirm) {
+        handleCancelPendingAdd();
+        return 'HANDLED';
+      }
+      if (selectedCustomerId) {
+        setSelectedCustomerId(null);
+        return 'HANDLED';
+      }
+      if (expandedBatchId) {
+        setExpandedBatchId(null);
+        return 'HANDLED';
+      }
+      if (selectedBox) {
+        setSelectedBox(null);
+        return 'HANDLED';
+      }
+      if (toolsView && toolsView !== 'menu') {
+        setToolsView('menu');
+        return 'HANDLED';
+      }
+      if (toolsView === 'menu') {
+        setToolsView(null);
+        return 'HANDLED';
+      }
+      return 'EXIT';
+    };
+    return () => {
+      delete window.handleSunnyBack;
+    };
+  });
   const [batchSources, setBatchSources] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.BATCH_SOURCES);
@@ -1594,7 +1636,7 @@ export default function App() {
       setCopiedSlips((prev) => {
         const map = new Map(prev.map((s) => [s.id, s]));
         for (const rs of payload.copiedSlips) {
-          if (!rs?.id) continue;
+          if (!rs?.id || deletedIdsRef.current.has(rs.id)) continue;
           const ls = map.get(rs.id);
           if (!ls || (!ls.batchId && rs.batchId)) {
             map.set(rs.id, rs);
@@ -2981,6 +3023,40 @@ export default function App() {
     const total = batchItems.reduce((s, x) => s + Number(x.amount || 0), 0);
     setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
     showToast(`Deleted ${batchItems.length} Jodis (₹${total.toLocaleString('en-IN')})`);
+  };
+
+  const handleDeleteHistoryTx = (tx) => {
+    if (!tx) return;
+    const isPending = tx.inBox === false;
+    const cleanTxt = (tx.rawText || batchSources[tx.batchId] || '').trim();
+    if (tx.copySlipId) deletedIdsRef.current.add(tx.copySlipId);
+    if (isPending && tx.batchId) deletedIdsRef.current.add(tx.batchId);
+
+    if (!isPending && Array.isArray(tx.items) && tx.items.length > 0) {
+      const idSet = new Set(tx.items.map((x) => x.id).filter(Boolean));
+      for (const id of idSet) deletedIdsRef.current.add(id);
+      if (idSet.size > 0) {
+        setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
+      }
+    }
+    persistSyncMeta();
+
+    setCopiedSlips((prev) =>
+      prev.filter((s) => {
+        if (!s) return false;
+        if (tx.copySlipId && s.id === tx.copySlipId) return false;
+        if (tx.batchId && (s.id === tx.batchId || s.batchId === tx.batchId)) return false;
+        if (cleanTxt && s.category === tx.category && (s.rawText || '').trim() === cleanTxt) return false;
+        return true;
+      })
+    );
+
+    if (isPending && tx.batchId) {
+      setCustomerBatches((prev) => prev.filter((b) => b?.batchId !== tx.batchId));
+    }
+
+    const total = Number(tx.totalAmount || 0);
+    showToast(`Deleted ${tx.items?.length || 0} Jodis (₹${total.toLocaleString('en-IN')})`);
   };
 
   const handleUndoLast = () => {
@@ -9947,7 +10023,7 @@ export default function App() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteBatch(tx.items)}
+                                  onClick={() => handleDeleteHistoryTx(tx)}
                                   title="Delete entire pattern"
                                   style={{
                                     background: 'rgba(225, 29, 72, 0.14)',
