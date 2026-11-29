@@ -2581,9 +2581,23 @@ export default function App() {
     categoryClearAtRef.current[activeCategory] = Date.now();
     persistSyncMeta();
     setEntries((prev) => prev.filter((e) => e.category !== activeCategory));
+    // Clear active result for this game so next day/round is ready for a fresh result
+    // (Saved Final Hisaab in plHistory remains intact!)
+    setGameResults((prev) => {
+      if (!prev || !(activeCategory in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeCategory];
+      return next;
+    });
+    setEditingPlCats((prev) => {
+      if (!prev || !(activeCategory in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeCategory];
+      return next;
+    });
     setShowClearConfirm(false);
     setSelectedBox(null);
-    showToast(`✓ ${activeCategory} का सारा डेटा क्लियर हो गया`);
+    showToast(`✓ ${activeCategory} क्लियर हो गया — नया रिजल्ट डालने के लिए तैयार`);
   };
 
   // Load a ₹30,000 sample game into activeCategory (adds to or replaces after confirm)
@@ -7120,8 +7134,12 @@ export default function App() {
                   });
 
                   const gameRows = CATEGORIES.map((cat) => {
+                    const catClearedAt = categoryClearAtRef.current?.[cat] || 0;
                     const savedRec = plHistory.find(
-                      (h) => h.dateKey === todayKey && h.category === cat
+                      (h) =>
+                        h.dateKey === todayKey &&
+                        h.category === cat &&
+                        (h.savedAt || 0) > catClearedAt
                     );
                     const isEditing = Boolean(editingPlCats?.[cat]);
                     const isLockedSaved = Boolean(savedRec) && !isEditing;
@@ -7177,8 +7195,15 @@ export default function App() {
                     setPlHistory((prev) => {
                       const next = [...prev];
                       rowsToSave.forEach((row) => {
+                        const catClearedAt = categoryClearAtRef.current?.[row.cat] || 0;
+                        const idx = next.findIndex(
+                          (item) =>
+                            item.dateKey === todayKey &&
+                            item.category === row.cat &&
+                            (item.savedAt || 0) > catClearedAt
+                        );
                         const rec = {
-                          id: `${todayKey}_${row.cat}`,
+                          id: idx >= 0 ? next[idx].id : `${todayKey}_${row.cat}_${Date.now()}`,
                           dateKey: todayKey,
                           dateLabel: todayLabel,
                           category: row.cat,
@@ -7191,9 +7216,6 @@ export default function App() {
                           net: row.net,
                           savedAt: Date.now(),
                         };
-                        const idx = next.findIndex(
-                          (item) => item.dateKey === todayKey && item.category === row.cat
-                        );
                         if (idx >= 0) {
                           next[idx] = rec;
                         } else {
