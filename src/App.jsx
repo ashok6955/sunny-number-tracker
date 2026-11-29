@@ -1240,6 +1240,14 @@ export default function App() {
   const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
+  const [copiedSlips, setCopiedSlips] = useState(() => {
+    try {
+      const raw = localStorage.getItem('sunny_copied_slips_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -1351,9 +1359,11 @@ export default function App() {
       localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
       localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
       localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
+      localStorage.setItem('sunny_copied_slips_v1', JSON.stringify(copiedSlips.slice(0, 100)));
       localStorage.setItem('sunny_khata_inactive_days_v1', String(khataInactiveDays));
       saveKhataVault('entries', entries);
       saveKhataVault('batchSources', batchSources);
+      saveKhataVault('copiedSlips', copiedSlips);
       saveKhataVault('customers', customers);
       saveKhataVault('customerBatches', customerBatches);
       saveKhataVault('plHistory', plHistory);
@@ -2146,10 +2156,75 @@ export default function App() {
 
   const effectiveHistoryCat = historyCategoryFilter || activeCategory;
   const filteredHistoryTransactions = useMemo(() => {
-    if (effectiveHistoryCat === 'ALL') return buildTransactionsFromList(entries);
-    if (effectiveHistoryCat === activeCategory) return historyTransactions;
-    return buildTransactionsFromList(entries.filter((e) => e.category === effectiveHistoryCat));
-  }, [entries, effectiveHistoryCat, activeCategory, historyTransactions]);
+    const baseEntries =
+      effectiveHistoryCat === 'ALL'
+        ? entries
+        : effectiveHistoryCat === activeCategory
+          ? categoryEntries
+          : entries.filter((e) => e.category === effectiveHistoryCat);
+    const inBoxList = buildTransactionsFromList(baseEntries).map((tx) => ({
+      ...tx,
+      inBox: true,
+    }));
+    const inBoxBatchIds = new Set(inBoxList.map((tx) => tx.batchId));
+    const todayKey = getTodayDateKey();
+
+    const pendingList = [];
+    const seenPendingIds = new Set();
+
+    // 1. Check copiedSlips not yet in Jantri Box
+    for (const s of copiedSlips) {
+      if (!s) continue;
+      if (effectiveHistoryCat !== 'ALL' && s.category !== effectiveHistoryCat) continue;
+      if (s.dateKey !== todayKey) continue;
+      const clearTs = Number(categoryClearAtRef.current?.[s.category] || 0);
+      if (clearTs > 0 && Number(s.createdAt || 0) <= clearTs) continue;
+      if (s.batchId && inBoxBatchIds.has(s.batchId)) continue;
+      const pid = s.batchId || s.id;
+      if (seenPendingIds.has(pid)) continue;
+      seenPendingIds.add(pid);
+      pendingList.push({
+        batchId: pid,
+        copySlipId: s.id,
+        category: s.category,
+        time: s.time,
+        createdAt: s.createdAt || 0,
+        items: s.items || [],
+        totalAmount: Number(s.totalAmount || 0),
+        rawText: s.rawText || '',
+        customerId: s.customerId || null,
+        customerName: s.customerName || '',
+        customerPhone: s.customerPhone || '',
+        inBox: false,
+      });
+    }
+
+    // 2. Check customerBatches for today whose batchId is missing from Jantri Box
+    for (const b of customerBatches) {
+      if (!b || !b.batchId) continue;
+      if (effectiveHistoryCat !== 'ALL' && b.category !== effectiveHistoryCat) continue;
+      if (b.dateKey !== todayKey) continue;
+      const clearTs = Number(categoryClearAtRef.current?.[b.category] || 0);
+      if (clearTs > 0 && Number(b.createdAt || 0) <= clearTs) continue;
+      if (inBoxBatchIds.has(b.batchId) || seenPendingIds.has(b.batchId)) continue;
+      seenPendingIds.add(b.batchId);
+      pendingList.push({
+        batchId: b.batchId,
+        category: b.category,
+        time: b.time,
+        createdAt: b.createdAt || 0,
+        items: b.items || [],
+        totalAmount: Number(b.total || 0),
+        rawText: b.rawText || '',
+        customerId: b.customerId === '__GROUP__' ? null : b.customerId,
+        customerName: b.customerId === '__GROUP__' ? '' : b.customerName || '',
+        customerPhone: '',
+        inBox: false,
+      });
+    }
+
+    return [...pendingList, ...inBoxList].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }, [entries, effectiveHistoryCat, activeCategory, categoryEntries, copiedSlips, customerBatches]);
 
   const selectedBoxEntries = useMemo(() => {
     if (!selectedBox) return [];
@@ -2246,6 +2321,27 @@ export default function App() {
     setEntries((prev) => [...prev, ...allNewItems]);
     setInputText('');
     pushDeltaSync(allNewItems, newSources);
+
+    // Link any matching Pending History slip to the committed batchId
+    if (committedBatchIds.length > 0) {
+      const firstBid = committedBatchIds[0].batchId;
+      setCopiedSlips((prev) => {
+        let linked = false;
+        const next = prev.map((s) => {
+          if (
+            !linked &&
+            !s.batchId &&
+            catsToCommit.includes(s.category) &&
+            ((cleanSrc && (s.rawText || '').trim() === cleanSrc) || s.totalAmount === singleCatTotal)
+          ) {
+            linked = true;
+            return { ...s, batchId: firstBid };
+          }
+          return s;
+        });
+        return linked ? next : prev;
+      });
+    }
 
     // Record into Permanent Customer Khata if a customer name/id is attached
     const selName = (customerSel?.customerName || '').trim();
@@ -2537,11 +2633,47 @@ export default function App() {
       }
     }
     const detectedCust = extractCustomerFromText(rawText, customers);
+    // Always create History record immediately on copy/paste (marked Pending until added to Jantri Box)
+    const copyNow = Date.now();
+    const copySlipId = `cs-${copyNow}-${Math.random().toString(36).slice(2, 6)}`;
+    const copyTimeStr = new Date(copyNow).toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const copyTotal = sortedResults.reduce((s, x) => s + Number(x.amount || 0), 0);
+    setCopiedSlips((prev) => {
+      const isRecentDup = prev.some(
+        (s) =>
+          s.category === activeCategory &&
+          (s.rawText || '').trim() === trimmedIncoming &&
+          copyNow - (s.createdAt || 0) < 15000
+      );
+      if (isRecentDup) return prev;
+      return [
+        {
+          id: copySlipId,
+          batchId: null,
+          category: activeCategory,
+          dateKey: getTodayDateKey(),
+          time: copyTimeStr,
+          rawText: trimmedIncoming,
+          items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
+          totalAmount: copyTotal,
+          customerId: detectedCust.matchedCustomer?.id || null,
+          customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
+          customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
+          createdAt: copyNow,
+        },
+        ...prev,
+      ].slice(0, 120);
+    });
+
     setPendingConfirm({
       isError: false,
       step: 1,
       viewTab: 'numbers',
       targetCategories: [activeCategory],
+      copySlipId,
       duplicateMatch,
       customerId: detectedCust.matchedCustomer?.id || null,
       customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
@@ -9576,7 +9708,8 @@ export default function App() {
                     ) : (
                       filteredHistoryTransactions.map((tx, idx) => {
                         const isOpen = expandedBatchId === tx.batchId;
-                        const srcMsg = batchSources[tx.batchId] || '';
+                        const srcMsg = batchSources[tx.batchId] || tx.rawText || '';
+                        const isPendingBox = tx.inBox === false;
                         const previewText = tx.items
                           .slice(0, 5)
                           .map((x) => `${String(x.number).padStart(2, '0')}=₹${x.amount}`)
@@ -9585,8 +9718,14 @@ export default function App() {
                           <div
                             key={tx.batchId}
                             style={{
-                              background: t.inputBg,
-                              border: `1px solid ${isOpen ? t.accent : t.cardBorder}`,
+                              background: isPendingBox ? 'rgba(245, 158, 11, 0.10)' : t.inputBg,
+                              border: `1px solid ${
+                                isPendingBox
+                                  ? 'rgba(245, 158, 11, 0.55)'
+                                  : isOpen
+                                    ? t.accent
+                                    : t.cardBorder
+                              }`,
                               borderRadius: '12px',
                               padding: '10px',
                               display: 'flex',
@@ -9619,6 +9758,18 @@ export default function App() {
                                   >
                                     {tx.category}
                                   </span>
+                                  <span
+                                    style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      padding: '1px 6px',
+                                      borderRadius: '6px',
+                                      background: isPendingBox ? 'rgba(245, 158, 11, 0.22)' : 'rgba(16, 185, 129, 0.18)',
+                                      color: isPendingBox ? '#fbbf24' : '#34d399',
+                                    }}
+                                  >
+                                    {isPendingBox ? '⏳ Pending' : '✓ In Box'}
+                                  </span>
                                   <span style={{ fontSize: '12px', fontWeight: 800, color: t.textPrimary }}>
                                     #{filteredHistoryTransactions.length - idx} • {tx.items.length}J
                                   </span>
@@ -9634,6 +9785,37 @@ export default function App() {
                                 </div>
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                                {isPendingBox && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      commitParsedEntries(
+                                        tx.items,
+                                        '',
+                                        srcMsg,
+                                        [tx.category],
+                                        {
+                                          customerId: tx.customerId || null,
+                                          customerName: tx.customerName || '',
+                                          customerPhone: tx.customerPhone || '',
+                                        }
+                                      );
+                                      showToast(`✅ Added to ${tx.category} Jantri Box`);
+                                    }}
+                                    style={{
+                                      background: '#f59e0b',
+                                      border: 'none',
+                                      color: '#111827',
+                                      borderRadius: '8px',
+                                      padding: '6px 9px',
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    + Add to Box
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>
