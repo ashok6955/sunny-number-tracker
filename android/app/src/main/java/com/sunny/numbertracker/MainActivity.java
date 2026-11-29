@@ -419,15 +419,35 @@ public class MainActivity extends BridgeActivity {
                     int expiresIn = dc.optInt("expires_in", 300);
 
                     runOnUiThread(() -> {
+                        try {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) {
+                                cm.setPrimaryClip(ClipData.newPlainText("OneDrive Code", userCode));
+                            }
+                        } catch (Exception ignored) {}
                         if (getBridge() != null && getBridge().getWebView() != null) {
                             String js = "window.onOneDriveDeviceCode && window.onOneDriveDeviceCode("
                                     + JSONObject.quote(userCode) + "," + JSONObject.quote(verifyUrl) + ");";
                             getBridge().getWebView().evaluateJavascript(js, null);
                         }
                         try {
-                            Intent browserIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(verifyUrl));
-                            startActivity(browserIntent);
-                        } catch (Exception ignored) {}
+                            new android.app.AlertDialog.Builder(MainActivity.this)
+                                    .setTitle("OneDrive Login Code")
+                                    .setMessage("Your 8-digit code:\n\n" + userCode + "\n\n(Copied to clipboard! Tap 'Open Login Page', paste this code, and sign in.)")
+                                    .setPositiveButton("Open Login Page", (d, w) -> {
+                                        try {
+                                            Intent browserIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(verifyUrl));
+                                            startActivity(browserIntent);
+                                        } catch (Exception ignored) {}
+                                    })
+                                    .setNegativeButton("Close", null)
+                                    .show();
+                        } catch (Exception e) {
+                            try {
+                                Intent browserIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(verifyUrl));
+                                startActivity(browserIntent);
+                            } catch (Exception ignored) {}
+                        }
                     });
 
                     boolean ok = OneDriveUploader.pollForToken(MainActivity.this, clientId.trim(), deviceCode, interval, expiresIn);
