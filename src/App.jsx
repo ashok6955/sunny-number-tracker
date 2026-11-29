@@ -139,7 +139,9 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   let amt = 0;
   let digitPart = line;
   const parenAmt = line.match(/\(\s*@?\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:into|in|rs|₹)?\s*\)?/i);
-  const intoAmt = line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|×|x|\*|-|:|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
+  const intoAmt =
+    line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|#|×|x|\*|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i) ||
+    line.match(/(?:-|:)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
   const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+(?:\.\d+)?)/);
 
@@ -709,6 +711,10 @@ function analyzeWhatsAppText(raw) {
       .replace(/\)(?=\d)/g, ') ')
       .replace(/\(+/g, '(')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\(\s*$/g, '($1)')
+      // Strip trailing "(Total 200)" / "(ttl 500)"
+      .replace(/\s*\(\s*(?:total|tot|tol|ttl|tt|gt|टोटल|कुल)\s*[:=\s-]*(?:rs\.?|₹)?\s*\d+(?:\.\d+)?\s*\)\s*$/i, '')
+      // Fix "68)20)" typo -> "68(20)"
+      .replace(/(\d+)\s*\)\s*(\d+(?:\.\d+)?)\s*\)/g, '$1($2)')
       // Strip trailing "=lineTotal" or "Rs=340"
       .replace(/\s*\brs\s*=\s*\d+(?:\.\d+)?\s*$/i, '')
       // Strip trailing "=lineTotal" when an amount operator (into/@/*/paren) already precedes it (e.g. "17 71 into 50=100", "(83 38)*15=60", "94*@50=50")
@@ -754,18 +760,18 @@ function analyzeWhatsAppText(raw) {
       }
     }
 
-    // 2b. Multiple inline "num=amt" pairs on a single line (e.g. "02=10 12=10 ... 92=10")
+    // 2b. Multiple inline "num=amt" or "nums=amt" segments on a single line (e.g. "02=10 12=10" or "86 68=20  31 32 34=10")
     // Skip chained "59=99=09=75" or "11=61=71===35" so sepMatch assigns the last amount to all numbers
     const isChainedEquals = /\d\s*=+\s*\d+\s*=+\s*\d/.test(cleaned);
-    const inlinePairs = isChainedEquals ? [] : [...cleaned.matchAll(/\b(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)\b/g)];
-    if (inlinePairs.length >= 2 && /^[\d\s=.,]+$/.test(cleaned)) {
+    const inlinePairs = isChainedEquals ? [] : [...cleaned.matchAll(/([\d\s.,*\-]+?)\s*=+\s*(\d+(?:\.\d+)?)\b/g)];
+    if (inlinePairs.length >= 2 && /^[\d\s=.,*\-]+$/.test(cleaned)) {
       pendingNumbers = [];
       pendingRawLines = [];
       for (const pair of inlinePairs) {
-        const num = normalizeJodiNumber(pair[1]);
+        const nums = extractJodiList(pair[1]);
         const amt = parseFloat(pair[2]);
-        if (num !== null && amt > 0) {
-          pushEntries([num], amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
+        if (nums.length > 0 && amt > 0) {
+          pushEntries(nums, amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
         }
       }
       continue;
@@ -779,8 +785,9 @@ function analyzeWhatsAppText(raw) {
       pushEntries(combined, 10, separatePalatAmt ?? (hasSamePalat ? 10 : 0));
       continue;
     }
-    if (/^\d{4,16}$/.test(cleaned) && cleaned.length % 2 === 0 && pendingNumbers.length > 0 && cleaned.length / 2 === pendingNumbers.length) {
-      const pairedAmts = cleaned.match(/.{2}/g).map((x) => parseInt(x, 10));
+    const compactAmts = /^[\d,.\s]+$/.test(cleaned) ? cleaned.replace(/[,.\s]+/g, '') : '';
+    if (/^\d{4,32}$/.test(compactAmts) && compactAmts.length % 2 === 0 && pendingNumbers.length > 0 && compactAmts.length / 2 === pendingNumbers.length) {
+      const pairedAmts = compactAmts.match(/.{2}/g).map((x) => parseInt(x, 10));
       if (pairedAmts.every((a) => a > 0)) {
         for (let pi = 0; pi < pendingNumbers.length; pi++) {
           pushEntries([pendingNumbers[pi]], pairedAmts[pi], separatePalatAmt ?? (hasSamePalat ? pairedAmts[pi] : 0));
@@ -813,7 +820,7 @@ function analyzeWhatsAppText(raw) {
     }
 
     // 3. Inline "(amount)" groups (supports (10*), (30r), (100rs into), (200 nitu), (100)=200, 26=(100), (20.), and unclosed trailing "(300")
-    const parenGroups = [...cleaned.matchAll(/([\d\s.,/_+\-\\*!&=]+?)\(\s*@?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|nitu|in|rs|r)\s*)*(?:\)|$)/gi)];
+    const parenGroups = [...cleaned.matchAll(/([\d\s.,:/_+\-\\*!&=]+?)\(\s*@?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|nitu|in|rs|r)\s*)*(?:\)|$)/gi)];
     if (parenGroups.length > 0) {
       let addedHere = false;
       for (const grp of parenGroups) {
