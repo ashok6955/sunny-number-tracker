@@ -1260,6 +1260,8 @@ export default function App() {
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
   const [khataNewNameInput, setKhataNewNameInput] = useState('');
+  const [khataPayAmt, setKhataPayAmt] = useState('');
+  const [khataPayNote, setKhataPayNote] = useState('');
   const khataImportRef = useRef(null);
   // Google Drive auto-backup status
   const [driveStatus, setDriveStatus] = useState(() => {
@@ -1620,7 +1622,11 @@ export default function App() {
           if (!rc?.id) continue;
           const lc = map.get(rc.id);
           if (!lc || (rc.lastActiveAt || 0) >= (lc.lastActiveAt || 0)) {
-            map.set(rc.id, rc);
+            const mergedPayments =
+              (rc.paymentsUpdatedAt || 0) >= (lc?.paymentsUpdatedAt || 0)
+                ? rc.payments ?? lc?.payments ?? []
+                : lc?.payments ?? [];
+            map.set(rc.id, { ...rc, payments: mergedPayments });
           }
         }
         return [...map.values()];
@@ -7544,35 +7550,242 @@ export default function App() {
                         </div>
 
                         {/* Customer Lifetime P&L Summary */}
-                        <div
-                          style={{
-                            background: net >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)',
-                            border: `1px solid ${net >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'}`,
-                            borderRadius: '12px',
-                            padding: '10px 12px',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                              Total Sale: ₹{totalSale.toLocaleString('en-IN')}
-                            </div>
-                            <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                              Jodi Hit (Payout): ₹{totalPayout.toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '16px', fontWeight: 900, color: net >= 0 ? '#34d399' : '#fb7185' }}>
-                              {net >= 0 ? '+₹' : '-₹'}
-                              {Math.abs(net).toLocaleString('en-IN')}
-                            </div>
-                            <div style={{ fontSize: '10px', fontWeight: 700, color: net >= 0 ? '#34d399' : '#fb7185' }}>
-                              {net >= 0 ? 'PROFIT' : 'LOSS'}
-                            </div>
-                          </div>
-                        </div>
+                        {(() => {
+                          const custPayments = Array.isArray(cust.payments) ? cust.payments : [];
+                          const totalPaid = custPayments
+                            .filter((p) => p.type === 'paid')
+                            .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                          const totalGot = custPayments
+                            .filter((p) => p.type === 'received')
+                            .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                          const remBal = net - totalGot + totalPaid;
+
+                          const addCustPayment = (payType) => {
+                            const amt = parseFloat(khataPayAmt);
+                            if (!amt || amt <= 0) {
+                              showToast('रकम (₹) डालें');
+                              return;
+                            }
+                            const nowTs = Date.now();
+                            const newPay = {
+                              id: `pay-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+                              type: payType,
+                              amount: amt,
+                              note: khataPayNote.trim(),
+                              dateKey: getTodayDateKey(),
+                              createdAt: nowTs,
+                            };
+                            const nextPayments = [newPay, ...custPayments];
+                            const updatedCust = {
+                              ...cust,
+                              payments: nextPayments,
+                              paymentsUpdatedAt: nowTs,
+                              lastActiveAt: Math.max(cust.lastActiveAt || 0, nowTs),
+                            };
+                            setCustomers((prev) => prev.map((c) => (c.id === cust.id ? updatedCust : c)));
+                            pushDeltaSync([], {}, [updatedCust]);
+                            setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
+                            setKhataPayAmt('');
+                            setKhataPayNote('');
+                            showToast(
+                              payType === 'paid'
+                                ? `₹${amt.toLocaleString('en-IN')} दिया (Paid) सेव हो गया`
+                                : `₹${amt.toLocaleString('en-IN')} मिला (Received) सेव हो गया`
+                            );
+                          };
+
+                          const deleteCustPayment = (payId) => {
+                            const nowTs = Date.now();
+                            const nextPayments = custPayments.filter((p) => p.id !== payId);
+                            const updatedCust = {
+                              ...cust,
+                              payments: nextPayments,
+                              paymentsUpdatedAt: nowTs,
+                              lastActiveAt: Math.max(cust.lastActiveAt || 0, nowTs),
+                            };
+                            setCustomers((prev) => prev.map((c) => (c.id === cust.id ? updatedCust : c)));
+                            pushDeltaSync([], {}, [updatedCust]);
+                            setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
+                            showToast('Payment entry deleted');
+                          };
+
+                          return (
+                            <>
+                              <div
+                                style={{
+                                  background: net >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)',
+                                  border: `1px solid ${net >= 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'}`,
+                                  borderRadius: '12px',
+                                  padding: '10px 12px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '11px', color: t.textSecondary }}>
+                                    Total Sale: ₹{totalSale.toLocaleString('en-IN')}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: t.textSecondary }}>
+                                    Jodi Hit (Payout): ₹{totalPayout.toLocaleString('en-IN')}
+                                  </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                  <div style={{ fontSize: '16px', fontWeight: 900, color: net >= 0 ? '#34d399' : '#fb7185' }}>
+                                    {net >= 0 ? '+₹' : '-₹'}
+                                    {Math.abs(net).toLocaleString('en-IN')}
+                                  </div>
+                                  <div style={{ fontSize: '10px', fontWeight: 700, color: net >= 0 ? '#34d399' : '#fb7185' }}>
+                                    {net >= 0 ? 'GAME PROFIT' : 'GAME LOSS'}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Payment / Lena-Dena Tracker */}
+                              <div
+                                style={{
+                                  background: t.inputBg,
+                                  border: `1px solid ${t.cardBorder}`,
+                                  borderRadius: '12px',
+                                  padding: '9px 11px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '7px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
+                                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
+                                    💰 लेन-देन (Paid: ₹{totalPaid.toLocaleString('en-IN')} • Got: ₹{totalGot.toLocaleString('en-IN')})
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: '11px',
+                                      fontWeight: 900,
+                                      color: remBal === 0 ? '#34d399' : remBal > 0 ? '#fbbf24' : '#fb7185',
+                                    }}
+                                  >
+                                    {remBal === 0
+                                      ? '✅ हिसाब बराबर (₹0)'
+                                      : remBal > 0
+                                        ? `लेने हैं: ₹${remBal.toLocaleString('en-IN')}`
+                                        : `देने हैं: ₹${Math.abs(remBal).toLocaleString('en-IN')}`}
+                                  </span>
+                                </div>
+
+                                <div style={{ display: 'flex', gap: '5px' }}>
+                                  <input
+                                    type="number"
+                                    inputMode="numeric"
+                                    value={khataPayAmt}
+                                    onChange={(e) => setKhataPayAmt(e.target.value)}
+                                    placeholder="₹ रकम (जैसे 1900)"
+                                    style={{
+                                      width: '44%',
+                                      background: t.frameBg,
+                                      border: `1px solid ${t.cardBorder}`,
+                                      borderRadius: '8px',
+                                      padding: '6px 8px',
+                                      color: t.textPrimary,
+                                      fontSize: '12px',
+                                      fontWeight: 700,
+                                    }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={khataPayNote}
+                                    onChange={(e) => setKhataPayNote(e.target.value)}
+                                    placeholder="नोट (जैसे 950+950)"
+                                    style={{
+                                      flex: 1,
+                                      background: t.frameBg,
+                                      border: `1px solid ${t.cardBorder}`,
+                                      borderRadius: '8px',
+                                      padding: '6px 8px',
+                                      color: t.textPrimary,
+                                      fontSize: '12px',
+                                    }}
+                                  />
+                                </div>
+
+                                <div style={{ display: 'flex', gap: '6px' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => addCustPayment('paid')}
+                                    style={{
+                                      flex: 1,
+                                      background: 'rgba(244, 63, 94, 0.16)',
+                                      border: '1px solid #f43f5e',
+                                      color: '#fb7185',
+                                      borderRadius: '8px',
+                                      padding: '6px 8px',
+                                      fontSize: '11px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ➖ मैंने दिया (Paid)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => addCustPayment('received')}
+                                    style={{
+                                      flex: 1,
+                                      background: 'rgba(16, 185, 129, 0.16)',
+                                      border: '1px solid #10b981',
+                                      color: '#34d399',
+                                      borderRadius: '8px',
+                                      padding: '6px 8px',
+                                      fontSize: '11px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ➕ मुझे मिला (Got)
+                                  </button>
+                                </div>
+
+                                {custPayments.length > 0 && (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' }}>
+                                    {custPayments.slice(0, 10).map((p) => (
+                                      <div
+                                        key={p.id}
+                                        style={{
+                                          display: 'flex',
+                                          justifyContent: 'space-between',
+                                          alignItems: 'center',
+                                          fontSize: '10.5px',
+                                          padding: '4px 7px',
+                                          borderRadius: '6px',
+                                          background: t.frameBg,
+                                          border: `1px solid ${t.cardBorder}`,
+                                        }}
+                                      >
+                                        <span style={{ color: p.type === 'paid' ? '#fb7185' : '#34d399', fontWeight: 800 }}>
+                                          {p.type === 'paid' ? '➖ दिया' : '➕ मिला'} ₹{Number(p.amount).toLocaleString('en-IN')}
+                                          {p.note ? ` • ${p.note}` : ''} ({p.dateKey})
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => deleteCustPayment(p.id)}
+                                          style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: t.textMuted,
+                                            cursor: 'pointer',
+                                            fontSize: '13px',
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()}
 
                         {/* 6-Game Matrix */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
