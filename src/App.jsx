@@ -4174,7 +4174,10 @@ export default function App() {
                 maxHeight: '100%',
                 background: toolsView === 'menu' ? '#f0f2f5' : t.headerBg,
                 borderRadius: 0,
-                padding: toolsView === 'menu' ? '0' : '14px',
+                padding:
+                  toolsView === 'menu'
+                    ? '0 0 max(env(safe-area-inset-bottom, 0px), 16px) 0'
+                    : 'calc(env(safe-area-inset-top, 0px) + 14px) 14px calc(max(env(safe-area-inset-bottom, 0px), 14px) + 6px) 14px',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: toolsView === 'menu' ? '0' : '10px',
@@ -4187,7 +4190,7 @@ export default function App() {
                   <div
                     style={{
                       background: '#ffffff',
-                      padding: '15px 16px 13px',
+                      padding: 'calc(env(safe-area-inset-top, 0px) + 14px) 16px 13px',
                       borderBottom: '1px solid #e5e7eb',
                       display: 'flex',
                       justifyContent: 'space-between',
