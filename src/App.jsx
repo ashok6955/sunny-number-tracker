@@ -2447,13 +2447,15 @@ export default function App() {
       setCopiedSlips((prev) => {
         let changed = false;
         const next = prev.map((s) => {
-          if (
+          const matchById = customerSel?.copySlipId && s.id === customerSel.copySlipId;
+          const matchByContent =
             !s.batchId &&
             catsToCommit.includes(s.category) &&
-            ((cleanSrc && (s.rawText || '').trim() === cleanSrc) || s.totalAmount === singleCatTotal)
-          ) {
+            ((cleanSrc && (s.rawText || '').trim() === cleanSrc) || s.totalAmount === singleCatTotal);
+          if (matchById || matchByContent) {
             changed = true;
-            const updatedSlip = { ...s, batchId: catToBid.get(s.category) || firstBid };
+            const targetCat = catsToCommit.includes(s.category) ? s.category : catsToCommit[0];
+            const updatedSlip = { ...s, category: targetCat, batchId: catToBid.get(targetCat) || firstBid };
             linkedSlipsForSync.push(updatedSlip);
             return updatedSlip;
           }
@@ -2915,11 +2917,13 @@ export default function App() {
       customerId,
       customerName,
       customerPhone,
+      copySlipId,
     } = pendingConfirm;
     commitParsedEntries(results, sourceLabel, rawText, targetCategories, {
       customerId,
       customerName,
       customerPhone,
+      copySlipId,
     });
     if (failed.length > 0) {
       const savedCount = recordFailedPatterns(failed, '');
@@ -2973,6 +2977,12 @@ export default function App() {
 
   const handleCancelPendingAdd = () => {
     const raw = pendingConfirm?.rawText || '';
+    const cancelSlipId = pendingConfirm?.copySlipId;
+    if (cancelSlipId) {
+      deletedIdsRef.current.add(cancelSlipId);
+      persistSyncMeta();
+      setCopiedSlips((prev) => prev.filter((s) => s && s.id !== cancelSlipId));
+    }
     if (window.SunnyNativeBridge?.markClipHandled) {
       window.SunnyNativeBridge.markClipHandled(raw);
     }
