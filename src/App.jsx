@@ -1204,6 +1204,7 @@ export default function App() {
   const [khataTab, setKhataTab] = useState('daily'); // 'daily' | 'new' | 'occasional' | 'pnl' | 'all'
   const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
   const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
+  const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [expandedCustBatchId, setExpandedCustBatchId] = useState(null);
   const [khataSearch, setKhataSearch] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
@@ -2099,6 +2100,24 @@ export default function App() {
         createdAt: now,
       }));
       setCustomerBatches((prev) => [...newCustBatches, ...prev]);
+    } else {
+      // Work added without a customer khata goes into Group (while still added to Main Box above)
+      const newGroupBatches = committedBatchIds.map(({ cat, batchId }) => ({
+        id: `cb-${batchId}`,
+        batchId,
+        customerId: '__GROUP__',
+        customerName: 'Group',
+        isGroup: true,
+        dateKey,
+        dateLabel,
+        time: timeStr,
+        category: cat,
+        items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
+        total: singleCatTotal,
+        rawText: cleanSrc,
+        createdAt: now,
+      }));
+      setCustomerBatches((prev) => [...newGroupBatches, ...prev]);
     }
 
     if (catsToCommit.length > 1) {
@@ -5811,6 +5830,12 @@ export default function App() {
                   };
 
                   const allStats = sortStats(customers.map(computeCustomerStats));
+                  const groupStats = computeCustomerStats({
+                    id: '__GROUP__',
+                    name: '👥 Group (बिना खाते का काम)',
+                    phone: '',
+                    activeDays: [],
+                  });
                   const dailyList = allStats.filter((s) => s.tier === 'daily');
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
@@ -6473,6 +6498,7 @@ export default function App() {
                           { id: 'daily', label: `🔥 Daily (${dailyList.length})` },
                           { id: 'new', label: `🆕 New (${newList.length})` },
                           { id: 'occasional', label: `⏳ कभी-कभार (${occList.length})` },
+                          { id: 'group', label: `👥 Group (${groupStats.batches.length})` },
                           { id: 'pnl', label: '📊 रिजल्ट / लॉस' },
                           { id: 'all', label: `सभी (${allStats.length})` },
                         ].map((tab) => {
@@ -6482,8 +6508,8 @@ export default function App() {
                               key={tab.id}
                               onClick={() => setKhataTab(tab.id)}
                               style={{
-                                background: active ? '#7c3aed' : t.inputBg,
-                                border: `1px solid ${active ? '#7c3aed' : t.cardBorder}`,
+                                background: active ? (tab.id === 'group' ? '#0ea5e9' : '#7c3aed') : t.inputBg,
+                                border: `1px solid ${active ? (tab.id === 'group' ? '#0ea5e9' : '#7c3aed') : t.cardBorder}`,
                                 color: active ? '#ffffff' : t.textPrimary,
                                 borderRadius: '8px',
                                 padding: '5px 8px',
@@ -6498,9 +6524,246 @@ export default function App() {
                         })}
                       </div>
 
-                      {khataTab === 'pnl' ? (
+                      {khataTab === 'group' ? (
                         (() => {
-                          const gameRows = allStats
+                          const filteredGroupBatches = (
+                            khataGroupGame === 'ALL'
+                              ? groupStats.batches
+                              : groupStats.batches.filter((b) => b.category === khataGroupGame)
+                          ).filter(
+                            (b) =>
+                              !q ||
+                              (b.rawText || '').toLowerCase().includes(q) ||
+                              (b.category || '').toLowerCase().includes(q)
+                          );
+                          const gSale = filteredGroupBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                          const gDeclaredSale = filteredGroupBatches.reduce(
+                            (s, b) => (b.resNum ? s + (Number(b.total) || 0) : s),
+                            0
+                          );
+                          const gPayout = filteredGroupBatches.reduce((s, b) => s + (Number(b.payout) || 0), 0);
+                          const gNet = gDeclaredSale - gPayout;
+
+                          return (
+                            <>
+                              {/* 6-Game Filter Pills for Group */}
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                {['ALL', ...CATEGORIES].map((cat) => {
+                                  const active = khataGroupGame === cat;
+                                  const cnt =
+                                    cat === 'ALL'
+                                      ? groupStats.batches.length
+                                      : groupStats.byCat[cat]?.count || 0;
+                                  return (
+                                    <button
+                                      key={cat}
+                                      onClick={() => setKhataGroupGame(cat)}
+                                      style={{
+                                        background: active ? '#0ea5e9' : t.inputBg,
+                                        border: `1px solid ${active ? '#0ea5e9' : t.cardBorder}`,
+                                        color: active ? '#ffffff' : t.textPrimary,
+                                        borderRadius: '7px',
+                                        padding: '4px 8px',
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {cat === 'ALL' ? `सभी (${cnt})` : `${cat} (${cnt})`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* 6-Game Group Quick Matrix */}
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                                {CATEGORIES.map((cat) => {
+                                  const info = groupStats.byCat[cat];
+                                  const isSel = khataGroupGame === cat;
+                                  return (
+                                    <button
+                                      key={cat}
+                                      onClick={() => setKhataGroupGame(isSel ? 'ALL' : cat)}
+                                      style={{
+                                        textAlign: 'left',
+                                        background: isSel ? 'rgba(14, 165, 233, 0.18)' : t.inputBg,
+                                        border: `1px solid ${isSel ? '#0ea5e9' : info.count > 0 ? 'rgba(56, 189, 248, 0.4)' : t.cardBorder}`,
+                                        borderRadius: '8px',
+                                        padding: '5px 7px',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '10px', fontWeight: 800, color: info.count > 0 ? '#38bdf8' : t.textMuted }}>
+                                        {cat} ({info.count})
+                                      </div>
+                                      <div style={{ fontSize: '11px', fontWeight: 700, color: t.textPrimary }}>
+                                        ₹{info.sale.toLocaleString('en-IN')}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Group Summary Banner */}
+                              <div
+                                style={{
+                                  background: gNet >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.14)',
+                                  border: `1px solid ${gNet >= 0 ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.45)'}`,
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  fontSize: '11px',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 800, color: t.textPrimary }}>
+                                    👥 Group ({khataGroupGame === 'ALL' ? 'सभी गेम' : khataGroupGame}) • {filteredGroupBatches.length} पर्ची
+                                  </div>
+                                  <div style={{ fontSize: '10px', color: t.textSecondary }}>
+                                    कुल Sale: ₹{gSale.toLocaleString('en-IN')}
+                                    {gPayout > 0 ? ` • जोड़ी लगी: ₹${gPayout.toLocaleString('en-IN')}` : ''}
+                                  </div>
+                                </div>
+                                {gDeclaredSale > 0 && (
+                                  <div style={{ textAlign: 'right', fontWeight: 900, color: gNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                    {gNet >= 0 ? `+₹${gNet.toLocaleString('en-IN')}` : `-₹${Math.abs(gNet).toLocaleString('en-IN')}`}
+                                    <div style={{ fontSize: '9px' }}>{gNet >= 0 ? 'PROFIT' : 'LOSS'}</div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Group Parcha List */}
+                              <div
+                                className="grid-scroll"
+                                style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '220px' }}
+                              >
+                                {filteredGroupBatches.length === 0 ? (
+                                  <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 0' }}>
+                                    {khataGroupGame === 'ALL'
+                                      ? 'अभी Group का कोई काम नहीं जुड़ा है। बिना कस्टमर सेलेक्ट किए जो काम जोड़ेंगे, वो यहाँ दिखेगा।'
+                                      : `${khataGroupGame} में अभी Group का कोई काम नहीं है।`}
+                                  </p>
+                                ) : (
+                                  filteredGroupBatches.map((b) => {
+                                    const parchaText =
+                                      (b.rawText && b.rawText.trim()) ||
+                                      (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
+                                    return (
+                                      <div
+                                        key={b.id}
+                                        style={{
+                                          flexShrink: 0,
+                                          background: t.inputBg,
+                                          border: `1px solid ${
+                                            b.resNum
+                                              ? b.net >= 0
+                                                ? 'rgba(16, 185, 129, 0.45)'
+                                                : 'rgba(244, 63, 94, 0.55)'
+                                              : t.cardBorder
+                                          }`,
+                                          borderRadius: '10px',
+                                          padding: '8px 10px',
+                                          fontSize: '11px',
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800 }}>
+                                          <span style={{ color: '#38bdf8' }}>
+                                            👥 {b.category} • {b.dateLabel} ({b.time})
+                                          </span>
+                                          <span style={{ color: t.textPrimary }}>₹{Number(b.total).toLocaleString('en-IN')}</span>
+                                        </div>
+
+                                        {b.resNum && (
+                                          <div
+                                            style={{
+                                              marginTop: '4px',
+                                              padding: '4px 7px',
+                                              borderRadius: '6px',
+                                              background: b.net >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.15)',
+                                              fontWeight: 800,
+                                              color: b.net >= 0 ? '#34d399' : '#fb7185',
+                                              display: 'flex',
+                                              justifyContent: 'space-between',
+                                              flexWrap: 'wrap',
+                                              gap: '4px',
+                                            }}
+                                          >
+                                            <span>
+                                              🎯 Result [{b.resNum}]{' '}
+                                              {b.betOnWin > 0
+                                                ? `• जोड़ी लगी: ₹${b.betOnWin} → ₹${b.payout.toLocaleString('en-IN')}`
+                                                : '• कोई जोड़ी नहीं लगी'}
+                                            </span>
+                                            <span>
+                                              {b.net >= 0 ? `+₹${b.net.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(b.net).toLocaleString('en-IN')} LOSS`}
+                                            </span>
+                                          </div>
+                                        )}
+
+                                        {parchaText && (
+                                          <div
+                                            style={{
+                                              marginTop: '5px',
+                                              background: themeMode === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(0,0,0,0.28)',
+                                              border: `1px solid ${t.cardBorder}`,
+                                              borderRadius: '7px',
+                                              padding: '5px 7px',
+                                            }}
+                                          >
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                                              <span style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary }}>
+                                                📄 Group पर्ची:
+                                              </span>
+                                              <button
+                                                onClick={() => {
+                                                  navigator.clipboard?.writeText(parchaText);
+                                                  showToast('📋 Group पर्ची कॉपी हो गई ✓');
+                                                }}
+                                                style={{
+                                                  background: 'rgba(56, 189, 248, 0.15)',
+                                                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                                                  color: '#38bdf8',
+                                                  borderRadius: '5px',
+                                                  padding: '2px 6px',
+                                                  fontSize: '9px',
+                                                  fontWeight: 800,
+                                                  cursor: 'pointer',
+                                                }}
+                                              >
+                                                📋 कॉपी
+                                              </button>
+                                            </div>
+                                            <pre
+                                              style={{
+                                                margin: 0,
+                                                whiteSpace: 'pre-wrap',
+                                                wordBreak: 'break-word',
+                                                fontFamily: 'inherit',
+                                                fontSize: '10.5px',
+                                                color: t.textPrimary,
+                                                maxHeight: '95px',
+                                                overflowY: 'auto',
+                                              }}
+                                            >
+                                              {parchaText}
+                                            </pre>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </>
+                          );
+                        })()
+                      ) : khataTab === 'pnl' ? (
+                        (() => {
+                          const pnlSource =
+                            groupStats.batches.length > 0 ? [...allStats, groupStats] : allStats;
+                          const gameRows = pnlSource
                             .map((s) => {
                               const matchingBatches =
                                 khataPnlGame === 'ALL'
@@ -6633,7 +6896,11 @@ export default function App() {
                                       >
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                                           <button
-                                            onClick={() => setSelectedCustomerId(r.cust.id)}
+                                            onClick={() =>
+                                              r.cust.id === '__GROUP__'
+                                                ? setKhataTab('group')
+                                                : setSelectedCustomerId(r.cust.id)
+                                            }
                                             style={{
                                               background: 'none',
                                               border: 'none',
@@ -6688,7 +6955,11 @@ export default function App() {
                                             {isExpanded ? '▲ पर्ची छुपाएं' : `📄 पर्ची देखें (${r.batches.length})`}
                                           </button>
                                           <button
-                                            onClick={() => setSelectedCustomerId(r.cust.id)}
+                                            onClick={() =>
+                                              r.cust.id === '__GROUP__'
+                                                ? setKhataTab('group')
+                                                : setSelectedCustomerId(r.cust.id)
+                                            }
                                             style={{
                                               background: 'none',
                                               border: 'none',
