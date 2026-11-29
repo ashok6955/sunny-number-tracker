@@ -1183,8 +1183,12 @@ export default function App() {
     const n = Number(localStorage.getItem('sunny_jodi_rate_v1') || '950');
     return Number.isFinite(n) && n > 0 ? n : 950;
   });
-  const getTodayDateKey = () => {
-    const d = new Date();
+  const getTodayDateKey = (ts = Date.now()) => {
+    const d = new Date(ts);
+    // Business day runs 5:30 AM -> 5:30 AM so late-night GL & early-morning DS stay on the same date
+    if (d.getHours() < 5 || (d.getHours() === 5 && d.getMinutes() < 30)) {
+      d.setDate(d.getDate() - 1);
+    }
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
 
@@ -1426,6 +1430,7 @@ export default function App() {
   })());
   const skipNextPushRef = useRef(false);
   const skipNextResultsPushRef = useRef(false);
+  const lastAutoHealAtRef = useRef(0);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const [toast, setToast] = useState('');
@@ -1636,6 +1641,22 @@ export default function App() {
         if (pid !== deviceId && now - ts < 120000) active++;
       }
       setConnectedCount(active);
+    }
+    if (payload.type === 'SUNNY_PING_V1' && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
+      const localList = entriesRef.current || [];
+      const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
+      const peerCnt = Number(payload.entriesCount || 0);
+      const peerTot = Number(payload.grandTotal || 0);
+      const nowHeal = Date.now();
+      if ((localList.length > peerCnt || (localList.length === peerCnt && localTot > peerTot)) && nowHeal - lastAutoHealAtRef.current > 25000) {
+        lastAutoHealAtRef.current = nowHeal;
+        setTimeout(() => pushSyncSnapshot(localList), 100);
+        for (let idx = 0; idx < localList.length; idx += 350) {
+          const chunk = localList.slice(idx, idx + 350);
+          setTimeout(() => pushDeltaSync(chunk), 200 + Math.floor(idx / 350) * 180);
+        }
+      }
+      return false;
     }
     if (
       !payload ||
@@ -1899,9 +1920,11 @@ export default function App() {
     if (!cleanSyncTopic) return;
     try {
       if (mqttClientRef.current && mqttClientRef.current.connected) {
+        const localList = entriesRef.current || [];
+        const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
         mqttClientRef.current.publish(
           `${cleanSyncTopic}/dev/${deviceId}`,
-          JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, sentAt: Date.now() }),
+          JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
           { retain: true, qos: 0 }
         );
         mqttClientRef.current.subscribe([
@@ -1912,12 +1935,12 @@ export default function App() {
         ]);
         if (syncEnabled) setSyncStatus('live');
         if (showNotice) {
-          pushSyncSnapshot(entriesRef.current);
-          const allEnts = entriesRef.current || [];
-          for (let idx = 0; idx < allEnts.length; idx += 400) {
-            pushDeltaSync(allEnts.slice(idx, idx + 400));
+          pushSyncSnapshot(localList);
+          for (let idx = 0; idx < localList.length; idx += 350) {
+            const chunk = localList.slice(idx, idx + 350);
+            setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 350) * 180);
           }
-          showToast(`🔄 Full Sync pushed (${allEnts.length} entries • Connected: ${connectedCount})`);
+          showToast(`🔄 Syncing ${localList.length} entries across all phones...`);
         }
         return;
       }
@@ -1998,9 +2021,11 @@ export default function App() {
     const sendHeartbeat = () => {
       try {
         if (mqttClientRef.current && mqttClientRef.current.connected) {
+          const localList = entriesRef.current || [];
+          const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
           mqttClientRef.current.publish(
             `${cleanSyncTopic}/dev/${deviceId}`,
-            JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, sentAt: Date.now() }),
+            JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
             { retain: true, qos: 0 }
           );
           setSyncStatus('live');
@@ -2144,8 +2169,7 @@ export default function App() {
     }
 
     const rateVal = Number(jodiRatePer10) || 950;
-    const now = new Date();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayKey = getTodayDateKey();
     const resMap = new Map();
     plHistory.forEach((h) => {
       const k = `${h.dateKey}_${h.category}`;
@@ -2582,14 +2606,16 @@ export default function App() {
     const catsToCommit =
       Array.isArray(targetCats) && targetCats.length > 0 ? targetCats : [activeCategory];
     const now = Date.now();
-    const dt = new Date(now);
-    const dateKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const dateKey = getTodayDateKey(now);
+    const [bY, bM, bD] = dateKey.split('-').map(Number);
+    const dt = new Date(bY, bM - 1, bD);
+    const nowDt = new Date(now);
     const dateLabel = dt.toLocaleDateString('en-IN', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     });
-    const timeStr = dt.toLocaleTimeString('en-IN', {
+    const timeStr = nowDt.toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -3796,8 +3822,7 @@ export default function App() {
                   0
                 )
               : 0;
-            const now = new Date();
-            const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const todayKey = getTodayDateKey();
             const savedTodayCat = plHistory.find((h) => h.dateKey === todayKey && h.category === activeCategory);
             const activeNet = hasActiveRes
               ? activeSale - Math.round(activeBet * rateMult)
@@ -6874,13 +6899,8 @@ export default function App() {
               ) : toolsView === 'daily_report' ? (
                 (() => {
                   const rateVal = Number(jodiRatePer10) || 950;
-                  const now = new Date();
-                  const toDateKey = (d) =>
-                    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-                  const todayKey = toDateKey(now);
-                  const yest = new Date(now);
-                  yest.setDate(yest.getDate() - 1);
-                  const yesterdayKey = toDateKey(yest);
+                  const todayKey = getTodayDateKey();
+                  const yesterdayKey = getTodayDateKey(Date.now() - 86400000);
 
                   // Collect all available dateKeys (Today, Yesterday, plus any historical dates)
                   const dateSet = new Set([todayKey, yesterdayKey]);
@@ -7458,8 +7478,7 @@ export default function App() {
               ) : toolsView === 'customer_khata' ? (
                 (() => {
                   const rateVal = Number(jodiRatePer10) || 950;
-                  const now = new Date();
-                  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                  const todayKey = getTodayDateKey();
 
                   // Build lookup of declared results: key = `${dateKey}_${cat}` -> { resultNum, rateMult }
                   const resultMap = new Map();
@@ -8977,7 +8996,7 @@ export default function App() {
                             { id: 'group', label: `Group (${groupStats.batches.length})` },
                             { id: 'pnl', label: 'Result P&L' },
                             { id: 'occasional', label: `Occasional (${occList.length})` },
-                            { id: 'all', label: `All (${allStats.length})` },
+                            { id: 'all', label: `Total (${allStats.length})` },
                           ].map((tab) => {
                             const active = khataTab === tab.id;
                             const tabColor =
@@ -9747,8 +9766,7 @@ export default function App() {
                 (() => {
                   const rateVal = Number(jodiRatePer10) || 0;
                   const rateMult = rateVal / 10;
-                  const now = new Date();
-                  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                  const todayKey = getTodayDateKey();
                   const todayLabel = now.toLocaleDateString('en-IN', {
                     day: '2-digit',
                     month: 'short',
