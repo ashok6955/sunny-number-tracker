@@ -1240,6 +1240,7 @@ export default function App() {
   const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
+  const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
   const [copiedSlips, setCopiedSlips] = useState(() => {
     try {
       const raw = localStorage.getItem('sunny_copied_slips_v1');
@@ -6502,15 +6503,31 @@ export default function App() {
                     .sort((a, b) => a.net - b.net || b.sale - a.sale);
 
                   const playedCustomerOnlyCount = playedRows.filter((r) => !r.isGroup).length;
-                  const absentList = customers
-                    .filter((c) => !custDayMap.has(c.id))
-                    .map((c) => {
-                      const lastTs = Number(c.lastActiveAt || c.firstSeenAt || 0);
-                      const daysAgo =
-                        lastTs > 0 ? Math.max(0, Math.floor((Date.now() - lastTs) / 86400000)) : null;
-                      return { cust: c, daysAgo };
-                    })
-                    .sort((a, b) => (a.daysAgo ?? 999) - (b.daysAgo ?? 999));
+                  const getAbsentForGame = (targetCat) =>
+                    customers
+                      .filter((c) => {
+                        const rec = custDayMap.get(c.id);
+                        if (!rec) return true;
+                        return targetCat !== 'ALL' && !rec.gamesSet.has(targetCat);
+                      })
+                      .map((c) => {
+                        const lastTs = Number(c.lastActiveAt || c.firstSeenAt || 0);
+                        const daysAgo =
+                          lastTs > 0 ? Math.max(0, Math.floor((Date.now() - lastTs) / 86400000)) : null;
+                        return { cust: c, daysAgo };
+                      })
+                      .sort((a, b) => (a.daysAgo ?? 999) - (b.daysAgo ?? 999));
+
+                  const absentList = getAbsentForGame('ALL');
+                  const filteredAbsentList =
+                    dailyReportAbsentGame === 'ALL'
+                      ? absentList
+                      : getAbsentForGame(dailyReportAbsentGame);
+                  const absentCountsByGame = { ALL: absentList.length };
+                  CATEGORIES.forEach((cat) => {
+                    absentCountsByGame[cat] = getAbsentForGame(cat).length;
+                  });
+                  const playedInAbsentGameCount = Math.max(0, customers.length - filteredAbsentList.length);
 
                   // 6-Game Breakdown for activeDateKey
                   const gameBreakdown = CATEGORIES.map((cat) => {
@@ -6713,10 +6730,17 @@ export default function App() {
                       >
                         {dailyReportSubTab === 'games' ? (
                           gameBreakdown.map((g) => (
-                            <div
+                            <button
                               key={g.cat}
+                              type="button"
+                              onClick={() => {
+                                setDailyReportAbsentGame(g.cat);
+                                setDailyReportSubTab('absent');
+                              }}
                               style={{
                                 flexShrink: 0,
+                                width: '100%',
+                                textAlign: 'left',
                                 background: t.inputBg,
                                 border: `1px solid ${
                                   g.net !== null
@@ -6730,6 +6754,7 @@ export default function App() {
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
+                                cursor: 'pointer',
                               }}
                             >
                               <div>
@@ -6737,7 +6762,7 @@ export default function App() {
                                   {g.cat} {g.resNum ? `[${g.resNum}]` : '(Pending)'}
                                 </div>
                                 <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '2px' }}>
-                                  {g.custCount} Customers • {g.slipCount} Slips • Sale ₹{g.sale.toLocaleString('en-IN')}
+                                  {g.custCount} Played • {Math.max(0, customers.length - g.custCount)} Absent • {g.slipCount} Slips • Sale ₹{g.sale.toLocaleString('en-IN')}
                                 </div>
                               </div>
                               <div style={{ textAlign: 'right' }}>
@@ -6750,7 +6775,7 @@ export default function App() {
                                   <span style={{ fontSize: '10px', color: t.textMuted }}>No Result</span>
                                 )}
                               </div>
-                            </div>
+                            </button>
                           ))
                         ) : dailyReportSubTab === 'played' ? (
                           playedRows.length === 0 ? (
@@ -6828,51 +6853,110 @@ export default function App() {
                               })}
                             </>
                           )
-                        ) : absentList.length === 0 ? (
-                          <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 0' }}>
-                            No absent customers — everyone played!
-                          </p>
                         ) : (
-                          absentList.map((a) => (
-                            <button
-                              key={a.cust.id}
-                              onClick={() => {
-                                setSelectedCustomerId(a.cust.id);
-                                setToolsView('customer_khata');
-                              }}
+                          <>
+                            {/* Game-wise Absent Filter Pills */}
+                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flexShrink: 0 }}>
+                              {['ALL', ...CATEGORIES].map((cat) => {
+                                const isSel = dailyReportAbsentGame === cat;
+                                const cnt = absentCountsByGame[cat] ?? 0;
+                                return (
+                                  <button
+                                    key={cat}
+                                    type="button"
+                                    onClick={() => setDailyReportAbsentGame(cat)}
+                                    style={{
+                                      background: isSel ? '#f59e0b' : t.inputBg,
+                                      border: `1px solid ${isSel ? '#f59e0b' : t.cardBorder}`,
+                                      color: isSel ? '#111827' : t.textPrimary,
+                                      borderRadius: '7px',
+                                      padding: '4px 8px',
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {cat === 'ALL' ? `All Day (${cnt})` : `${cat} (${cnt})`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Live Total / Played / Absent Summary */}
+                            <div
                               style={{
                                 flexShrink: 0,
-                                width: '100%',
-                                textAlign: 'left',
-                                background: t.inputBg,
-                                border: `1px solid ${t.cardBorder}`,
-                                borderRadius: '10px',
-                                padding: '9px 11px',
+                                background: 'rgba(245, 158, 11, 0.10)',
+                                border: '1px solid rgba(245, 158, 11, 0.35)',
+                                borderRadius: '9px',
+                                padding: '7px 10px',
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                cursor: 'pointer',
+                                flexWrap: 'wrap',
+                                gap: '6px',
+                                fontSize: '11px',
+                                fontWeight: 800,
                               }}
                             >
-                              <div>
-                                <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
-                                  {a.cust.name || a.cust.phone}
-                                </div>
-                                {a.cust.phone && a.cust.name !== a.cust.phone && (
-                                  <div style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
-                                    {a.cust.phone}
+                              <span style={{ color: t.textSecondary }}>
+                                Total: <strong style={{ color: t.textPrimary }}>{customers.length}</strong>
+                              </span>
+                              <span style={{ color: '#34d399' }}>
+                                ✓ Played ({dailyReportAbsentGame}): {playedInAbsentGameCount}
+                              </span>
+                              <span style={{ color: '#fbbf24' }}>
+                                ⏳ Absent: {filteredAbsentList.length}
+                              </span>
+                            </div>
+
+                            {filteredAbsentList.length === 0 ? (
+                              <p style={{ fontSize: '12px', color: '#34d399', textAlign: 'center', padding: '24px 0', fontWeight: 700 }}>
+                                🎉 {dailyReportAbsentGame === 'ALL' ? 'No absent customers — everyone played today!' : `All ${customers.length} customers played in ${dailyReportAbsentGame}!`}
+                              </p>
+                            ) : (
+                              filteredAbsentList.map((a) => (
+                                <button
+                                  key={a.cust.id}
+                                  onClick={() => {
+                                    setSelectedCustomerId(a.cust.id);
+                                    setToolsView('customer_khata');
+                                  }}
+                                  style={{
+                                    flexShrink: 0,
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    background: t.inputBg,
+                                    border: `1px solid ${t.cardBorder}`,
+                                    borderRadius: '10px',
+                                    padding: '9px 11px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div>
+                                    <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                                      {a.cust.name || a.cust.phone}
+                                    </div>
+                                    {a.cust.phone && a.cust.name !== a.cust.phone && (
+                                      <div style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
+                                        {a.cust.phone}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                              <div style={{ textAlign: 'right', fontSize: '10.5px', fontWeight: 700, color: '#fbbf24' }}>
-                                {a.daysAgo === null
-                                  ? 'No games yet'
-                                  : a.daysAgo === 0
-                                    ? 'Active Today'
-                                    : `${a.daysAgo}d ago`}
-                              </div>
-                            </button>
-                          ))
+                                  <div style={{ textAlign: 'right', fontSize: '10.5px', fontWeight: 700, color: '#fbbf24' }}>
+                                    {a.daysAgo === null
+                                      ? 'No games yet'
+                                      : a.daysAgo === 0
+                                        ? 'Active Today'
+                                        : `${a.daysAgo}d ago`}
+                                  </div>
+                                </button>
+                              ))
+                            )}
+                          </>
                         )}
                       </div>
                     </>
