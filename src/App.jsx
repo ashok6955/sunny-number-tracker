@@ -166,7 +166,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   }
 
   if (!amt || amt <= 0) return [];
-  const perJodi = amt / 10;
+  const perJodi = Math.round((amt / 10) * 100) / 100;
 
   // Extract unique haruf digits per numeric token (so "111" -> [1], "2.3" -> [2, 3])
   const digitTokens = digitPart.match(/\d+/g) || [];
@@ -1968,14 +1968,17 @@ export default function App() {
     for (const c of CATEGORIES) map[c] = 0;
     for (const e of entries) {
       if (map[e.category] !== undefined) {
-        map[e.category] += e.amount;
+        map[e.category] += Number(e.amount || 0);
       }
+    }
+    for (const c of CATEGORIES) {
+      map[c] = Math.round(map[c] * 100) / 100;
     }
     return map;
   }, [entries]);
 
   const grandTotal = useMemo(
-    () => Object.values(categoryTotals).reduce((a, b) => a + b, 0),
+    () => Math.round(Object.values(categoryTotals).reduce((a, b) => a + b, 0) * 100) / 100,
     [categoryTotals]
   );
 
@@ -2064,8 +2067,11 @@ export default function App() {
     const totals = Array(101).fill(0);
     for (const e of entries) {
       if (e.category === activeCategory && e.number >= 1 && e.number <= 100 && entryMatchesBoxFilter(e)) {
-        totals[e.number] += e.amount;
+        totals[e.number] += Number(e.amount || 0);
       }
+    }
+    for (let i = 1; i <= 100; i++) {
+      totals[i] = Math.round(totals[i] * 100) / 100;
     }
     return totals;
   }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap]);
@@ -2074,7 +2080,7 @@ export default function App() {
     if (boxViewFilter === 'all') return categoryTotals[activeCategory] || 0;
     let sum = 0;
     for (let i = 1; i <= 100; i++) sum += boxTotals[i];
-    return sum;
+    return Math.round(sum * 100) / 100;
   }, [boxViewFilter, categoryTotals, activeCategory, boxTotals]);
 
   // Highest to Lowest ranking ("सबसे मोटा" -> "उससे नीचे" -> "Lowest") in active category
@@ -3754,7 +3760,7 @@ export default function App() {
                       color: isActive ? '#e0f2fe' : t.textMuted,
                     }}
                   >
-                    ₹{categoryTotals[cat]}
+                    ₹{Number(categoryTotals[cat] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </span>
                 </button>
               );
