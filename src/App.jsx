@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
-const PARSER_VERSION = 'v7';
+const PARSER_VERSION = 'v8';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -139,7 +139,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   let amt = 0;
   let digitPart = line;
   const parenAmt = line.match(/\(\s*@?\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:into|in|rs|₹)?\s*\)?/i);
-  const intoAmt = line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|×|x|\*|-)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)/i);
+  const intoAmt = line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|×|x|\*|-|:)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
   const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+(?:\.\d+)?)/);
 
@@ -389,7 +389,7 @@ function analyzeWhatsAppText(raw) {
     // Skip Total / Balance / Grand Total lines (only when the line doesn't contain actual bet groups like "(200)" or "jc")
     const hasInlineBetSyntax = /\(\s*\d+|\bjc\b|\bse\b|\binto\b|\bintu\b/i.test(line);
     if (
-      /^(?:total|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
+      /^(?:total|totel|totl|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
         line
       ) ||
       (/^\*?\(?\d+\s*₹?\]?\)*\s*[+\-*/=]*$/.test(line) &&
@@ -409,32 +409,42 @@ function analyzeWhatsAppText(raw) {
     line = line
       .replace(/\*?\s*\d{3,}\s*--?\s*\d+\s*=\s*\d+\+{2,}\*?/gi, ' ')
       .replace(
-        /[,\s=]*(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
+        /[,\s=]*(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
         ' '
       )
+      .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
-        /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
+        /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
         ' '
       )
       .replace(/\bin\s+to\b/gi, 'into')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
       .replace(
-        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
       )
       .replace(
-        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
       )
       .replace(
-        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|db|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/["']/g, ' ')
       .replace(/^[,.\]\s=+]+/, '')
       .trim();
     if (!line) continue;
+
+    // Split multi-segment "nums...5 into 30/69/67...10 into" on the same line
+    const multiIntoSplit = line.match(
+      /^(.+?[,.\s/]+\d+(?:\.\d+)?\s*(?:into|intu|ento|intoo))\s+(\d{2}[/,.\s-]+\d{2}.*)$/i
+    );
+    if (multiIntoSplit) {
+      line = multiIntoSplit[1].trim();
+      lines.splice(i + 1, 0, multiIntoSplit[2].trim());
+    }
 
     // Skip standalone 3+ digit total left after stripping game/total words (e.g. "Gaziyabad 150", "Faridabad. 450", "Fb]=190", "Gali+DS]=360", "gali]=65")
     if ((/^\d{3,}$/.test(line) || (/^\d+$/.test(line) && /\]\s*=/.test(originalLine))) && pendingNumbers.length === 0) {
@@ -1070,11 +1080,15 @@ function getCustomerTier(customer, inactiveDaysLimit = 3) {
   if (!customer) return 'new';
   const lastTs = Number(customer.lastActiveAt || customer.firstSeenAt || 0);
   const diffDays = lastTs > 0 ? Math.floor((Date.now() - lastTs) / (1000 * 60 * 60 * 24)) : 0;
-  if (diffDays > inactiveDaysLimit) return 'occasional';
+  if (diffDays > inactiveDaysLimit && customer.manualTier !== 'profit' && customer.manualTier !== 'loss') {
+    return 'occasional';
+  }
   if (customer.manualTier === 'occasional') return 'occasional';
   if (customer.manualTier === 'daily') return 'daily';
   const uniqueDays = Array.isArray(customer.activeDays) ? customer.activeDays.length : 0;
-  return uniqueDays >= 2 ? 'daily' : 'new';
+  const gamesCount = Number(customer.totalGamesCount || 0);
+  // 1st/2nd game on day 1 = New; 3+ games OR 2+ active days = Regular (Purana)
+  return uniqueDays >= 2 || gamesCount >= 3 ? 'daily' : 'new';
 }
 
 function openKhataVaultDB() {
@@ -6007,6 +6021,20 @@ export default function App() {
                   const dailyList = allStats.filter((s) => s.tier === 'daily');
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
+                  const profitCustList = allStats
+                    .filter(
+                      (s) =>
+                        s.cust.manualTier === 'profit' ||
+                        (s.declaredSale > 0 && s.net >= 0 && s.cust.manualTier !== 'loss')
+                    )
+                    .sort((a, b) => b.net - a.net || b.totalSale - a.totalSale);
+                  const lossCustList = allStats
+                    .filter(
+                      (s) =>
+                        s.cust.manualTier === 'loss' ||
+                        (s.declaredSale > 0 && s.net < 0 && s.cust.manualTier !== 'profit')
+                    )
+                    .sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
                   const pnlList = [...allStats].sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
 
                   const q = khataSearch.trim().toLowerCase();
@@ -6015,11 +6043,15 @@ export default function App() {
                       ? dailyList
                       : khataTab === 'new'
                         ? newList
-                        : khataTab === 'occasional'
-                          ? occList
-                          : khataTab === 'pnl'
-                            ? pnlList
-                            : allStats
+                        : khataTab === 'profit_cust'
+                          ? profitCustList
+                          : khataTab === 'loss_cust'
+                            ? lossCustList
+                            : khataTab === 'occasional'
+                              ? occList
+                              : khataTab === 'pnl'
+                                ? pnlList
+                                : allStats
                   ).filter(
                     (s) =>
                       !q ||
@@ -6185,13 +6217,21 @@ export default function App() {
                         </div>
 
                         {/* Manual Tier Override */}
-                        <div style={{ display: 'flex', gap: '6px' }}>
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                           {[
                             { k: null, label: 'Auto' },
-                            { k: 'daily', label: '🔥 Daily में रखें' },
+                            { k: 'daily', label: '🔥 Daily' },
+                            { k: 'profit', label: '📈 Profit में' },
+                            { k: 'loss', label: '📉 Loss में' },
                             { k: 'occasional', label: '⏳ कभी-कभार' },
                           ].map((opt) => {
                             const active = (cust.manualTier ?? null) === opt.k;
+                            const activeColor =
+                              opt.k === 'profit'
+                                ? '#059669'
+                                : opt.k === 'loss'
+                                  ? '#e11d48'
+                                  : '#7c3aed';
                             return (
                               <button
                                 key={String(opt.k)}
@@ -6201,13 +6241,13 @@ export default function App() {
                                   )
                                 }
                                 style={{
-                                  flex: 1,
-                                  background: active ? '#7c3aed' : t.inputBg,
-                                  border: `1px solid ${active ? '#7c3aed' : t.cardBorder}`,
+                                  flex: '1 1 auto',
+                                  background: active ? activeColor : t.inputBg,
+                                  border: `1px solid ${active ? activeColor : t.cardBorder}`,
                                   color: active ? '#ffffff' : t.textPrimary,
                                   borderRadius: '8px',
-                                  padding: '6px 4px',
-                                  fontSize: '11px',
+                                  padding: '5px 7px',
+                                  fontSize: '10.5px',
                                   fontWeight: 700,
                                   cursor: 'pointer',
                                 }}
@@ -6665,23 +6705,33 @@ export default function App() {
                         {[
                           { id: 'daily', label: `🔥 Daily (${dailyList.length})` },
                           { id: 'new', label: `🆕 New (${newList.length})` },
+                          { id: 'profit_cust', label: `📈 Profit (${profitCustList.length})` },
+                          { id: 'loss_cust', label: `📉 Loss (${lossCustList.length})` },
                           { id: 'occasional', label: `⏳ कभी-कभार (${occList.length})` },
                           { id: 'group', label: `👥 Group (${groupStats.batches.length})` },
                           { id: 'pnl', label: '📊 रिजल्ट / लॉस' },
                           { id: 'all', label: `सभी (${allStats.length})` },
                         ].map((tab) => {
                           const active = khataTab === tab.id;
+                          const tabColor =
+                            tab.id === 'group'
+                              ? '#0ea5e9'
+                              : tab.id === 'profit_cust'
+                                ? '#059669'
+                                : tab.id === 'loss_cust'
+                                  ? '#e11d48'
+                                  : '#7c3aed';
                           return (
                             <button
                               key={tab.id}
                               onClick={() => setKhataTab(tab.id)}
                               style={{
-                                background: active ? (tab.id === 'group' ? '#0ea5e9' : '#7c3aed') : t.inputBg,
-                                border: `1px solid ${active ? (tab.id === 'group' ? '#0ea5e9' : '#7c3aed') : t.cardBorder}`,
+                                background: active ? tabColor : t.inputBg,
+                                border: `1px solid ${active ? tabColor : t.cardBorder}`,
                                 color: active ? '#ffffff' : t.textPrimary,
                                 borderRadius: '8px',
                                 padding: '5px 8px',
-                                fontSize: '11px',
+                                fontSize: '10.5px',
                                 fontWeight: 700,
                                 cursor: 'pointer',
                               }}
@@ -7029,6 +7079,137 @@ export default function App() {
                                   {sumNet >= 0 ? `+₹${sumNet.toLocaleString('en-IN')}` : `-₹${Math.abs(sumNet).toLocaleString('en-IN')}`}
                                 </span>
                               </div>
+
+                              {/* 2-Box Side-by-Side Split: Left = PROFIT | Right = LOSS */}
+                              {(() => {
+                                const profitRows = gameRows
+                                  .filter((r) => r.declaredSale > 0 && r.net >= 0)
+                                  .sort((a, b) => b.net - a.net || b.sale - a.sale);
+                                const lossRows = gameRows
+                                  .filter((r) => r.declaredSale > 0 && r.net < 0)
+                                  .sort((a, b) => a.net - b.net || b.payout - a.payout);
+                                const profitBoxTotal = profitRows.reduce((s, r) => s + r.net, 0);
+                                const lossBoxTotal = lossRows.reduce((s, r) => s + r.net, 0);
+                                return (
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                    {/* LEFT BOX: PROFIT */}
+                                    <div
+                                      style={{
+                                        background: 'rgba(16, 185, 129, 0.08)',
+                                        border: '1px solid rgba(16, 185, 129, 0.45)',
+                                        borderRadius: '10px',
+                                        padding: '7px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '4px',
+                                        maxHeight: '145px',
+                                        overflowY: 'auto',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#34d399', display: 'flex', justifyContent: 'space-between' }}>
+                                        <span>📈 PROFIT ({profitRows.length})</span>
+                                        <span>+₹{profitBoxTotal.toLocaleString('en-IN')}</span>
+                                      </div>
+                                      {profitRows.length === 0 ? (
+                                        <div style={{ fontSize: '10px', color: t.textMuted, padding: '8px 0', textAlign: 'center' }}>
+                                          कोई Profit नहीं
+                                        </div>
+                                      ) : (
+                                        profitRows.map((r) => {
+                                          const disp = getCustDisplay(r.cust);
+                                          return (
+                                            <button
+                                              key={r.cust.id}
+                                              onClick={() =>
+                                                r.cust.id === '__GROUP__'
+                                                  ? setKhataTab('group')
+                                                  : setSelectedCustomerId(r.cust.id)
+                                              }
+                                              style={{
+                                                background: t.inputBg,
+                                                border: '1px solid rgba(16, 185, 129, 0.25)',
+                                                borderRadius: '6px',
+                                                padding: '4px 6px',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                                cursor: 'pointer',
+                                                textAlign: 'left',
+                                              }}
+                                            >
+                                              <span style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {disp.primary}
+                                              </span>
+                                              <span style={{ fontSize: '10px', fontWeight: 900, color: '#34d399', flexShrink: 0 }}>
+                                                +₹{r.net.toLocaleString('en-IN')}
+                                              </span>
+                                            </button>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+
+                                    {/* RIGHT BOX: LOSS */}
+                                    <div
+                                      style={{
+                                        background: 'rgba(244, 63, 94, 0.08)',
+                                        border: '1px solid rgba(244, 63, 94, 0.45)',
+                                        borderRadius: '10px',
+                                        padding: '7px',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '4px',
+                                        maxHeight: '145px',
+                                        overflowY: 'auto',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#fb7185', display: 'flex', justifyContent: 'space-between' }}>
+                                        <span>📉 LOSS ({lossRows.length})</span>
+                                        <span>-₹{Math.abs(lossBoxTotal).toLocaleString('en-IN')}</span>
+                                      </div>
+                                      {lossRows.length === 0 ? (
+                                        <div style={{ fontSize: '10px', color: t.textMuted, padding: '8px 0', textAlign: 'center' }}>
+                                          कोई Loss नहीं
+                                        </div>
+                                      ) : (
+                                        lossRows.map((r) => {
+                                          const disp = getCustDisplay(r.cust);
+                                          return (
+                                            <button
+                                              key={r.cust.id}
+                                              onClick={() =>
+                                                r.cust.id === '__GROUP__'
+                                                  ? setKhataTab('group')
+                                                  : setSelectedCustomerId(r.cust.id)
+                                              }
+                                              style={{
+                                                background: t.inputBg,
+                                                border: '1px solid rgba(244, 63, 94, 0.3)',
+                                                borderRadius: '6px',
+                                                padding: '4px 6px',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                                cursor: 'pointer',
+                                                textAlign: 'left',
+                                              }}
+                                            >
+                                              <span style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {disp.primary}
+                                              </span>
+                                              <span style={{ fontSize: '10px', fontWeight: 900, color: '#fb7185', flexShrink: 0 }}>
+                                                -₹{Math.abs(r.net).toLocaleString('en-IN')}
+                                              </span>
+                                            </button>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
 
                               {/* Game-wise Customer Loss & Jodi List */}
                               <div
