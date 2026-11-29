@@ -1264,18 +1264,40 @@ export default function App() {
   const [khataPayAmt, setKhataPayAmt] = useState('');
   const [khataPayNote, setKhataPayNote] = useState('');
   const khataImportRef = useRef(null);
-  // Google Drive auto-backup status
+  // Google Drive & OneDrive auto-backup status
   const [driveStatus, setDriveStatus] = useState(() => {
     try {
       const raw = window.SunnyNativeBridge?.getDriveStatus?.();
       return raw ? JSON.parse(raw) : { connected: false, account: '' };
     } catch { return { connected: false, account: '' }; }
   });
-  // Listen for Drive status changes from native
+  const [oneDriveStatus, setOneDriveStatus] = useState(() => {
+    try {
+      const raw = window.SunnyNativeBridge?.getOneDriveStatus?.();
+      return raw ? JSON.parse(raw) : { connected: false, account: '', clientId: '' };
+    } catch { return { connected: false, account: '', clientId: '' }; }
+  });
+  const [oneDriveClientIdInput, setOneDriveClientIdInput] = useState(() => oneDriveStatus.clientId || '');
+  const [oneDriveCodePrompt, setOneDriveCodePrompt] = useState(null);
+  // Listen for Drive / OneDrive status changes from native
   useEffect(() => {
     window.onDriveStatusChanged = (status) => setDriveStatus(status);
+    window.onOneDriveStatusChanged = (status) => {
+      setOneDriveStatus(status);
+      if (status?.connected) setOneDriveCodePrompt(null);
+    };
+    window.onOneDriveDeviceCode = (code, url) => {
+      setOneDriveCodePrompt({ code, url });
+      navigator.clipboard?.writeText(code).catch(() => {});
+      showToast(`OneDrive Code copied: ${code}`);
+    };
     window.showSunnyToast = (msg) => showToast(msg);
-    return () => { delete window.onDriveStatusChanged; delete window.showSunnyToast; };
+    return () => {
+      delete window.onDriveStatusChanged;
+      delete window.onOneDriveStatusChanged;
+      delete window.onOneDriveDeviceCode;
+      delete window.showSunnyToast;
+    };
   }, []);
 
   // Handle Android system back button / back gesture so it goes to previous screen instead of exiting app
@@ -8302,7 +8324,7 @@ export default function App() {
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                   <div>
                                     <div style={{ fontSize: '11px', fontWeight: 800, color: driveStatus.connected ? '#34d399' : '#a78bfa' }}>
-                                      Google Drive Auto-Backup (6 AM)
+                                      Google Drive Auto-Backup (5:30 AM)
                                     </div>
                                     <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
                                       {driveStatus.connected ? `Connected: ${driveStatus.account}` : 'Connect once for daily 5:30 AM backup'}
@@ -8345,6 +8367,97 @@ export default function App() {
                                     </button>
                                   </div>
                                 </div>
+                              </div>
+                            )}
+
+                            {window.SunnyNativeBridge?.getOneDriveStatus && (
+                              <div style={{
+                                background: oneDriveStatus.connected
+                                  ? 'rgba(16, 185, 129, 0.10)'
+                                  : 'rgba(56, 189, 248, 0.10)',
+                                border: `1px solid ${oneDriveStatus.connected ? 'rgba(16,185,129,0.4)' : 'rgba(56,189,248,0.4)'}`,
+                                borderRadius: '10px',
+                                padding: '8px 10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <div>
+                                    <div style={{ fontSize: '11px', fontWeight: 800, color: oneDriveStatus.connected ? '#34d399' : '#38bdf8' }}>
+                                      OneDrive Auto-Backup (5:30 AM)
+                                    </div>
+                                    <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
+                                      {oneDriveStatus.connected ? `Connected: ${oneDriveStatus.account}` : 'Microsoft OneDrive (Azure Client ID)'}
+                                    </div>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: '5px' }}>
+                                    {oneDriveStatus.connected && (
+                                      <button
+                                        onClick={() => window.SunnyNativeBridge.triggerOneDriveBackupNow()}
+                                        style={{
+                                          background: 'rgba(16,185,129,0.2)',
+                                          border: '1px solid rgba(16,185,129,0.5)',
+                                          color: '#34d399',
+                                          borderRadius: '7px',
+                                          padding: '4px 8px',
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        Now
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => {
+                                        if (oneDriveStatus.connected) {
+                                          window.SunnyNativeBridge.disconnectOneDrive();
+                                        } else {
+                                          if (!oneDriveClientIdInput.trim()) {
+                                            showToast('पहले OneDrive Azure Client ID डालें');
+                                            return;
+                                          }
+                                          window.SunnyNativeBridge.connectOneDrive(oneDriveClientIdInput.trim());
+                                        }
+                                      }}
+                                      style={{
+                                        background: oneDriveStatus.connected ? 'rgba(239,68,68,0.15)' : 'rgba(56,189,248,0.2)',
+                                        border: `1px solid ${oneDriveStatus.connected ? 'rgba(239,68,68,0.4)' : 'rgba(56,189,248,0.5)'}`,
+                                        color: oneDriveStatus.connected ? '#f87171' : '#38bdf8',
+                                        borderRadius: '7px',
+                                        padding: '4px 9px',
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {oneDriveStatus.connected ? 'Disconnect' : 'Connect'}
+                                    </button>
+                                  </div>
+                                </div>
+                                {!oneDriveStatus.connected && (
+                                  <input
+                                    type="text"
+                                    value={oneDriveClientIdInput}
+                                    onChange={(e) => setOneDriveClientIdInput(e.target.value)}
+                                    placeholder="Microsoft Azure App Client ID डालें..."
+                                    style={{
+                                      width: '100%',
+                                      background: t.frameBg,
+                                      border: `1px solid ${t.cardBorder}`,
+                                      borderRadius: '7px',
+                                      padding: '5px 8px',
+                                      fontSize: '11px',
+                                      color: t.textPrimary,
+                                    }}
+                                  />
+                                )}
+                                {oneDriveCodePrompt && !oneDriveStatus.connected && (
+                                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#fbbf24' }}>
+                                    Code: {oneDriveCodePrompt.code} (Copied! Open {oneDriveCodePrompt.url})
+                                  </div>
+                                )}
                               </div>
                             )}
 

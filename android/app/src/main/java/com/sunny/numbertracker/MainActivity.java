@@ -401,6 +401,76 @@ public class MainActivity extends BridgeActivity {
                 }
             }).start();
         }
+
+        @JavascriptInterface
+        public String getOneDriveStatus() {
+            return OneDriveUploader.getStatusJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void connectOneDrive(String clientId) {
+            new Thread(() -> {
+                try {
+                    JSONObject dc = OneDriveUploader.startDeviceCode(MainActivity.this, clientId);
+                    String userCode = dc.optString("user_code", "");
+                    String verifyUrl = dc.optString("verification_uri", "https://microsoft.com/devicelogin");
+                    String deviceCode = dc.optString("device_code", "");
+                    int interval = dc.optInt("interval", 5);
+                    int expiresIn = dc.optInt("expires_in", 300);
+
+                    runOnUiThread(() -> {
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            String js = "window.onOneDriveDeviceCode && window.onOneDriveDeviceCode("
+                                    + JSONObject.quote(userCode) + "," + JSONObject.quote(verifyUrl) + ");";
+                            getBridge().getWebView().evaluateJavascript(js, null);
+                        }
+                        try {
+                            Intent browserIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(verifyUrl));
+                            startActivity(browserIntent);
+                        } catch (Exception ignored) {}
+                    });
+
+                    boolean ok = OneDriveUploader.pollForToken(MainActivity.this, clientId.trim(), deviceCode, interval, expiresIn);
+                    if (ok) {
+                        notifyOneDriveStatusToWeb();
+                        showToastJs("✅ OneDrive जुड़ गया! रोज़ 5:30 AM पर auto-backup होगा।");
+                    } else {
+                        showToastJs("⚠️ OneDrive login समय समाप्त — दोबारा कोशिश करें");
+                    }
+                } catch (Exception e) {
+                    showToastJs("❌ OneDrive error: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void disconnectOneDrive() {
+            OneDriveUploader.clearAccount(MainActivity.this);
+            notifyOneDriveStatusToWeb();
+            showToastJs("OneDrive Disconnected");
+        }
+
+        @JavascriptInterface
+        public void triggerOneDriveBackupNow() {
+            new Thread(() -> {
+                try {
+                    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                    String snapshot = prefs.getString("khata_snapshot_json", null);
+                    if (snapshot == null || snapshot.isEmpty()) {
+                        showToastJs("कोई डेटा नहीं — पहले कुछ एंट्री जोड़ें");
+                        return;
+                    }
+                    String today = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                            java.util.Locale.getDefault()).format(new java.util.Date());
+                    String fileName = "sunny-khata-backup-" + today + ".json";
+                    byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    OneDriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    showToastJs("✅ OneDrive में बैकअप हो गया!");
+                } catch (Exception e) {
+                    showToastJs("❌ OneDrive Backup Failed: " + e.getMessage());
+                }
+            }).start();
+        }
     }
 
     private static final int REQ_PICK_ACCOUNT = 7001;
@@ -445,6 +515,14 @@ public class MainActivity extends BridgeActivity {
         WebView wv = getBridge().getWebView();
         String status = getDriveStatusJson();
         String js = "window.onDriveStatusChanged && window.onDriveStatusChanged(" + status + ");";
+        wv.post(() -> wv.evaluateJavascript(js, null));
+    }
+
+    private void notifyOneDriveStatusToWeb() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView wv = getBridge().getWebView();
+        String status = OneDriveUploader.getStatusJson(this);
+        String js = "window.onOneDriveStatusChanged && window.onOneDriveStatusChanged(" + status + ");";
         wv.post(() -> wv.evaluateJavascript(js, null));
     }
 

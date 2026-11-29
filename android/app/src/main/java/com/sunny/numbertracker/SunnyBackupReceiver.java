@@ -97,16 +97,36 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         // 1. Save locally to Documents/SunnyTrackerBackup/ (always)
         saveLocal(context, fileName, data);
 
-        // 2. Upload to Google Drive if account is connected
+        // 2. Upload to Google Drive and/or OneDrive if connected
         String driveAccount = DriveUploader.getStoredAccount(context);
-        if (driveAccount == null || driveAccount.isEmpty()) {
-            // No Drive account connected — notify user to connect once
+        boolean hasGoogle = driveAccount != null && !driveAccount.isEmpty();
+        boolean hasOneDrive = OneDriveUploader.isConnected(context);
+
+        if (!hasGoogle && !hasOneDrive) {
+            // No cloud drive connected — notify user to connect once
             showNotif(context, NOTIF_WARN_ID,
-                    "☁️ Google Drive कनेक्ट करें",
-                    "ऐप खोलें → Settings → 'Google Drive जोड़ें' — एक बार करने के बाद हमेशा Auto होगा",
+                    "☁️ Google Drive / OneDrive कनेक्ट करें",
+                    "ऐप खोलें → Customer Khata → Settings से Drive जोड़ें — रोज़ 5:30 AM पर Auto Backup होगा",
                     true);
             return;
         }
+
+        if (hasOneDrive) {
+            try {
+                OneDriveUploader.uploadBackup(context, fileName, data);
+                showNotif(context, NOTIF_OK_ID + 1,
+                        "✅ बैकअप OneDrive में Save हो गया",
+                        "फ़ाइल: " + fileName + " | OneDrive: SunnyTrackerBackup/",
+                        false);
+            } catch (Exception e) {
+                showNotif(context, NOTIF_WARN_ID + 1,
+                        "⚠️ OneDrive Upload Failed",
+                        "Local backup safe है। Error: " + e.getMessage(),
+                        false);
+            }
+        }
+
+        if (!hasGoogle) return;
 
         try {
             DriveUploader.uploadBackup(context, fileName, data);
