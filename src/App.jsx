@@ -2947,6 +2947,23 @@ export default function App() {
           if (cSale > 0 && cSale - cPay < 0) {
             riskReasons.push(`Loss (-₹${Math.abs(cSale - cPay).toLocaleString('en-IN')})`);
           }
+          // Single-Game Sniper check (e.g., plays >=80% in only GB, GL, or DS)
+          if (riskReasons.length === 0) {
+            const catCounts = {};
+            let totalCustSlips = 0;
+            (customerBatchesRef.current || []).forEach((b) => {
+              if (b.customerId === finalCustId && b.category) {
+                catCounts[b.category] = (catCounts[b.category] || 0) + 1;
+                totalCustSlips += 1;
+              }
+            });
+            if (totalCustSlips >= 3) {
+              const topEntry = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0];
+              if (topEntry && topEntry[1] / totalCustSlips >= 0.8) {
+                riskReasons.push(`${topEntry[0]}-Only Sniper`);
+              }
+            }
+          }
         }
       }
       const isRiskPass = riskReasons.length > 0 && !existingCust?.forceSafe;
@@ -10632,6 +10649,11 @@ export default function App() {
                           <div style={{ fontSize: '17px', fontWeight: 900, color: '#fbbf24', marginTop: '1px' }}>
                             ₹{totalRiskAmt.toLocaleString('en-IN')}
                           </div>
+                          {totalRiskAmt > 0 && (
+                            <div style={{ fontSize: '10px', fontWeight: 800, color: '#34d399', marginTop: '2px' }}>
+                              10% Comm: +₹{Math.round(totalRiskAmt * 0.1).toLocaleString('en-IN')} • 90% Payable: ₹{Math.round(totalRiskAmt * 0.9).toLocaleString('en-IN')}
+                            </div>
+                          )}
                         </div>
                         {combinedNums.length > 0 && (
                           <button
