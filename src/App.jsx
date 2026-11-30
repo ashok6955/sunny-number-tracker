@@ -1295,6 +1295,24 @@ export default function App() {
   const [oneDriveClientIdInput, setOneDriveClientIdInput] = useState(() => oneDriveStatus.clientId || '');
   const [oneDriveCodePrompt, setOneDriveCodePrompt] = useState(null);
   const [cloudBackupMsg, setCloudBackupMsg] = useState('');
+  const [backupHistory, setBackupHistory] = useState(() => {
+    try {
+      const raw = window.SunnyNativeBridge?.getBackupHistory?.();
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  });
+  const refreshBackupHistory = () => {
+    try {
+      const raw = window.SunnyNativeBridge?.getBackupHistory?.();
+      const arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr)) setBackupHistory(arr);
+    } catch {
+      // ignore
+    }
+  };
   // Listen for Drive / OneDrive status changes from native
   useEffect(() => {
     window.onDriveStatusChanged = (status) => setDriveStatus(status);
@@ -1309,6 +1327,7 @@ export default function App() {
     };
     window.onCloudBackupResult = (_ok, msg) => {
       setCloudBackupMsg(msg || '');
+      refreshBackupHistory();
     };
     window.showSunnyToast = (msg) => showToast(msg);
     return () => {
@@ -1402,6 +1421,7 @@ export default function App() {
   );
   const [syncStatus, setSyncStatus] = useState('off'); // 'off' | 'connecting' | 'live' | 'error'
   const [connectedCount, setConnectedCount] = useState(1);
+  const [connectedPeers, setConnectedPeers] = useState([]);
   const [lastSyncTime, setLastSyncTime] = useState('');
   const peersRef = useRef(new Map());
   const [deviceId] = useState(() => {
@@ -1412,6 +1432,28 @@ export default function App() {
     }
     return id;
   });
+  const [deviceName, setDeviceName] = useState(() => {
+    const saved = localStorage.getItem('sunny_tracker_device_name_v1');
+    if (saved && saved.trim()) return saved.trim();
+    try {
+      const info = JSON.parse(window.SunnyNativeBridge?.getDeviceInfo?.() || '{}');
+      if (info.model) return String(info.model).trim();
+    } catch {
+      // ignore
+    }
+    return 'Phone';
+  });
+  const deviceNameRef = useRef(deviceName);
+  useEffect(() => {
+    deviceNameRef.current = deviceName;
+    try {
+      if (deviceName && deviceName.trim()) {
+        localStorage.setItem('sunny_tracker_device_name_v1', deviceName.trim());
+      }
+    } catch {
+      // ignore
+    }
+  }, [deviceName]);
   const deletedIdsRef = useRef((() => {
     try {
       const raw = localStorage.getItem('sunny_tracker_deleted_ids_v1');
@@ -1631,16 +1673,37 @@ export default function App() {
     if (!payload) return false;
     if (payload.senderId) {
       const msgTs = Number(payload.sentAt) || Date.now();
-      const prevTs = peersRef.current.get(payload.senderId) || 0;
-      if (msgTs > prevTs) {
-        peersRef.current.set(payload.senderId, msgTs);
+      const prevInfo = peersRef.current.get(payload.senderId);
+      const prevTs = typeof prevInfo === 'number' ? prevInfo : (prevInfo?.ts || 0);
+      if (msgTs >= prevTs) {
+        peersRef.current.set(payload.senderId, {
+          id: payload.senderId,
+          name: payload.senderName || (typeof prevInfo === 'object' ? prevInfo?.name : '') || payload.senderId,
+          ts: msgTs,
+          entriesCount: typeof payload.entriesCount === 'number' ? payload.entriesCount : (typeof prevInfo === 'object' ? prevInfo?.entriesCount : undefined),
+          grandTotal: typeof payload.grandTotal === 'number' ? payload.grandTotal : (typeof prevInfo === 'object' ? prevInfo?.grandTotal : undefined),
+        });
       }
       const now = Date.now();
       let active = 1; // include self
-      for (const [pid, ts] of peersRef.current.entries()) {
+      const list = [];
+      for (const [pid, info] of peersRef.current.entries()) {
+        const ts = typeof info === 'number' ? info : (info?.ts || 0);
         if (pid !== deviceId && now - ts < 120000) active++;
+        if (pid !== deviceId) {
+          list.push({
+            id: pid,
+            name: (typeof info === 'object' ? info?.name : '') || pid,
+            ts,
+            online: now - ts < 120000,
+            entriesCount: typeof info === 'object' ? info?.entriesCount : undefined,
+            grandTotal: typeof info === 'object' ? info?.grandTotal : undefined,
+          });
+        }
       }
+      list.sort((a, b) => b.ts - a.ts);
       setConnectedCount(active);
+      setConnectedPeers(list);
     }
     if (payload.type === 'SUNNY_PING_V1' && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
       const localList = entriesRef.current || [];
@@ -1924,7 +1987,7 @@ export default function App() {
         const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
         mqttClientRef.current.publish(
           `${cleanSyncTopic}/dev/${deviceId}`,
-          JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
+          JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, senderName: deviceNameRef.current || 'Phone', entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
           { retain: true, qos: 0 }
         );
         mqttClientRef.current.subscribe([
@@ -2025,7 +2088,7 @@ export default function App() {
           const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
           mqttClientRef.current.publish(
             `${cleanSyncTopic}/dev/${deviceId}`,
-            JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
+            JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, senderName: deviceNameRef.current || 'Phone', entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
             { retain: true, qos: 0 }
           );
           setSyncStatus('live');
@@ -6903,6 +6966,131 @@ export default function App() {
                         Sync Now
                       </button>
                     </div>
+
+                    {/* This Phone Name + Connected Phones List */}
+                    <div
+                      style={{
+                        borderTop: `1px solid ${t.cardBorder}`,
+                        paddingTop: '10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ fontSize: '11px', fontWeight: 800, color: t.accentText }}>
+                        📱 This Phone Name (Apne Phone Ka Naam)
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          value={deviceName}
+                          onChange={(e) => setDeviceName(e.target.value)}
+                          placeholder="e.g. Main Phone / Ashok OneDrive"
+                          style={{
+                            flex: 1,
+                            background: t.cardBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '8px',
+                            padding: '8px 10px',
+                            color: t.textPrimary,
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            outline: 'none',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pullSyncHistory(false);
+                            showToast(`Saved phone name: ${deviceName}`);
+                          }}
+                          style={{
+                            background: 'rgba(16, 185, 129, 0.18)',
+                            border: '1px solid rgba(16, 185, 129, 0.45)',
+                            color: '#34d399',
+                            borderRadius: '8px',
+                            padding: '8px 10px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                      <div style={{ fontSize: '10px', color: t.textSecondary }}>
+                        ID: <strong>{deviceId}</strong>
+                      </div>
+
+                      <div style={{ fontSize: '11px', fontWeight: 800, color: '#6ee7b7', marginTop: '4px' }}>
+                        🔗 Connected Phones ({1 + connectedPeers.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                        <div
+                          style={{
+                            background: t.cardBg,
+                            border: '1px solid rgba(16, 185, 129, 0.4)',
+                            borderRadius: '8px',
+                            padding: '7px 10px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '11px',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 800, color: '#34d399' }}>
+                              🟢 {deviceName || 'This Phone'} (This Phone)
+                            </div>
+                            <div style={{ fontSize: '10px', color: t.textSecondary }}>{deviceId}</div>
+                          </div>
+                          <div style={{ textAlign: 'right', fontSize: '10px', color: t.textPrimary, fontWeight: 700 }}>
+                            {entries.length} items
+                          </div>
+                        </div>
+
+                        {connectedPeers.length === 0 ? (
+                          <div style={{ fontSize: '10.5px', color: t.textSecondary, padding: '4px 2px' }}>
+                            No other phone detected yet. Tap "Sync Now" on all phones.
+                          </div>
+                        ) : (
+                          connectedPeers.map((p) => (
+                            <div
+                              key={p.id}
+                              style={{
+                                background: t.cardBg,
+                                border: `1px solid ${p.online ? 'rgba(16, 185, 129, 0.35)' : t.cardBorder}`,
+                                borderRadius: '8px',
+                                padding: '7px 10px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: '11px',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 800, color: t.textPrimary }}>
+                                  {p.online ? '🟢' : '🟡'} {p.name}
+                                </div>
+                                <div style={{ fontSize: '10px', color: t.textSecondary }}>
+                                  {p.id} • {new Date(p.ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right', fontSize: '10px', color: t.textSecondary }}>
+                                {typeof p.entriesCount === 'number' ? (
+                                  <>
+                                    <div style={{ fontWeight: 700, color: t.textPrimary }}>{p.entriesCount} items</div>
+                                    <div>₹{(p.grandTotal || 0).toLocaleString('en-IN')}</div>
+                                  </>
+                                ) : (
+                                  <span>{p.online ? 'Online' : 'Idle'}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </>
               ) : toolsView === 'daily_report' ? (
@@ -7023,13 +7211,14 @@ export default function App() {
                   });
                   const playedInAbsentGameCount = Math.max(0, customers.length - filteredAbsentList.length);
 
-                  // 6-Game Breakdown for activeDateKey
+                  // 6-Game Breakdown for activeDateKey (combines customerBatches + plHistory so yesterday/past sheet totals are never missed!)
                   const gameBreakdown = CATEGORIES.map((cat) => {
                     const gBatches = dayBatches.filter((b) => b.category === cat);
                     const uniqueCusts = new Set(
                       gBatches.filter((b) => b.customerId && b.customerId !== '__GROUP__').map((b) => b.customerId)
                     );
                     const resInfo = dayResultMap.get(cat);
+                    const savedPlRec = plHistory.find((h) => h.dateKey === activeDateKey && h.category === cat);
                     let gSale = 0;
                     let gPayout = 0;
                     gBatches.forEach((b) => {
@@ -7044,20 +7233,24 @@ export default function App() {
                         gPayout += Math.round(hitAmt * mult);
                       }
                     });
+                    const finalSale = Math.max(gSale, savedPlRec ? Number(savedPlRec.totalSale) || 0 : 0);
+                    const finalPayout = Math.max(gPayout, savedPlRec ? Number(savedPlRec.payout) || 0 : 0);
+                    const finalResNum = resInfo?.resultNum || savedPlRec?.resultNum || null;
+                    const finalNet = finalResNum ? finalSale - finalPayout : null;
                     return {
                       cat,
                       custCount: uniqueCusts.size,
                       slipCount: gBatches.length,
-                      sale: gSale,
-                      resNum: resInfo?.resultNum || null,
-                      payout: gPayout,
-                      net: resInfo ? gSale - gPayout : null,
+                      sale: finalSale,
+                      resNum: finalResNum,
+                      payout: finalPayout,
+                      net: finalNet,
                     };
                   });
 
-                  const totalDaySale = playedRows.reduce((s, r) => s + r.sale, 0);
-                  const totalDayDeclared = playedRows.reduce((s, r) => s + r.declaredSale, 0);
-                  const totalDayPayout = playedRows.reduce((s, r) => s + r.payout, 0);
+                  const totalDaySale = gameBreakdown.reduce((s, g) => s + g.sale, 0);
+                  const totalDayDeclared = gameBreakdown.reduce((s, g) => s + (g.resNum ? g.sale : 0), 0);
+                  const totalDayPayout = gameBreakdown.reduce((s, g) => s + g.payout, 0);
                   const totalDayNet = totalDayDeclared - totalDayPayout;
                   const winnersCount = playedRows.filter((r) => r.declaredSale > 0 && r.net < 0).length;
                   const losersCount = playedRows.filter((r) => r.declaredSale > 0 && r.net >= 0).length;
@@ -7137,7 +7330,11 @@ export default function App() {
                         {allDateKeys.map((dk) => {
                           const active = activeDateKey === dk;
                           const label =
-                            dk === todayKey ? 'Today' : dk === yesterdayKey ? 'Yesterday' : dk;
+                            dk === todayKey
+                              ? `Today (${dk.slice(5)})`
+                              : dk === yesterdayKey
+                                ? `Yesterday • Kal ka Hisab (${dk.slice(5)})`
+                                : dk;
                           return (
                             <button
                               key={dk}
@@ -7179,10 +7376,10 @@ export default function App() {
                           }}
                         >
                           <div style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700 }}>
-                            Sale ₹{totalDaySale.toLocaleString('en-IN')} • Hit ₹{totalDayPayout.toLocaleString('en-IN')}
+                            Sale ₹{totalDaySale.toLocaleString('en-IN')} • Bhugtan ₹{totalDayPayout.toLocaleString('en-IN')}
                           </div>
                           <div style={{ fontSize: '14px', fontWeight: 900, color: totalDayNet >= 0 ? '#34d399' : '#fb7185', marginTop: '2px' }}>
-                            {totalDayNet >= 0 ? `+₹${totalDayNet.toLocaleString('en-IN')} PROFIT` : `-₹${Math.abs(totalDayNet).toLocaleString('en-IN')} LOSS`}
+                            {totalDayNet >= 0 ? `Bachat: +₹${totalDayNet.toLocaleString('en-IN')}` : `Loss: -₹${Math.abs(totalDayNet).toLocaleString('en-IN')}`}
                           </div>
                         </div>
                       </div>
@@ -8816,6 +9013,87 @@ export default function App() {
                               </div>
                             )}
 
+                            {/* Backup History (Gaya ya Nahi) */}
+                            {window.SunnyNativeBridge?.getBackupHistory && (
+                              <div
+                                style={{
+                                  background: t.inputBg,
+                                  border: `1px solid ${t.cardBorder}`,
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '6px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
+                                    📋 Backup History (Gaya ya Nahi)
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={refreshBackupHistory}
+                                    style={{
+                                      background: 'transparent',
+                                      border: `1px solid ${t.cardBorder}`,
+                                      color: t.textSecondary,
+                                      borderRadius: '6px',
+                                      padding: '2px 7px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ↻ Refresh
+                                  </button>
+                                </div>
+                                <div style={{ fontSize: '9.5px', color: t.textSecondary }}>
+                                  Auto-backup runs at 5:30 AM. If phone is off at 4 AM, it auto-sends as soon as phone turns ON after 5:30 AM.
+                                </div>
+                                {backupHistory.length === 0 ? (
+                                  <div style={{ fontSize: '10.5px', color: t.textMuted, padding: '2px 0' }}>
+                                    No backup attempts recorded yet. Tap "Backup Now" to test.
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '140px', overflowY: 'auto' }}>
+                                    {backupHistory.slice(0, 10).map((bh, idx) => {
+                                      const ok = bh.status === 'Success';
+                                      return (
+                                        <div
+                                          key={`${bh.ts}_${idx}`}
+                                          style={{
+                                            background: t.cardBg,
+                                            border: `1px solid ${ok ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.4)'}`,
+                                            borderRadius: '7px',
+                                            padding: '5px 8px',
+                                            fontSize: '10px',
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            gap: '6px',
+                                          }}
+                                        >
+                                          <div style={{ minWidth: 0 }}>
+                                            <div style={{ fontWeight: 800, color: ok ? '#34d399' : '#fb7185' }}>
+                                              {ok ? '✅' : '❌'} {bh.target} • {bh.status} ({bh.trigger})
+                                            </div>
+                                            {bh.detail && (
+                                              <div style={{ fontSize: '9.5px', color: t.textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                {bh.detail}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <div style={{ fontSize: '9.5px', color: t.textSecondary, flexShrink: 0, fontWeight: 700 }}>
+                                            {bh.timeStr}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
                             <div
                               style={{
                                 background: t.inputBg,
@@ -8966,6 +9244,48 @@ export default function App() {
                               <div style={{ fontSize: '9px', fontWeight: 700, color: k.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k.sub}</div>
                             </button>
                           ))}
+                        </div>
+
+                        {/* Separate Profit & Loss Customer Split Buttons */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setKhataTab('profit_cust')}
+                            style={{
+                              background: khataTab === 'profit_cust' ? 'rgba(16, 185, 129, 0.28)' : 'rgba(16, 185, 129, 0.10)',
+                              border: `1.5px solid ${khataTab === 'profit_cust' ? '#10b981' : 'rgba(16, 185, 129, 0.35)'}`,
+                              borderRadius: '10px',
+                              padding: '7px 8px',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#34d399' }}>
+                              📈 Profit Customers ({profitCustList.length})
+                            </div>
+                            <div style={{ fontSize: '9.5px', color: t.textSecondary, marginTop: '1px' }}>
+                              Alag Profit List • +₹{profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKhataTab('loss_cust')}
+                            style={{
+                              background: khataTab === 'loss_cust' ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.10)',
+                              border: `1.5px solid ${khataTab === 'loss_cust' ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}`,
+                              borderRadius: '10px',
+                              padding: '7px 8px',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#fb7185' }}>
+                              📉 Loss Customers ({lossCustList.length})
+                            </div>
+                            <div style={{ fontSize: '9.5px', color: t.textSecondary, marginTop: '1px' }}>
+                              Alag Loss List • -₹{Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}
+                            </div>
+                          </button>
                         </div>
 
                         {/* Game Filter Bar (Filter players by DB, SG, FD, GB, GL, DS) */}

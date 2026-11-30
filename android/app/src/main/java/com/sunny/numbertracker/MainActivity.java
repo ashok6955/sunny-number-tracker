@@ -294,6 +294,22 @@ public class MainActivity extends BridgeActivity {
                     .apply();
         }
 
+        @JavascriptInterface
+        public String getDeviceInfo() {
+            try {
+                String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+                String mod = Build.MODEL != null ? Build.MODEL.trim() : "Android";
+                String full = mod.toLowerCase().startsWith(mfg.toLowerCase()) ? mod : (mfg + " " + mod).trim();
+                JSONObject obj = new JSONObject();
+                obj.put("model", full);
+                obj.put("manufacturer", mfg);
+                obj.put("rawModel", mod);
+                return obj.toString();
+            } catch (Exception e) {
+                return "{\"model\":\"Android Phone\"}";
+            }
+        }
+
         /**
          * JS can read the auto-backup schedule setting.
          * Returns JSON: {"enabled":true,"hour":6,"min":0}
@@ -393,9 +409,11 @@ public class MainActivity extends BridgeActivity {
                 byte[] data = snap.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 try {
                     DriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    SunnyBackupReceiver.recordBackupHistory(MainActivity.this, "Google Drive", "Manual", true, "Uploaded " + fileName + " (" + (data.length / 1024) + " KB)");
                     notifyCloudBackupResult(true, "✅ Backup saved to Google Drive (" + fileName + ")");
                     showToastJs("✅ Backup saved to Google Drive!");
                 } catch (Exception e) {
+                    SunnyBackupReceiver.recordBackupHistory(MainActivity.this, "Google Drive", "Manual", false, e.getMessage());
                     notifyCloudBackupResult(false, "❌ Google Drive failed: " + e.getMessage());
                     showToastJs("❌ Upload failed: " + e.getMessage());
                 }
@@ -484,13 +502,21 @@ public class MainActivity extends BridgeActivity {
                     String fileName = "sunny-khata-backup.json";
                     byte[] data = snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     OneDriveUploader.uploadBackup(MainActivity.this, fileName, data);
+                    SunnyBackupReceiver.recordBackupHistory(MainActivity.this, "OneDrive", "Manual", true, "Uploaded " + fileName + " (" + (data.length / 1024) + " KB)");
                     notifyCloudBackupResult(true, "✅ Backup saved to OneDrive (" + fileName + ")");
                     showToastJs("✅ Backup saved to OneDrive!");
                 } catch (Exception e) {
+                    SunnyBackupReceiver.recordBackupHistory(MainActivity.this, "OneDrive", "Manual", false, e.getMessage());
                     notifyCloudBackupResult(false, "❌ OneDrive Backup Failed: " + e.getMessage());
                     showToastJs("❌ OneDrive Backup Failed: " + e.getMessage());
                 }
             }).start();
+        }
+
+        @JavascriptInterface
+        public String getBackupHistory() {
+            return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .getString("backup_history_json", "[]");
         }
     }
 
@@ -604,8 +630,9 @@ public class MainActivity extends BridgeActivity {
             registerReceiver(clipReceiver, filter);
         }
         handleIncomingIntent(getIntent());
-        // Schedule daily 6 AM auto-backup (safe to call repeatedly — always overwrites)
+        // Schedule daily 5:30 AM auto-backup & catch up if phone was off at 5:30 AM
         SunnyBackupReceiver.scheduleNextAlarm(this);
+        SunnyBackupReceiver.triggerCatchUpIfMissed(this, "App Open Catch-up");
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
