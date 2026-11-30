@@ -2914,6 +2914,47 @@ export default function App() {
         return next;
       });
 
+      // Auto Risk-Shield check: detect New, 15+ day Gap, or Loss/Tagged customers automatically
+      const riskReasons = [];
+      if (!existingCust) {
+        riskReasons.push('New Customer');
+      } else if (!existingCust.forceSafe) {
+        if (existingCust.forcePass || existingCust.manualTier === 'loss') {
+          riskReasons.push('Loss / Tagged');
+        }
+        const prevActiveTs = Number(existingCust.lastActiveAt || 0);
+        if (prevActiveTs > 0) {
+          const gapDays = Math.floor((now - prevActiveTs) / 86400000);
+          if (gapDays >= 15) riskReasons.push(`${gapDays}d Gap`);
+        }
+        if (riskReasons.length === 0) {
+          // Quick net check across declared batches
+          const resLookup = new Map();
+          (plHistoryRef.current || []).forEach((h) => {
+            if (h?.dateKey && h?.category) resLookup.set(`${h.dateKey}_${h.category}`, h);
+          });
+          let cSale = 0;
+          let cPay = 0;
+          const effMult = existingCust.ratePer10 ? Number(existingCust.ratePer10) / 10 : (Number(jodiRatePer10) || 950) / 10;
+          (customerBatchesRef.current || []).forEach((b) => {
+            if (b.customerId !== finalCustId) return;
+            const r = resLookup.get(`${b.dateKey}_${b.category}`);
+            if (!r?.resultNum) return;
+            cSale += Number(b.total) || 0;
+            const hit = (b.items || []).reduce((s, it) => (it.number === r.resultNum ? s + (Number(it.amount) || 0) : s), 0);
+            cPay += Math.round(hit * (existingCust.ratePer10 ? effMult : Number(r.rateMult) || effMult));
+          });
+          if (cSale > 0 && cSale - cPay < 0) {
+            riskReasons.push(`Loss (-₹${Math.abs(cSale - cPay).toLocaleString('en-IN')})`);
+          }
+        }
+      }
+      const isRiskPass = riskReasons.length > 0 && !existingCust?.forceSafe;
+      const riskReasonStr = riskReasons.join(' • ');
+      if (isRiskPass) {
+        setTimeout(() => showToast(`🛡️ AAGE PASS: ${finalCustName} (${riskReasonStr})`), 150);
+      }
+
       const newCustBatches = committedBatchIds.map(({ cat, batchId }) => ({
         id: `cb-${batchId}`,
         batchId,
@@ -2926,6 +2967,8 @@ export default function App() {
         items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
         total: singleCatTotal,
         rawText: cleanSrc,
+        isRiskPass,
+        riskReason: riskReasonStr,
         createdAt: now,
       }));
       setCustomerBatches((prev) => [...newCustBatches, ...prev]);
@@ -5431,6 +5474,51 @@ export default function App() {
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
                               Game-wise Absent Customers • Inactive Days
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
+                        onClick={() => setToolsView('aage_pass')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#f59e0b',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            🛡️
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Aage Pass List (Risk Shield)
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Loss / Gap / New Customers • 1-Click Copy &amp; Forward
                             </div>
                           </div>
                         </div>
@@ -8507,6 +8595,48 @@ export default function App() {
                           })}
                         </div>
 
+                        {/* Risk Shield Control (Auto / Always Pass / Keep Safe) */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>🛡️ Risk Shield:</span>
+                          {[
+                            { mode: 'auto', label: 'Auto (Loss/15d+)', active: !cust.forcePass && !cust.forceSafe, col: '#f59e0b' },
+                            { mode: 'pass', label: 'Always Aage Pass', active: Boolean(cust.forcePass), col: '#e11d48' },
+                            { mode: 'safe', label: 'Keep Safe', active: Boolean(cust.forceSafe), col: '#059669' },
+                          ].map((rm) => (
+                            <button
+                              key={rm.mode}
+                              type="button"
+                              onClick={() => {
+                                setCustomers((prev) =>
+                                  prev.map((c) =>
+                                    c.id === cust.id
+                                      ? {
+                                          ...c,
+                                          forcePass: rm.mode === 'pass',
+                                          forceSafe: rm.mode === 'safe',
+                                        }
+                                      : c
+                                  )
+                                );
+                                showToast(`🛡️ ${disp.primary}: ${rm.label}`);
+                              }}
+                              style={{
+                                flex: '1 1 auto',
+                                background: rm.active ? rm.col : t.inputBg,
+                                border: `1px solid ${rm.active ? rm.col : t.cardBorder}`,
+                                color: rm.active ? '#ffffff' : t.textPrimary,
+                                borderRadius: '7px',
+                                padding: '4px 7px',
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {rm.label}
+                            </button>
+                          ))}
+                        </div>
+
                         {/* Customer Lifetime P&L Summary */}
                         {(() => {
                           const custPayments = Array.isArray(cust.payments) ? cust.payments : [];
@@ -10375,6 +10505,212 @@ export default function App() {
                           );
                         })()
                       )}
+                    </>
+                  );
+                })()
+              ) : toolsView === 'aage_pass' ? (
+                (() => {
+                  const todayKey = getTodayDateKey();
+                  const selCat = khataPnlGame === 'ALL' ? activeCategory : khataPnlGame;
+                  const riskCustIds = new Set(
+                    customers
+                      .filter((c) => c.forcePass || c.manualTier === 'loss')
+                      .map((c) => c.id)
+                  );
+                  const todayRiskBatches = customerBatches.filter(
+                    (b) =>
+                      b.dateKey === todayKey &&
+                      b.category === selCat &&
+                      (b.isRiskPass || riskCustIds.has(b.customerId))
+                  );
+                  const numMap = new Map();
+                  const custMap = new Map();
+                  let totalRiskAmt = 0;
+                  todayRiskBatches.forEach((b) => {
+                    totalRiskAmt += Number(b.total) || 0;
+                    const cid = b.customerId || b.customerName || 'Unknown';
+                    if (!custMap.has(cid)) {
+                      custMap.set(cid, {
+                        name: b.customerName || 'Unknown',
+                        total: 0,
+                        reason: b.riskReason || 'Loss / Risky',
+                        slips: 0,
+                      });
+                    }
+                    const cr = custMap.get(cid);
+                    cr.total += Number(b.total) || 0;
+                    cr.slips += 1;
+                    (b.items || []).forEach((it) => {
+                      if (!it?.number) return;
+                      numMap.set(it.number, (numMap.get(it.number) || 0) + (Number(it.amount) || 0));
+                    });
+                  });
+                  const combinedNums = [...numMap.entries()]
+                    .map(([number, amount]) => ({ number, amount }))
+                    .sort((a, b) => Number(a.number) - Number(b.number));
+                  const riskCustList = [...custMap.values()].sort((a, b) => b.total - a.total);
+                  const copyText = combinedNums.map((x) => `${x.number}=${x.amount}`).join(', ');
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fbbf24' }}>
+                              🛡️ Aage Pass List ({selCat})
+                            </h2>
+                            <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                              Loss / Gap (15d+) / New Customers — Safe Forward List
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setToolsView(null)}
+                          style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        {CATEGORIES.map((cat) => {
+                          const active = selCat === cat;
+                          return (
+                            <button
+                              key={`ap-${cat}`}
+                              type="button"
+                              onClick={() => setKhataPnlGame(cat)}
+                              style={{
+                                flex: '1 1 auto',
+                                background: active ? '#f59e0b' : t.inputBg,
+                                border: `1px solid ${active ? '#f59e0b' : t.cardBorder}`,
+                                color: active ? '#0f172a' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 8px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {cat}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        style={{
+                          background: 'rgba(245, 158, 11, 0.14)',
+                          border: '1px solid rgba(245, 158, 11, 0.45)',
+                          borderRadius: '11px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textSecondary }}>
+                            Today {selCat} Risk Load ({riskCustList.length} Customers • {combinedNums.length} Jodis)
+                          </div>
+                          <div style={{ fontSize: '17px', fontWeight: 900, color: '#fbbf24', marginTop: '1px' }}>
+                            ₹{totalRiskAmt.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        {combinedNums.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(`*${selCat} AAGE PASS (₹${totalRiskAmt})*\n${copyText}`).catch(() => {});
+                              showToast(`📋 ${selCat} Aage Pass List copied (₹${totalRiskAmt})`);
+                            }}
+                            style={{
+                              background: '#f59e0b',
+                              border: 'none',
+                              color: '#0f172a',
+                              borderRadius: '8px',
+                              padding: '8px 12px',
+                              fontSize: '11.5px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            📋 Copy List
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid-scroll" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+                        {combinedNums.length === 0 ? (
+                          <div style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 8px' }}>
+                            Today {selCat} mein koi risky / loss / gap slip nahi aayi hai.
+                          </div>
+                        ) : (
+                          <>
+                            <div style={{ fontSize: '11px', fontWeight: 800, color: t.textSecondary }}>
+                              Numbers to Forward ({combinedNums.length}):
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                              {combinedNums.map((it) => (
+                                <div
+                                  key={`apn-${it.number}`}
+                                  style={{
+                                    background: t.inputBg,
+                                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                                    borderRadius: '8px',
+                                    padding: '6px 4px',
+                                    textAlign: 'center',
+                                  }}
+                                >
+                                  <div style={{ fontSize: '13px', fontWeight: 900, color: '#fbbf24' }}>{it.number}</div>
+                                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textPrimary }}>₹{it.amount}</div>
+                                </div>
+                              ))}
+                            </div>
+                            <div style={{ fontSize: '11px', fontWeight: 800, color: t.textSecondary, marginTop: '4px' }}>
+                              Risky Customers ({riskCustList.length}):
+                            </div>
+                            {riskCustList.map((rc, idx) => (
+                              <div
+                                key={`apc-${idx}`}
+                                style={{
+                                  background: t.inputBg,
+                                  border: `1px solid ${t.cardBorder}`,
+                                  borderRadius: '8px',
+                                  padding: '7px 10px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  fontSize: '11px',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 800, color: t.textPrimary }}>{rc.name}</div>
+                                  <div style={{ fontSize: '9.5px', color: '#fb7185' }}>{rc.reason} • {rc.slips} slips</div>
+                                </div>
+                                <div style={{ fontWeight: 900, color: '#fbbf24' }}>₹{rc.total.toLocaleString('en-IN')}</div>
+                              </div>
+                            ))}
+                          </>
+                        )}
+                      </div>
                     </>
                   );
                 })()
