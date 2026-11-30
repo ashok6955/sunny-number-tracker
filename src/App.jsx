@@ -9558,143 +9558,90 @@ export default function App() {
                           })}
                         </div>
 
-                        {/* Professional KPI Summary Grid */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                        {/* Clean 4-Card Category Grid (Total | Daily | Profit | Loss) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
                           {[
-                            { label: 'Total', val: allStats.length, sub: 'Customers', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.12)', tab: 'all' },
-                            { label: 'Daily', val: dailyList.length, sub: 'Regular', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.12)', tab: 'daily' },
-                            { label: 'Profit', val: profitCustList.length, sub: `+₹${profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}`, color: '#34d399', bg: 'rgba(16, 185, 129, 0.12)', tab: 'profit_cust' },
-                            { label: 'Loss', val: lossCustList.length, sub: `-₹${Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}`, color: '#fb7185', bg: 'rgba(244, 63, 94, 0.12)', tab: 'loss_cust' },
-                          ].map((k) => (
-                            <button
-                              key={k.label}
-                              type="button"
-                              onClick={() => setKhataTab(k.tab)}
-                              style={{
-                                background: k.bg,
-                                border: `1px solid ${khataTab === k.tab ? k.color : t.cardBorder}`,
-                                borderRadius: '9px',
-                                padding: '6px 5px',
-                                textAlign: 'center',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <div style={{ fontSize: '9.5px', fontWeight: 800, color: k.color }}>{k.label}</div>
-                              <div style={{ fontSize: '14px', fontWeight: 900, color: t.textPrimary }}>{k.val}</div>
-                              <div style={{ fontSize: '9px', fontWeight: 700, color: k.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k.sub}</div>
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Separate Profit & Loss Customer Split Buttons */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                          <button
-                            type="button"
-                            onClick={() => setKhataTab('profit_cust')}
-                            style={{
-                              background: khataTab === 'profit_cust' ? 'rgba(16, 185, 129, 0.28)' : 'rgba(16, 185, 129, 0.10)',
-                              border: `1.5px solid ${khataTab === 'profit_cust' ? '#10b981' : 'rgba(16, 185, 129, 0.35)'}`,
-                              borderRadius: '10px',
-                              padding: '7px 8px',
-                              textAlign: 'left',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#34d399' }}>
-                              📈 Profit Customers ({profitCustList.length})
-                            </div>
-                            <div style={{ fontSize: '9.5px', color: t.textSecondary, marginTop: '1px' }}>
-                              Alag Profit List • +₹{profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setKhataTab('loss_cust')}
-                            style={{
-                              background: khataTab === 'loss_cust' ? 'rgba(244, 63, 94, 0.28)' : 'rgba(244, 63, 94, 0.10)',
-                              border: `1.5px solid ${khataTab === 'loss_cust' ? '#f43f5e' : 'rgba(244, 63, 94, 0.35)'}`,
-                              borderRadius: '10px',
-                              padding: '7px 8px',
-                              textAlign: 'left',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <div style={{ fontSize: '11px', fontWeight: 900, color: '#fb7185' }}>
-                              📉 Loss Customers ({lossCustList.length})
-                            </div>
-                            <div style={{ fontSize: '9.5px', color: t.textSecondary, marginTop: '1px' }}>
-                              Alag Loss List • -₹{Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}
-                            </div>
-                          </button>
-                        </div>
-
-                        {/* Game Filter Bar (Filter players by DB, SG, FD, GB, GL, DS) */}
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span style={{ fontSize: '10px', fontWeight: 800, color: t.textSecondary }}>Game:</span>
-                          {['ALL', ...CATEGORIES].map((cat) => {
-                            const active = khataPnlGame === cat;
+                            { label: 'Total', val: allStats.length, sub: 'Customers', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', tab: 'all' },
+                            { label: 'Daily', val: dailyList.length, sub: 'Regular', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.14)', tab: 'daily' },
+                            { label: 'Profit', val: profitCustList.length, sub: `+₹${profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}`, color: '#34d399', bg: 'rgba(16, 185, 129, 0.14)', tab: 'profit_cust' },
+                            { label: 'Loss', val: lossCustList.length, sub: `-₹${Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}`, color: '#fb7185', bg: 'rgba(244, 63, 94, 0.14)', tab: 'loss_cust' },
+                          ].map((k) => {
+                            const active = khataTab === k.tab;
                             return (
                               <button
-                                key={`kf-${cat}`}
+                                key={k.label}
                                 type="button"
-                                onClick={() => setKhataPnlGame(cat)}
+                                onClick={() => setKhataTab(k.tab)}
                                 style={{
-                                  background: active ? '#0ea5e9' : t.inputBg,
-                                  border: `1px solid ${active ? '#0ea5e9' : t.cardBorder}`,
-                                  color: active ? '#ffffff' : t.textPrimary,
-                                  borderRadius: '7px',
-                                  padding: '3px 8px',
-                                  fontSize: '10px',
-                                  fontWeight: 800,
+                                  background: k.bg,
+                                  border: active ? `2px solid ${k.color}` : `1px solid ${t.cardBorder}`,
+                                  borderRadius: '11px',
+                                  padding: '8px 5px',
+                                  textAlign: 'center',
                                   cursor: 'pointer',
+                                  boxShadow: active ? `0 0 10px ${k.bg}` : 'none',
                                 }}
                               >
-                                {cat === 'ALL' ? 'All Games' : cat}
+                                <div style={{ fontSize: '10px', fontWeight: 800, color: k.color }}>{k.label}</div>
+                                <div style={{ fontSize: '16px', fontWeight: 900, color: t.textPrimary, marginTop: '1px' }}>{k.val}</div>
+                                <div style={{ fontSize: '9px', fontWeight: 700, color: k.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k.sub}</div>
                               </button>
                             );
                           })}
                         </div>
 
-                        {/* Clean Simple Tabs */}
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                          {[
-                            { id: 'daily', label: `Daily (${dailyList.length})` },
-                            { id: 'new', label: `New (${newList.length})` },
-                            { id: 'profit_cust', label: `Profit (${profitCustList.length})` },
-                            { id: 'loss_cust', label: `Loss (${lossCustList.length})` },
-                            { id: 'group', label: `Group (${groupStats.batches.length})` },
-                            { id: 'pnl', label: 'Result P&L' },
-                            { id: 'occasional', label: `Occasional (${occList.length})` },
-                            { id: 'all', label: `Total (${allStats.length})` },
-                          ].map((tab) => {
-                            const active = khataTab === tab.id;
-                            const tabColor =
-                              tab.id === 'group'
-                                ? '#0ea5e9'
-                                : tab.id === 'profit_cust'
-                                  ? '#059669'
-                                  : tab.id === 'loss_cust'
-                                    ? '#e11d48'
-                                    : '#7c3aed';
-                            return (
-                              <button
-                                key={tab.id}
-                                onClick={() => setKhataTab(tab.id)}
-                                style={{
-                                  background: active ? tabColor : t.inputBg,
-                                  border: `1px solid ${active ? tabColor : t.cardBorder}`,
-                                  color: active ? '#ffffff' : t.textPrimary,
-                                  borderRadius: '8px',
-                                  padding: '5px 8px',
-                                  fontSize: '10.5px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {tab.label}
-                              </button>
-                            );
-                          })}
+                        {/* Secondary Categories + Clean Game Dropdown */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                            {[
+                              { id: 'new', label: `New (${newList.length})`, color: '#7c3aed' },
+                              { id: 'group', label: `Group (${groupStats.batches.length})`, color: '#0ea5e9' },
+                              { id: 'occasional', label: `Occasional (${occList.length})`, color: '#7c3aed' },
+                            ].map((tab) => {
+                              const active = khataTab === tab.id;
+                              return (
+                                <button
+                                  key={tab.id}
+                                  type="button"
+                                  onClick={() => setKhataTab(tab.id)}
+                                  style={{
+                                    background: active ? tab.color : t.inputBg,
+                                    border: `1px solid ${active ? tab.color : t.cardBorder}`,
+                                    color: active ? '#ffffff' : t.textPrimary,
+                                    borderRadius: '8px',
+                                    padding: '5px 9px',
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {tab.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <select
+                            value={khataPnlGame}
+                            onChange={(e) => setKhataPnlGame(e.target.value)}
+                            style={{
+                              background: khataPnlGame === 'ALL' ? t.inputBg : '#0284c7',
+                              border: `1px solid ${khataPnlGame === 'ALL' ? t.cardBorder : '#0284c7'}`,
+                              color: khataPnlGame === 'ALL' ? t.textPrimary : '#ffffff',
+                              borderRadius: '8px',
+                              padding: '5px 8px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              outline: 'none',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <option value="ALL" style={{ color: '#0f172a', background: '#ffffff' }}>🎮 All Games</option>
+                            {CATEGORIES.map((cat) => (
+                              <option key={`kf-opt-${cat}`} value={cat} style={{ color: '#0f172a', background: '#ffffff' }}>
+                                {cat} Game
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
                       {khataTab === 'group' ? (
@@ -10791,28 +10738,42 @@ export default function App() {
                   const rateVal = Number(jodiRatePer10) || 0;
                   const rateMult = rateVal / 10;
                   const todayKey = getTodayDateKey();
-                  const [tY, tM, tD] = todayKey.split('-').map(Number);
+                  const yesterdayKey = getTodayDateKey(Date.now() - 86400000);
+                  const activePlDateKey = dailyReportDateKey || todayKey;
+                  const isPlToday = activePlDateKey === todayKey;
+                  const [tY, tM, tD] = activePlDateKey.split('-').map(Number);
                   const todayLabel = new Date(tY, tM - 1, tD).toLocaleDateString('en-IN', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
                   });
 
+                  const plDateSet = new Set([todayKey, yesterdayKey]);
+                  plHistory.forEach((h) => { if (h?.dateKey) plDateSet.add(h.dateKey); });
+                  customerBatches.forEach((b) => { if (b?.dateKey) plDateSet.add(b.dateKey); });
+                  const plAllDateKeys = [...plDateSet].sort((a, b) => b.localeCompare(a)).slice(0, 14);
+
                   const gameRows = CATEGORIES.map((cat) => {
-                    const catClearedAt = categoryClearAtRef.current?.[cat] || 0;
+                    const catClearedAt = isPlToday ? (categoryClearAtRef.current?.[cat] || 0) : 0;
                     const savedRec = plHistory.find(
                       (h) =>
-                        h.dateKey === todayKey &&
+                        h.dateKey === activePlDateKey &&
                         h.category === cat &&
-                        (h.savedAt || 0) > catClearedAt
+                        (!isPlToday || (h.savedAt || 0) > catClearedAt)
                     );
-                    const isEditing = Boolean(editingPlCats?.[cat]);
+                    const isEditing = isPlToday && Boolean(editingPlCats?.[cat]);
                     const isLockedSaved = Boolean(savedRec) && !isEditing;
 
-                    const rawRes = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-                    const hasLiveResult = rawRes.length === 2;
+                    const rawRes = isPlToday
+                      ? String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2)
+                      : '';
+                    const hasLiveResult = isPlToday && rawRes.length === 2;
                     const liveResNum = hasLiveResult ? normalizeJodiNumber(rawRes) : '';
-                    const liveSale = Number(categoryTotals?.[cat]) || 0;
+                    const dayCatBatches = customerBatches.filter(
+                      (b) => b.dateKey === activePlDateKey && b.category === cat
+                    );
+                    const batchSale = dayCatBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                    const liveSale = isPlToday ? (Number(categoryTotals?.[cat]) || 0) : batchSale;
                     const liveBetOnRes = hasLiveResult
                       ? entries.reduce(
                           (sum, e) =>
@@ -10827,10 +10788,10 @@ export default function App() {
 
                     const hasResult = isLockedSaved ? true : hasLiveResult;
                     const resNum = isLockedSaved ? savedRec.resultNum : liveResNum;
-                    const sale = isLockedSaved ? Number(savedRec.totalSale) || 0 : liveSale;
+                    const sale = isLockedSaved ? Math.max(Number(savedRec.totalSale) || 0, batchSale) : liveSale;
                     const betOnRes = isLockedSaved ? Number(savedRec.betOnResult) || 0 : liveBetOnRes;
                     const payout = isLockedSaved ? Number(savedRec.payout) || 0 : livePayout;
-                    const net = isLockedSaved ? Number(savedRec.net) || 0 : liveNet;
+                    const net = isLockedSaved ? sale - payout : liveNet;
                     const usedRateMult = isLockedSaved ? Number(savedRec.rateMult) || rateMult : rateMult;
 
                     return {
@@ -11142,84 +11103,84 @@ export default function App() {
 
                       {plTab === 'today' ? (
                         <>
-                          {/* Jodi Rate Setting */}
+                          {/* Date-by-Date Selector + Quick Links */}
                           <div
                             style={{
                               background: t.inputBg,
                               border: `1px solid ${t.cardBorder}`,
                               borderRadius: '12px',
-                              padding: '10px 12px',
+                              padding: '9px 10px',
                               display: 'flex',
                               flexDirection: 'column',
-                              gap: '8px',
+                              gap: '7px',
                             }}
                           >
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: '8px',
-                              }}
-                            >
-                              <span style={{ fontSize: '12px', fontWeight: 700, color: t.textPrimary }}>
-                                Jodi Rate (per ₹10)
-                              </span>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                               <span style={{ fontSize: '11px', fontWeight: 800, color: '#38bdf8' }}>
-                                ₹10 = ₹{rateVal} ({rateMult}x)
+                                📅 Select Date ({todayLabel})
                               </span>
+                              <input
+                                type="date"
+                                value={activePlDateKey}
+                                onChange={(e) => {
+                                  if (e.target.value) setDailyReportDateKey(e.target.value);
+                                }}
+                                style={{
+                                  background: t.cardBg,
+                                  border: `1px solid ${t.cardBorder}`,
+                                  borderRadius: '7px',
+                                  padding: '3px 7px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  color: t.textPrimary,
+                                  outline: 'none',
+                                }}
+                              />
                             </div>
-
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                              {[900, 950, 1000].map((preset) => {
-                                const active = rateVal === preset;
+                            <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+                              {plAllDateKeys.map((dk) => {
+                                const active = activePlDateKey === dk;
+                                const lbl = dk === todayKey ? 'Today' : dk === yesterdayKey ? 'Yesterday' : dk.slice(5);
                                 return (
                                   <button
-                                    key={preset}
-                                    onClick={() => setJodiRatePer10(preset)}
+                                    key={`pl-dk-${dk}`}
+                                    type="button"
+                                    onClick={() => setDailyReportDateKey(dk)}
                                     style={{
-                                      flex: '1 1 70px',
-                                      background: active
-                                        ? 'rgba(16, 185, 129, 0.2)'
-                                        : 'rgba(15, 23, 42, 0.45)',
-                                      border: active
-                                        ? '1px solid #10b981'
-                                        : `1px solid ${t.cardBorder}`,
-                                      color: active ? '#34d399' : t.textPrimary,
-                                      borderRadius: '8px',
-                                      padding: '6px 8px',
-                                      fontSize: '11px',
+                                      flexShrink: 0,
+                                      background: active ? '#0284c7' : t.cardBg,
+                                      border: `1px solid ${active ? '#0284c7' : t.cardBorder}`,
+                                      color: active ? '#ffffff' : t.textPrimary,
+                                      borderRadius: '7px',
+                                      padding: '4px 9px',
+                                      fontSize: '10.5px',
                                       fontWeight: 700,
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    ₹{preset} ({preset / 10}x)
+                                    {lbl}
                                   </button>
                                 );
                               })}
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                min="0"
-                                value={jodiRatePer10 === 0 ? '' : jodiRatePer10}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value);
-                                  setJodiRatePer10(Number.isFinite(v) && v >= 0 ? v : 0);
-                                }}
-                                placeholder="Custom"
-                                style={{
-                                  width: '78px',
-                                  background: 'rgba(15, 23, 42, 0.6)',
-                                  border: `1px solid ${t.cardBorder}`,
-                                  color: t.textPrimary,
-                                  borderRadius: '8px',
-                                  padding: '6px 8px',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  textAlign: 'center',
-                                  outline: 'none',
-                                }}
-                              />
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10px', color: t.textSecondary }}>
+                              <span>Rate: ₹{rateVal}/10 ({rateMult}x)</span>
+                              <div style={{ display: 'flex', gap: '6px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => setToolsView('result_declare')}
+                                  style={{ background: 'rgba(13,148,136,0.16)', border: '1px solid rgba(13,148,136,0.45)', color: '#2dd4bf', borderRadius: '6px', padding: '2px 7px', fontSize: '10px', fontWeight: 800, cursor: 'pointer' }}
+                                >
+                                  🎯 Result Declare
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setToolsView('rate_setting')}
+                                  style={{ background: 'rgba(217,119,6,0.16)', border: '1px solid rgba(217,119,6,0.45)', color: '#fbbf24', borderRadius: '6px', padding: '2px 7px', fontSize: '10px', fontWeight: 800, cursor: 'pointer' }}
+                                >
+                                  💰 Rate
+                                </button>
+                              </div>
                             </div>
                           </div>
 
@@ -11363,117 +11324,37 @@ export default function App() {
                                     </div>
 
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                      {row.isLockedSaved ? (
-                                        <>
-                                          <span
-                                            style={{
-                                              background: 'rgba(16, 185, 129, 0.16)',
-                                              border: '1px solid rgba(16, 185, 129, 0.45)',
-                                              color: '#34d399',
-                                              borderRadius: '7px',
-                                              padding: '5px 8px',
-                                              fontSize: '12px',
-                                              fontWeight: 800,
-                                            }}
-                                          >
-                                            ✓ [{row.resNum}] Saved
-                                          </span>
-                                          <button
-                                            onClick={() => {
-                                              setGameResults((prev) => ({
-                                                ...(prev || {}),
-                                                [row.cat]: row.savedRec?.resultNum || row.resNum || '',
-                                              }));
-                                              setEditingPlCats((prev) => ({
-                                                ...(prev || {}),
-                                                [row.cat]: true,
-                                              }));
-                                            }}
-                                            style={{
-                                              background: 'rgba(56, 189, 248, 0.18)',
-                                              border: '1px solid rgba(56, 189, 248, 0.4)',
-                                              color: '#38bdf8',
-                                              borderRadius: '7px',
-                                              padding: '5px 8px',
-                                              fontSize: '11px',
-                                              fontWeight: 700,
-                                              cursor: 'pointer',
-                                            }}
-                                          >
-                                            ✏️ Edit
-                                          </button>
-                                        </>
+                                      {row.hasResult ? (
+                                        <span
+                                          style={{
+                                            background: 'rgba(16, 185, 129, 0.16)',
+                                            border: '1px solid rgba(16, 185, 129, 0.45)',
+                                            color: '#34d399',
+                                            borderRadius: '7px',
+                                            padding: '4px 9px',
+                                            fontSize: '12px',
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          Result: [{row.resNum}]
+                                        </span>
                                       ) : (
-                                        <>
-                                          <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            maxLength={2}
-                                            value={row.rawRes}
-                                            onChange={(e) => {
-                                              const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                                              setGameResults((prev) => ({
-                                                ...(prev || {}),
-                                                [row.cat]: digits,
-                                              }));
-                                            }}
-                                            placeholder="Result"
-                                            style={{
-                                              width: '58px',
-                                              background: 'rgba(15, 23, 42, 0.65)',
-                                              border: row.hasResult
-                                                ? '1px solid #38bdf8'
-                                                : `1px solid ${t.cardBorder}`,
-                                              color: t.textPrimary,
-                                              borderRadius: '8px',
-                                              padding: '5px 4px',
-                                              fontSize: '13px',
-                                              fontWeight: 800,
-                                              textAlign: 'center',
-                                              outline: 'none',
-                                            }}
-                                          />
-                                          {row.hasResult && (
-                                            <button
-                                              onClick={() => saveRowsToHistory([row])}
-                                              style={{
-                                                background: '#0284c7',
-                                                border: 'none',
-                                                color: '#ffffff',
-                                                borderRadius: '7px',
-                                                padding: '6px 9px',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              Save
-                                            </button>
-                                          )}
-                                          {row.isEditing && (
-                                            <button
-                                              onClick={() =>
-                                                setEditingPlCats((prev) => {
-                                                  const next = { ...(prev || {}) };
-                                                  delete next[row.cat];
-                                                  return next;
-                                                })
-                                              }
-                                              style={{
-                                                background: 'transparent',
-                                                border: `1px solid ${t.cardBorder}`,
-                                                color: t.textSecondary,
-                                                borderRadius: '7px',
-                                                padding: '5px 7px',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              Cancel
-                                            </button>
-                                          )}
-                                        </>
+                                        <button
+                                          type="button"
+                                          onClick={() => setToolsView('result_declare')}
+                                          style={{
+                                            background: 'rgba(56, 189, 248, 0.14)',
+                                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                                            color: '#38bdf8',
+                                            borderRadius: '7px',
+                                            padding: '4px 8px',
+                                            fontSize: '10.5px',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          + Set Result
+                                        </button>
                                       )}
                                     </div>
                                   </div>
