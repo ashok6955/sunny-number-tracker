@@ -704,7 +704,7 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|pp|ll)\b/gi, ' ')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
@@ -1261,6 +1261,13 @@ export default function App() {
     return Number.isFinite(n) && n >= 0 ? n : 100;
   });
   const [aagePassLimitInput, setAagePassLimitInput] = useState(() => String(localStorage.getItem('sunny_aage_pass_limit_v1') || '100'));
+  const [aagePassSentAt, setAagePassSentAt] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sunny_aage_pass_sent_at_v1') || '{}');
+    } catch {
+      return {};
+    }
+  });
   const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [boxViewFilter, setBoxViewFilter] = useState('all'); // 'all' | 'group' | 'new' | 'profit' | 'loss'
   const [khataShowOptions, setKhataShowOptions] = useState(false);
@@ -2872,6 +2879,12 @@ export default function App() {
         existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const finalCustName = existingCust?.name || selName || selPhone;
 
+      const hasPPCode = /(?:^|[\s,./;|()-])pp(?=$|[\s,./;|()-])/i.test(cleanSrc);
+      const hasLLCode = /(?:^|[\s,./;|()-])ll(?=$|[\s,./;|()-])/i.test(cleanSrc);
+      const codeTier = hasLLCode ? 'loss' : hasPPCode ? 'profit' : null;
+      const effForceSafe = codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
+      const effForcePass = codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
+
       setCustomers((prev) => {
         const next = [...prev];
         let idx = next.findIndex((c) => c.id === finalCustId);
@@ -2897,6 +2910,9 @@ export default function App() {
             ...existing,
             phone: existing.phone || selPhone || '',
             aliases,
+            manualTier: codeTier || existing.manualTier || null,
+            forceSafe: codeTier ? codeTier === 'profit' : existing.forceSafe,
+            forcePass: codeTier ? codeTier === 'loss' : existing.forcePass,
             lastActiveAt: now,
             activeDays: days,
             totalGamesCount: (existing.totalGamesCount || 0) + catsToCommit.length,
@@ -2909,7 +2925,9 @@ export default function App() {
             aliases: selName ? [selName] : [],
             phone: selPhone || '',
             ratePer10: null,
-            manualTier: null,
+            manualTier: codeTier,
+            forceSafe: codeTier === 'profit',
+            forcePass: codeTier === 'loss',
             firstSeenAt: now,
             lastActiveAt: now,
             activeDays: [dateKey],
@@ -2919,13 +2937,20 @@ export default function App() {
         }
         return next;
       });
+      if (codeTier === 'profit') {
+        setTimeout(() => showToast(`✅ ${finalCustName} -> Profit (PP) Saved!`), 80);
+      } else if (codeTier === 'loss') {
+        setTimeout(() => showToast(`🛡️ ${finalCustName} -> Loss (LL) Saved!`), 80);
+      }
 
       // Auto Risk-Shield check: detect New, 15+ day Gap, or Loss/Tagged customers automatically
       const riskReasons = [];
-      if (!existingCust) {
+      if (codeTier === 'loss') {
+        riskReasons.push('Loss (LL)');
+      } else if (!existingCust && !effForceSafe) {
         riskReasons.push('New Customer');
-      } else if (!existingCust.forceSafe) {
-        if (existingCust.forcePass || existingCust.manualTier === 'loss') {
+      } else if (!effForceSafe) {
+        if (effForcePass) {
           riskReasons.push('Loss / Tagged');
         }
         const prevActiveTs = Number(existingCust.lastActiveAt || 0);
@@ -2975,21 +3000,30 @@ export default function App() {
       // Anchor concentration check (e.g., >=55% on top 2 numbers & maxBet >= 100)
       const sortedAmts = [...parsed].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
       const maxBetAmt = Number(sortedAmts[0]?.amount || 0);
+      const medianBetAmt = Number(sortedAmts[Math.floor(sortedAmts.length / 2)]?.amount || 0);
+      const favCut = Math.max(medianBetAmt * 2.5, 25);
+      const isFavSpike = parsed.length >= 4 && medianBetAmt > 0 && maxBetAmt >= favCut;
+      const favNumsPreview = isFavSpike
+        ? parsed.filter((x) => Number(x.amount) >= favCut).map((x) => String(x.number).padStart(2, '0')).slice(0, 3).join(',')
+        : '';
       const top2BetSum = Number(sortedAmts[0]?.amount || 0) + Number(sortedAmts[1]?.amount || 0);
       const anchorPct = singleCatTotal > 0 ? Math.round((top2BetSum / singleCatTotal) * 100) : 0;
       const isAnchorSlip = singleCatTotal >= 300 && maxBetAmt >= 100 && anchorPct >= 55;
-      if (isAnchorSlip && !existingCust?.forceSafe) {
+      if (isAnchorSlip && !effForceSafe) {
         riskReasons.push(`Anchor (${anchorPct}% on 2 nums)`);
       }
 
       const hasOverLimit = aagePassLimit > 0 && parsed.some((x) => Number(x.amount) > aagePassLimit);
-      if (hasOverLimit && !existingCust?.forceSafe && !isAnchorSlip) {
+      if (hasOverLimit && !effForceSafe && !isAnchorSlip) {
         riskReasons.push(`Above ₹${aagePassLimit}`);
       }
+      if (isFavSpike && !effForceSafe && !isAnchorSlip && !hasOverLimit) {
+        riskReasons.push(`⭐ Fav (${favNumsPreview})`);
+      }
 
-      const isRiskPass = (riskReasons.length > 0 || hasOverLimit) && !existingCust?.forceSafe;
+      const isRiskPass = (riskReasons.length > 0 || hasOverLimit) && !effForceSafe;
       const riskReasonStr = riskReasons.join(' • ');
-      const forceFullPass = Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
+      const forceFullPass = effForcePass;
       const anchorCut = Math.max(100, Math.round(maxBetAmt * 0.28));
 
       let passItems = [];
@@ -3011,6 +3045,9 @@ export default function App() {
       } else if (isAnchorSlip) {
         passItems = parsed.filter((x) => Number(x.amount) >= anchorCut).map((x) => ({ number: x.number, amount: x.amount }));
         mainItems = parsed.filter((x) => Number(x.amount) < anchorCut).map((x) => ({ number: x.number, amount: x.amount }));
+      } else if (isFavSpike && riskReasons.length === 1 && riskReasons[0].startsWith('⭐ Fav')) {
+        passItems = parsed.filter((x) => Number(x.amount) >= favCut).map((x) => ({ number: x.number, amount: x.amount }));
+        mainItems = parsed.filter((x) => Number(x.amount) < favCut).map((x) => ({ number: x.number, amount: x.amount }));
       } else {
         passItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
       }
@@ -3019,6 +3056,10 @@ export default function App() {
         const passTot = passItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
         setTimeout(() => showToast(`🛡️ AAGE PASS ₹${passTot}: ${finalCustName} (${riskReasonStr})`), 150);
       }
+
+      const favItems = isFavSpike
+        ? parsed.filter((x) => Number(x.amount) >= favCut).map((x) => ({ number: x.number, amount: x.amount }))
+        : [];
 
       const newCustBatches = committedBatchIds.map(({ cat, batchId }) => ({
         id: `cb-${batchId}`,
@@ -3032,6 +3073,7 @@ export default function App() {
         items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
         passItems,
         mainItems,
+        favItems,
         total: singleCatTotal,
         rawText: cleanSrc,
         isRiskPass,
@@ -8676,7 +8718,16 @@ export default function App() {
                                 key={String(opt.k)}
                                 onClick={() =>
                                   setCustomers((prev) =>
-                                    prev.map((c) => (c.id === cust.id ? { ...c, manualTier: opt.k } : c))
+                                    prev.map((c) =>
+                                      c.id === cust.id
+                                        ? {
+                                            ...c,
+                                            manualTier: opt.k,
+                                            forceSafe: opt.k === 'profit',
+                                            forcePass: opt.k === 'loss',
+                                          }
+                                        : c
+                                    )
                                   )
                                 }
                                 style={{
@@ -10613,23 +10664,25 @@ export default function App() {
               ) : toolsView === 'aage_pass' ? (
                 (() => {
                   const todayKey = getTodayDateKey();
+                  const yesterdayKey = getTodayDateKey(Date.now() - 86400000);
+                  const activeDateKey = dailyReportDateKey || todayKey;
                   const selCat = khataPnlGame === 'ALL' ? activeCategory : khataPnlGame;
                   const riskCustIds = new Set(
                     customers
                       .filter((c) => c.forcePass || c.manualTier === 'loss')
                       .map((c) => c.id)
                   );
-                  const todayCatBatches = customerBatches.filter(
-                    (b) => b.dateKey === todayKey && b.category === selCat
-                  );
-                  const passMap = new Map();
-                  const mainMap = new Map();
-                  const combinedMap = new Map();
-                  const custMap = new Map();
-                  let totalPassAmt = 0;
-                  let totalMainAmt = 0;
+                  const dateSet = new Set([todayKey, yesterdayKey]);
+                  customerBatches.forEach((b) => { if (b?.dateKey) dateSet.add(b.dateKey); });
+                  plHistory.forEach((h) => { if (h?.dateKey) dateSet.add(h.dateKey); });
+                  const allDateKeys = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 14);
 
-                  todayCatBatches.forEach((b) => {
+                  const plLookup = new Map();
+                  plHistory.forEach((h) => {
+                    if (h?.dateKey && h?.category) plLookup.set(`${h.dateKey}_${h.category}`, h);
+                  });
+
+                  const getBatchPassMain = (b) => {
                     const isCustRisk = b.isRiskPass || riskCustIds.has(b.customerId);
                     const pItems = Array.isArray(b.passItems)
                       ? b.passItems
@@ -10641,6 +10694,24 @@ export default function App() {
                       : isCustRisk
                         ? []
                         : (b.items || []);
+                    return { pItems, mItems };
+                  };
+
+                  const dateCatBatches = customerBatches.filter(
+                    (b) => b.dateKey === activeDateKey && b.category === selCat
+                  );
+                  const passMap = new Map();
+                  const mainMap = new Map();
+                  const combinedMap = new Map();
+                  const favMap = new Map();
+                  const custMap = new Map();
+                  let totalPassAmt = 0;
+                  let totalMainAmt = 0;
+                  let totalFavAmt = 0;
+
+                  dateCatBatches.forEach((b) => {
+                    const { pItems, mItems } = getBatchPassMain(b);
+                    const fItems = Array.isArray(b.favItems) ? b.favItems : [];
 
                     let pSum = 0;
                     pItems.forEach((it) => {
@@ -10660,6 +10731,14 @@ export default function App() {
                       mainMap.set(numKey, (mainMap.get(numKey) || 0) + amt);
                       combinedMap.set(numKey, (combinedMap.get(numKey) || 0) + amt);
                       totalMainAmt += amt;
+                    });
+
+                    fItems.forEach((it) => {
+                      const amt = Number(it?.amount) || 0;
+                      if (!it?.number || amt <= 0) return;
+                      const numKey = String(it.number).padStart(2, '0');
+                      favMap.set(numKey, (favMap.get(numKey) || 0) + amt);
+                      totalFavAmt += amt;
                     });
 
                     if (pSum > 0) {
@@ -10685,19 +10764,187 @@ export default function App() {
                       ? mainMap
                       : aagePassBookTab === 'combined'
                         ? combinedMap
-                        : passMap;
+                        : aagePassBookTab === 'fav'
+                          ? favMap
+                          : passMap;
                   const activeTotal =
                     aagePassBookTab === 'main'
                       ? totalMainAmt
                       : aagePassBookTab === 'combined'
                         ? totalPassAmt + totalMainAmt
-                        : totalPassAmt;
+                        : aagePassBookTab === 'fav'
+                          ? totalFavAmt
+                          : totalPassAmt;
                   const totalRiskAmt = totalPassAmt;
                   const combinedNums = [...activeMap.entries()]
                     .map(([number, amount]) => ({ number, amount }))
                     .sort((a, b) => Number(a.number) - Number(b.number));
                   const riskCustList = [...custMap.values()].sort((a, b) => b.total - a.total);
                   const copyText = combinedNums.map((x) => `${x.number}=${x.amount}`).join(', ');
+
+                  const sentKey = `${activeDateKey}_${selCat}`;
+                  const sentAt = Number(aagePassSentAt?.[sentKey] || 0);
+                  const afterPassMap = new Map();
+                  let totalAfterPassAmt = 0;
+                  dateCatBatches.forEach((b) => {
+                    if (!sentAt || Number(b.createdAt || 0) <= sentAt) return;
+                    const { pItems } = getBatchPassMain(b);
+                    pItems.forEach((it) => {
+                      const amt = Number(it?.amount) || 0;
+                      if (!it?.number || amt <= 0) return;
+                      const nk = String(it.number).padStart(2, '0');
+                      afterPassMap.set(nk, (afterPassMap.get(nk) || 0) + amt);
+                      totalAfterPassAmt += amt;
+                    });
+                  });
+                  const afterPassNums = [...afterPassMap.entries()]
+                    .map(([number, amount]) => ({ number, amount }))
+                    .sort((a, b) => Number(a.number) - Number(b.number));
+
+                  const defaultRateMult = (Number(jodiRatePer10) || 950) / 10;
+                  const selPlRec = plLookup.get(`${activeDateKey}_${selCat}`);
+                  const selResNum = selPlRec?.resultNum ? String(selPlRec.resultNum).padStart(2, '0') : '';
+                  const selRateMult = Number(selPlRec?.rateMult) || defaultRateMult;
+                  const selPassHit = selResNum ? (passMap.get(selResNum) || 0) : 0;
+                  const selPassPayout = Math.round(selPassHit * selRateMult);
+                  const selPassComm = Math.round(totalPassAmt * 0.1);
+                  const selPassPayable = totalPassAmt - selPassComm;
+                  const selPassNet = selResNum ? (selPassPayout - selPassPayable) : 0;
+
+                  // Watchdog: alert if any Profit (PP) customer has turned into overall Loss
+                  const profitToLossAlerts = [];
+                  customers.forEach((c) => {
+                    if (!(c.manualTier === 'profit' || c.forceSafe)) return;
+                    let cSale = 0;
+                    let cPay = 0;
+                    const cMult = c.ratePer10 ? Number(c.ratePer10) / 10 : defaultRateMult;
+                    customerBatches.forEach((b) => {
+                      if (b.customerId !== c.id) return;
+                      const rec = plLookup.get(`${b.dateKey}_${b.category}`);
+                      if (!rec?.resultNum) return;
+                      cSale += Number(b.total) || 0;
+                      const hit = (b.items || []).reduce((s, it) => (it.number === rec.resultNum ? s + (Number(it.amount) || 0) : s), 0);
+                      cPay += Math.round(hit * (c.ratePer10 ? cMult : Number(rec.rateMult) || cMult));
+                    });
+                    if (cSale > 0 && cSale - cPay < 0) {
+                      profitToLossAlerts.push({ id: c.id, name: c.name, loss: cPay - cSale });
+                    }
+                  });
+
+                  // Date-by-date Separate Daily Hisab: Aage Pass vs Main Book
+                  const dateHisabList = allDateKeys.map((dk) => {
+                    const dayBatches = customerBatches.filter((b) => b.dateKey === dk);
+                    let dayPass = 0;
+                    let dayMain = 0;
+                    let dayPayout = 0;
+                    let dayMainPayout = 0;
+                    let declaredGames = 0;
+                    const catPassMaps = new Map();
+                    const catMainMaps = new Map();
+                    dayBatches.forEach((b) => {
+                      const { pItems, mItems } = getBatchPassMain(b);
+                      if (!catPassMaps.has(b.category)) catPassMaps.set(b.category, new Map());
+                      if (!catMainMaps.has(b.category)) catMainMaps.set(b.category, new Map());
+                      const cmap = catPassMaps.get(b.category);
+                      const mmap = catMainMaps.get(b.category);
+                      pItems.forEach((it) => {
+                        const amt = Number(it?.amount) || 0;
+                        if (!it?.number || amt <= 0) return;
+                        const nk = String(it.number).padStart(2, '0');
+                        cmap.set(nk, (cmap.get(nk) || 0) + amt);
+                        dayPass += amt;
+                      });
+                      mItems.forEach((it) => {
+                        const amt = Number(it?.amount) || 0;
+                        if (!it?.number || amt <= 0) return;
+                        const nk = String(it.number).padStart(2, '0');
+                        mmap.set(nk, (mmap.get(nk) || 0) + amt);
+                        dayMain += amt;
+                      });
+                    });
+                    CATEGORIES.forEach((cat) => {
+                      const rec = plLookup.get(`${dk}_${cat}`);
+                      if (rec?.resultNum) {
+                        declaredGames += 1;
+                        const rk = String(rec.resultNum).padStart(2, '0');
+                        const mult = Number(rec.rateMult) || defaultRateMult;
+                        const cmap = catPassMaps.get(cat);
+                        const mmap = catMainMaps.get(cat);
+                        dayPayout += Math.round((cmap ? (cmap.get(rk) || 0) : 0) * mult);
+                        dayMainPayout += Math.round((mmap ? (mmap.get(rk) || 0) : 0) * mult);
+                      }
+                    });
+                    const dayComm = Math.round(dayPass * 0.1);
+                    const dayPayable = dayPass - dayComm;
+                    const dayNet = declaredGames > 0 ? (dayPayout - dayPayable) : 0;
+                    const dayMainNet = declaredGames > 0 ? (dayMain - dayMainPayout) : 0;
+                    return { dk, dayPass, dayMain, dayComm, dayPayable, dayPayout, dayNet, dayMainPayout, dayMainNet, declaredGames };
+                  }).filter((d) => d.dayPass > 0 || d.dayMain > 0 || d.dk === activeDateKey);
+
+                  const handleMarkSent = () => {
+                    const next = { ...(aagePassSentAt || {}), [sentKey]: Date.now() };
+                    setAagePassSentAt(next);
+                    localStorage.setItem('sunny_aage_pass_sent_at_v1', JSON.stringify(next));
+                    showToast(`✅ ${selCat} Aage Pass Sent lock ho gaya! Ab naya Loss kaam "Time-Ke-Baad" mein aayega.`);
+                  };
+
+                  const handleMergeAfterCutoffToMain = () => {
+                    if (!sentAt || totalAfterPassAmt <= 0) return;
+                    setCustomerBatches((prev) =>
+                      prev.map((b) => {
+                        if (b.dateKey !== activeDateKey || b.category !== selCat || Number(b.createdAt || 0) <= sentAt) return b;
+                        const { pItems, mItems } = getBatchPassMain(b);
+                        if (pItems.length === 0) return b;
+                        return {
+                          ...b,
+                          passItems: [],
+                          mainItems: [...mItems, ...pItems],
+                          isRiskPass: false,
+                          riskReason: '',
+                        };
+                      })
+                    );
+                    showToast(`🔀 ${selCat} Time-Ke-Baad (₹${totalAfterPassAmt}) Main Book mein Merge ho gaya!`);
+                  };
+
+                  const handleMergePassToMain = () => {
+                    if (totalPassAmt <= 0) return;
+                    setCustomerBatches((prev) =>
+                      prev.map((b) => {
+                        if (b.dateKey !== activeDateKey || b.category !== selCat) return b;
+                        const { pItems, mItems } = getBatchPassMain(b);
+                        if (pItems.length === 0) return b;
+                        return {
+                          ...b,
+                          passItems: [],
+                          mainItems: [...mItems, ...pItems],
+                          isRiskPass: false,
+                          riskReason: '',
+                        };
+                      })
+                    );
+                    setAagePassBookTab('combined');
+                    showToast(`🔀 ${selCat} Aage Pass (₹${totalPassAmt}) Main Book mein joda gaya!`);
+                  };
+
+                  const handleClearCatPass = () => {
+                    if (totalPassAmt <= 0) return;
+                    setCustomerBatches((prev) =>
+                      prev.map((b) => {
+                        if (b.dateKey !== activeDateKey || b.category !== selCat) return b;
+                        const { pItems, mItems } = getBatchPassMain(b);
+                        if (pItems.length === 0) return b;
+                        return {
+                          ...b,
+                          passItems: [],
+                          mainItems: mItems,
+                          isRiskPass: false,
+                          riskReason: '',
+                        };
+                      })
+                    );
+                    showToast(`🗑️ ${selCat} Aage Pass (${activeDateKey}) clear ho gaya!`);
+                  };
 
                   return (
                     <>
@@ -10733,6 +10980,34 @@ export default function App() {
                         >
                           <X size={20} />
                         </button>
+                      </div>
+
+                      {/* Date-by-Date Selector for Aage Pass */}
+                      <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+                        {allDateKeys.map((dk) => {
+                          const active = activeDateKey === dk;
+                          const label = dk === todayKey ? `Today (${dk.slice(5)})` : dk === yesterdayKey ? `Yesterday (${dk.slice(5)})` : dk;
+                          return (
+                            <button
+                              key={`ap-dt-${dk}`}
+                              type="button"
+                              onClick={() => setDailyReportDateKey(dk)}
+                              style={{
+                                flexShrink: 0,
+                                background: active ? '#f59e0b' : t.inputBg,
+                                border: `1px solid ${active ? '#f59e0b' : t.cardBorder}`,
+                                color: active ? '#0f172a' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '4px 9px',
+                                fontSize: '10.5px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
@@ -10848,12 +11123,13 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* 2-Book + Combine Toggle Tabs */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                      {/* 2-Book + Combine + Favorite Toggle Tabs */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
                         {[
-                          { id: 'pass', label: `🛡️ Aage Pass`, amt: totalPassAmt, col: '#f59e0b' },
-                          { id: 'main', label: `📒 Main Book`, amt: totalMainAmt, col: '#10b981' },
-                          { id: 'combined', label: `🔀 Combined`, amt: totalPassAmt + totalMainAmt, col: '#38bdf8' },
+                          { id: 'pass', label: `🛡️ Pass`, amt: totalPassAmt, col: '#f59e0b' },
+                          { id: 'main', label: `📒 Main`, amt: totalMainAmt, col: '#10b981' },
+                          { id: 'fav', label: `⭐ Fav`, amt: totalFavAmt, col: '#c084fc' },
+                          { id: 'combined', label: `🔀 All`, amt: totalPassAmt + totalMainAmt, col: '#38bdf8' },
                         ].map((bt) => {
                           const active = aagePassBookTab === bt.id;
                           return (
@@ -10878,10 +11154,156 @@ export default function App() {
                         })}
                       </div>
 
+                      {/* 1-Click Sent / Merge to Main / Clear Selected Game Pass */}
+                      {totalPassAmt > 0 && (
+                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                          {(!sentAt || totalAfterPassAmt > 0) && (
+                            <button
+                              type="button"
+                              onClick={handleMarkSent}
+                              style={{
+                                background: 'rgba(245, 158, 11, 0.18)',
+                                border: '1px solid rgba(245, 158, 11, 0.6)',
+                                color: '#fbbf24',
+                                borderRadius: '8px',
+                                padding: '6px 8px',
+                                fontSize: '10.5px',
+                                fontWeight: 900,
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {sentAt ? '✅ Extra Sent' : '✅ Sent / आगे भेजा'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleMergePassToMain}
+                            style={{
+                              flex: 1,
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              border: '1px solid rgba(16, 185, 129, 0.55)',
+                              color: '#34d399',
+                              borderRadius: '8px',
+                              padding: '6px 8px',
+                              fontSize: '10.5px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            🔀 {selCat} Pass → Main में जोड़ें
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleClearCatPass}
+                            style={{
+                              background: 'rgba(244, 63, 94, 0.14)',
+                              border: '1px solid rgba(244, 63, 94, 0.5)',
+                              color: '#fb7185',
+                              borderRadius: '8px',
+                              padding: '6px 10px',
+                              fontSize: '10.5px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            🗑️ Clear {selCat}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Profit -> Loss Auto-Alert */}
+                      {profitToLossAlerts.length > 0 && (
+                        <div
+                          style={{
+                            background: 'rgba(244, 63, 94, 0.14)',
+                            border: '1px solid rgba(244, 63, 94, 0.5)',
+                            borderRadius: '10px',
+                            padding: '7px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '5px',
+                          }}
+                        >
+                          <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#fb7185' }}>
+                            ⚠️ Profit (PP) से Loss में गए कस्टमर:
+                          </div>
+                          {profitToLossAlerts.map((pa) => (
+                            <div key={`pal-${pa.id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px' }}>
+                              <span style={{ fontWeight: 800, color: t.textPrimary }}>{pa.name} (-₹{pa.loss.toLocaleString('en-IN')})</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomers((prev) =>
+                                    prev.map((c) => (c.id === pa.id ? { ...c, manualTier: 'loss', forcePass: true, forceSafe: false } : c))
+                                  );
+                                  showToast(`🛡️ ${pa.name} -> Loss (LL) mein shift ho gaya!`);
+                                }}
+                                style={{
+                                  background: '#fb7185',
+                                  border: 'none',
+                                  color: '#0f172a',
+                                  borderRadius: '6px',
+                                  padding: '3px 8px',
+                                  fontSize: '10px',
+                                  fontWeight: 900,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                LL में शिफ्ट करें
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Time-Ke-Baad (After-Cutoff) Loss Bucket */}
+                      {sentAt > 0 && totalAfterPassAmt > 0 && (
+                        <div
+                          style={{
+                            background: 'rgba(168, 85, 247, 0.14)',
+                            border: '1px solid rgba(168, 85, 247, 0.55)',
+                            borderRadius: '10px',
+                            padding: '8px 10px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#c084fc' }}>
+                              ⏳ Time-Ke-Baad ({selCat}) Loss: ₹{totalAfterPassAmt.toLocaleString('en-IN')}
+                            </div>
+                            <div style={{ fontSize: '9.5px', color: t.textSecondary }}>
+                              {afterPassNums.map((x) => `${x.number}=${x.amount}`).join(', ')}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleMergeAfterCutoffToMain}
+                            style={{
+                              background: '#a855f7',
+                              border: 'none',
+                              color: '#ffffff',
+                              borderRadius: '7px',
+                              padding: '5px 9px',
+                              fontSize: '10px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            🔀 Main में Merge
+                          </button>
+                        </div>
+                      )}
+
                       <div
                         style={{
-                          background: aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.14)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(245, 158, 11, 0.14)',
-                          border: `1px solid ${aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.45)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
+                          background: aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.14)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.14)' : aagePassBookTab === 'fav' ? 'rgba(192, 132, 252, 0.14)' : 'rgba(245, 158, 11, 0.14)',
+                          border: `1px solid ${aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.45)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.45)' : aagePassBookTab === 'fav' ? 'rgba(192, 132, 252, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
                           borderRadius: '11px',
                           padding: '10px 12px',
                           display: 'flex',
@@ -10892,14 +11314,19 @@ export default function App() {
                       >
                         <div>
                           <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textSecondary }}>
-                            {aagePassBookTab === 'main' ? `Main Book (${selCat})` : aagePassBookTab === 'combined' ? `Combined (${selCat})` : `Today ${selCat} Aage Pass`} ({combinedNums.length} Jodis)
+                            {aagePassBookTab === 'main' ? `Main Book (${selCat})` : aagePassBookTab === 'combined' ? `Combined (${selCat})` : aagePassBookTab === 'fav' ? `⭐ Favorite Numbers (${selCat})` : `${activeDateKey === todayKey ? 'Today' : activeDateKey} ${selCat} Aage Pass`} ({combinedNums.length} Jodis)
                           </div>
-                          <div style={{ fontSize: '17px', fontWeight: 900, color: aagePassBookTab === 'main' ? '#34d399' : aagePassBookTab === 'combined' ? '#38bdf8' : '#fbbf24', marginTop: '1px' }}>
+                          <div style={{ fontSize: '17px', fontWeight: 900, color: aagePassBookTab === 'main' ? '#34d399' : aagePassBookTab === 'combined' ? '#38bdf8' : aagePassBookTab === 'fav' ? '#c084fc' : '#fbbf24', marginTop: '1px' }}>
                             ₹{activeTotal.toLocaleString('en-IN')}
                           </div>
                           {aagePassBookTab === 'pass' && totalRiskAmt > 0 && (
                             <div style={{ fontSize: '10px', fontWeight: 800, color: '#34d399', marginTop: '2px' }}>
-                              10% Comm: +₹{Math.round(totalRiskAmt * 0.1).toLocaleString('en-IN')} • 90% Payable: ₹{Math.round(totalRiskAmt * 0.9).toLocaleString('en-IN')}
+                              10% Comm: +₹{selPassComm.toLocaleString('en-IN')} • 90% Payable: ₹{selPassPayable.toLocaleString('en-IN')}
+                            </div>
+                          )}
+                          {aagePassBookTab === 'pass' && totalRiskAmt > 0 && selResNum && (
+                            <div style={{ fontSize: '10px', fontWeight: 900, color: selPassNet >= 0 ? '#34d399' : '#fb7185', marginTop: '2px' }}>
+                              Result [{selResNum}] Hit: ₹{selPassHit} • Wapas: ₹{selPassPayout.toLocaleString('en-IN')} • Net: {selPassNet >= 0 ? '+' : '-'}₹{Math.abs(selPassNet).toLocaleString('en-IN')}
                             </div>
                           )}
                         </div>
@@ -10929,8 +11356,8 @@ export default function App() {
 
                       <div className="grid-scroll" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
                         {combinedNums.length === 0 ? (
-                          <div style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 8px' }}>
-                            Today {selCat} mein koi risky / loss / gap slip nahi aayi hai.
+                          <div style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '18px 8px' }}>
+                            {activeDateKey} {selCat} mein koi risky / loss / gap slip nahi aayi hai.
                           </div>
                         ) : (
                           <>
@@ -10980,6 +11407,57 @@ export default function App() {
                             ))}
                           </>
                         )}
+
+                        {/* Separate Date-by-Date Daily Hisab: Aage Pass vs Main Book */}
+                        <div style={{ fontSize: '11px', fontWeight: 900, color: '#fbbf24', marginTop: '6px' }}>
+                          📅 Daily Hisab (Aage Pass अलग • Main Book अलग):
+                        </div>
+                        {dateHisabList.map((dh) => {
+                          const isSelDate = dh.dk === activeDateKey;
+                          return (
+                            <button
+                              key={`ap-dh-${dh.dk}`}
+                              type="button"
+                              onClick={() => setDailyReportDateKey(dh.dk)}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                background: isSelDate ? 'rgba(245, 158, 11, 0.14)' : t.inputBg,
+                                border: `1px solid ${isSelDate ? '#f59e0b' : t.cardBorder}`,
+                                borderRadius: '8px',
+                                padding: '7px 10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '3px',
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, color: t.textPrimary }}>
+                                <span>{dh.dk === todayKey ? `Today (${dh.dk})` : dh.dk === yesterdayKey ? `Yesterday (${dh.dk})` : dh.dk}</span>
+                                <span style={{ fontSize: '10px', color: t.textSecondary }}>
+                                  {dh.declaredGames === 0 ? 'Result Pending' : `${dh.declaredGames}/6 Games`}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
+                                <span style={{ color: '#fbbf24' }}>
+                                  🛡️ Pass: ₹{dh.dayPass.toLocaleString('en-IN')} (Wapas: ₹{dh.dayPayout.toLocaleString('en-IN')})
+                                </span>
+                                <span style={{ fontWeight: 900, color: dh.declaredGames === 0 ? t.textMuted : dh.dayNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                  {dh.declaredGames === 0 ? '-' : `${dh.dayNet >= 0 ? '+' : '-'}₹${Math.abs(dh.dayNet).toLocaleString('en-IN')}`}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
+                                <span style={{ color: '#34d399' }}>
+                                  📒 Main: ₹{dh.dayMain.toLocaleString('en-IN')} (Dena: ₹{dh.dayMainPayout.toLocaleString('en-IN')})
+                                </span>
+                                <span style={{ fontWeight: 900, color: dh.declaredGames === 0 ? t.textMuted : dh.dayMainNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                  {dh.declaredGames === 0 ? '-' : `${dh.dayMainNet >= 0 ? '+' : '-'}₹${Math.abs(dh.dayMainNet).toLocaleString('en-IN')}`}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </>
                   );
