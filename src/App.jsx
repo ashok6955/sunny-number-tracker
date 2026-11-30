@@ -1475,6 +1475,70 @@ export default function App() {
   const lastAutoHealAtRef = useRef(0);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  const customerBatchesRef = useRef(customerBatches);
+  customerBatchesRef.current = customerBatches;
+  const plHistoryRef = useRef(plHistory);
+  plHistoryRef.current = plHistory;
+
+  // Auto-save today's 2-digit gameResults into plHistory so day rollover at 5:30 AM never loses Yesterday's results
+  useEffect(() => {
+    const todayKey = getTodayDateKey();
+    const rateVal = Number(jodiRatePer10) || 950;
+    const rateMult = rateVal / 10;
+    const [tY, tM, tD] = todayKey.split('-').map(Number);
+    const todayLabel = new Date(tY, tM - 1, tD).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    setPlHistory((prev) => {
+      const byDayCat = new Map(prev.map((h) => [`${h.dateKey}_${h.category}`, h]));
+      let changed = false;
+      for (const cat of CATEGORIES) {
+        const rawRes = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+        if (rawRes.length !== 2) continue;
+        const resNum = normalizeJodiNumber(rawRes);
+        const sale = entries.reduce(
+          (s, e) => (e.category === cat ? s + (Number(e.amount) || 0) : s),
+          0
+        );
+        const k = `${todayKey}_${cat}`;
+        const ex = byDayCat.get(k);
+        if (sale <= 0 && !ex) continue;
+        const betOnRes = entries.reduce(
+          (s, e) => (e.category === cat && e.number === resNum ? s + (Number(e.amount) || 0) : s),
+          0
+        );
+        const payout = Math.round(betOnRes * rateMult);
+        const net = sale - payout;
+        if (
+          !ex ||
+          ex.resultNum !== resNum ||
+          Number(ex.totalSale) !== sale ||
+          Number(ex.payout) !== payout
+        ) {
+          byDayCat.set(k, {
+            id: ex?.id || `${todayKey}_${cat}_${Date.now()}`,
+            dateKey: todayKey,
+            dateLabel: todayLabel,
+            category: cat,
+            totalSale: sale,
+            resultNum: resNum,
+            betOnResult: betOnRes,
+            ratePer10: rateVal,
+            rateMult,
+            payout,
+            net,
+            savedAt: Date.now(),
+          });
+          changed = true;
+        }
+      }
+      return changed
+        ? [...byDayCat.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))
+        : prev;
+    });
+  }, [gameResults, entries, jodiRatePer10]);
   const [toast, setToast] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -1707,16 +1771,28 @@ export default function App() {
     }
     if (payload.type === 'SUNNY_PING_V1' && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
       const localList = entriesRef.current || [];
+      const localBatches = customerBatchesRef.current || [];
+      const localPl = plHistoryRef.current || [];
       const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
       const peerCnt = Number(payload.entriesCount || 0);
       const peerTot = Number(payload.grandTotal || 0);
+      const peerBatches = typeof payload.batchesCount === 'number' ? Number(payload.batchesCount) : localBatches.length;
+      const peerPl = typeof payload.plCount === 'number' ? Number(payload.plCount) : localPl.length;
       const nowHeal = Date.now();
-      if ((localList.length > peerCnt || (localList.length === peerCnt && localTot > peerTot)) && nowHeal - lastAutoHealAtRef.current > 25000) {
+      const needsEntryHeal = localList.length > peerCnt || (localList.length === peerCnt && localTot > peerTot);
+      const needsKhataHeal = localBatches.length > peerBatches || localPl.length > peerPl;
+      if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > 25000) {
         lastAutoHealAtRef.current = nowHeal;
         setTimeout(() => pushSyncSnapshot(localList), 100);
         for (let idx = 0; idx < localList.length; idx += 350) {
           const chunk = localList.slice(idx, idx + 350);
           setTimeout(() => pushDeltaSync(chunk), 200 + Math.floor(idx / 350) * 180);
+        }
+        if (needsKhataHeal) {
+          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 200) {
+            const bChunk = localBatches.slice(bIdx, bIdx + 200);
+            setTimeout(() => pushDeltaSync([], {}, customers, bChunk), 250 + Math.floor(bIdx / 200) * 200);
+          }
         }
       }
       return false;
@@ -1938,8 +2014,8 @@ export default function App() {
         senderId: deviceId,
         sentAt: Date.now(),
         customers,
-        customerBatches: customerBatches.slice(0, 250),
-        plHistory,
+        customerBatches: (customerBatchesRef.current || customerBatches).slice(0, 600),
+        plHistory: plHistoryRef.current || plHistory,
         gameResults,
         gameResultsDate: getTodayDateKey(),
         copiedSlips: copiedSlips.slice(0, 100),
@@ -1984,10 +2060,21 @@ export default function App() {
     try {
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         const localList = entriesRef.current || [];
+        const localBatches = customerBatchesRef.current || [];
+        const localPl = plHistoryRef.current || [];
         const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
         mqttClientRef.current.publish(
           `${cleanSyncTopic}/dev/${deviceId}`,
-          JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, senderName: deviceNameRef.current || 'Phone', entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
+          JSON.stringify({
+            type: 'SUNNY_PING_V1',
+            senderId: deviceId,
+            senderName: deviceNameRef.current || 'Phone',
+            entriesCount: localList.length,
+            grandTotal: localTot,
+            batchesCount: localBatches.length,
+            plCount: localPl.length,
+            sentAt: Date.now(),
+          }),
           { retain: true, qos: 0 }
         );
         mqttClientRef.current.subscribe([
@@ -2003,7 +2090,11 @@ export default function App() {
             const chunk = localList.slice(idx, idx + 350);
             setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 350) * 180);
           }
-          showToast(`🔄 Syncing ${localList.length} entries across all phones...`);
+          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 200) {
+            const bChunk = localBatches.slice(bIdx, bIdx + 200);
+            setTimeout(() => pushDeltaSync([], {}, customers, bChunk), 250 + Math.floor(bIdx / 200) * 200);
+          }
+          showToast(`🔄 Syncing ${localList.length} entries & ${localBatches.length} slips across all phones...`);
         }
         return;
       }
@@ -2085,10 +2176,21 @@ export default function App() {
       try {
         if (mqttClientRef.current && mqttClientRef.current.connected) {
           const localList = entriesRef.current || [];
+          const localBatches = customerBatchesRef.current || [];
+          const localPl = plHistoryRef.current || [];
           const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
           mqttClientRef.current.publish(
             `${cleanSyncTopic}/dev/${deviceId}`,
-            JSON.stringify({ type: 'SUNNY_PING_V1', senderId: deviceId, senderName: deviceNameRef.current || 'Phone', entriesCount: localList.length, grandTotal: localTot, sentAt: Date.now() }),
+            JSON.stringify({
+              type: 'SUNNY_PING_V1',
+              senderId: deviceId,
+              senderName: deviceNameRef.current || 'Phone',
+              entriesCount: localList.length,
+              grandTotal: localTot,
+              batchesCount: localBatches.length,
+              plCount: localPl.length,
+              sentAt: Date.now(),
+            }),
             { retain: true, qos: 0 }
           );
           setSyncStatus('live');
@@ -7420,7 +7522,104 @@ export default function App() {
                         style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', flex: 1, minHeight: '220px' }}
                       >
                         {dailyReportSubTab === 'games' ? (
-                          gameBreakdown.map((g) => (
+                          <>
+                            {/* Quick Result Editor for Active Date (e.g. Yesterday / Past Date) */}
+                            <div
+                              style={{
+                                flexShrink: 0,
+                                background: t.inputBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                borderRadius: '10px',
+                                padding: '8px 10px',
+                              }}
+                            >
+                              <div style={{ fontSize: '10px', fontWeight: 800, color: '#a78bfa', marginBottom: '6px' }}>
+                                🎯 {activeDateKey === todayKey ? 'Today' : activeDateKey === yesterdayKey ? 'Yesterday (Kal)' : activeDateKey} Results (Enter/Edit):
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '4px' }}>
+                                {CATEGORIES.map((cat) => {
+                                  const curRes = dayResultMap.get(cat)?.resultNum || '';
+                                  return (
+                                    <div key={`dr-res-${cat}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                      <span style={{ fontSize: '9px', fontWeight: 800, color: t.textSecondary }}>{cat}</span>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={2}
+                                        defaultValue={curRes}
+                                        key={`${activeDateKey}_${cat}_${curRes}`}
+                                        placeholder="--"
+                                        onBlur={(e) => {
+                                          const clean = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                          if (clean.length !== 2 || clean === curRes) return;
+                                          const resNum = normalizeJodiNumber(clean);
+                                          const rateMult = rateVal / 10;
+                                          if (activeDateKey === todayKey) {
+                                            setGameResults((prev) => ({ ...(prev || {}), [cat]: resNum }));
+                                          }
+                                          const gBatches = dayBatches.filter((b) => b.category === cat);
+                                          const gSale = gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                                          let gPayout = 0;
+                                          let gBetOnRes = 0;
+                                          gBatches.forEach((b) => {
+                                            const custObj = customers.find((c) => c.id === b.customerId);
+                                            const mult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : rateMult;
+                                            const hitAmt = (b.items || []).reduce(
+                                              (s, it) => (it.number === resNum ? s + (Number(it.amount) || 0) : s),
+                                              0
+                                            );
+                                            gBetOnRes += hitAmt;
+                                            gPayout += Math.round(hitAmt * mult);
+                                          });
+                                          const [dY, dM, dD] = activeDateKey.split('-').map(Number);
+                                          const dLabel = new Date(dY, dM - 1, dD).toLocaleDateString('en-IN', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                          });
+                                          setPlHistory((prev) => {
+                                            const filtered = prev.filter(
+                                              (h) => !(h.dateKey === activeDateKey && h.category === cat)
+                                            );
+                                            return [
+                                              {
+                                                id: `${activeDateKey}_${cat}_${Date.now()}`,
+                                                dateKey: activeDateKey,
+                                                dateLabel: dLabel,
+                                                category: cat,
+                                                totalSale: gSale,
+                                                resultNum: resNum,
+                                                betOnResult: gBetOnRes,
+                                                ratePer10: rateVal,
+                                                rateMult,
+                                                payout: gPayout,
+                                                net: gSale - gPayout,
+                                                savedAt: Date.now(),
+                                              },
+                                              ...filtered,
+                                            ];
+                                          });
+                                          showToast(`✅ ${cat} [${resNum}] saved for ${activeDateKey}`);
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          textAlign: 'center',
+                                          background: t.cardBg,
+                                          border: `1px solid ${curRes ? '#10b981' : t.cardBorder}`,
+                                          borderRadius: '6px',
+                                          padding: '4px 2px',
+                                          fontSize: '12px',
+                                          fontWeight: 900,
+                                          color: curRes ? '#34d399' : t.textPrimary,
+                                          outline: 'none',
+                                        }}
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            {gameBreakdown.map((g) => (
                             <button
                               key={g.cat}
                               type="button"
@@ -7467,7 +7666,8 @@ export default function App() {
                                 )}
                               </div>
                             </button>
-                          ))
+                          ))}
+                          </>
                         ) : dailyReportSubTab === 'played' ? (
                           playedRows.length === 0 ? (
                             <p style={{ fontSize: '12px', color: t.textMuted, textAlign: 'center', padding: '24px 0' }}>
