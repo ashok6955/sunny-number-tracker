@@ -5156,6 +5156,96 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={() => setToolsView('result_declare')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#0d9488',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            🎯
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Result Declare
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Today / Yesterday (Kal) • DB, SG, FD, GB, GL, DS
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
+                        onClick={() => setToolsView('rate_setting')}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#d97706',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            💰
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Rate Setting
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Global Rate ₹{jodiRatePer10}/10 • Customer Rates
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
                         onClick={() => setToolsView('profit_loss')}
                         style={{
                           width: '100%',
@@ -5190,10 +5280,10 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Profit / Loss & Rate
+                              Profit / Loss (Hisab)
                             </div>
                             <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Enter Result • Rate ₹{jodiRatePer10}/10 • History
+                              Total Sale • Payout • Net Bachat / Loss
                             </div>
                           </div>
                         </div>
@@ -5252,6 +5342,7 @@ export default function App() {
                       <button
                         onClick={() => {
                           setDailyReportDateKey('');
+                          setDailyReportSubTab('games');
                           setToolsView('daily_report');
                         }}
                         style={{
@@ -5287,10 +5378,59 @@ export default function App() {
                           </div>
                           <div>
                             <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Daily Report
+                              Daily Report (Aaj / Kal Hisab)
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Total Customers • Winners/Losers • Absent List
+                              Game-wise Sale • Bhugtan • Net Bachat
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setDailyReportDateKey('');
+                          setDailyReportSubTab('absent');
+                          setToolsView('daily_report');
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#e11d48',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            🚫
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Absent Users
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Game-wise Absent Customers • Inactive Days
                             </div>
                           </div>
                         </div>
@@ -10288,6 +10428,361 @@ export default function App() {
                           );
                         })()
                       )}
+                    </>
+                  );
+                })()
+              ) : toolsView === 'result_declare' ? (
+                (() => {
+                  const todayKey = getTodayDateKey();
+                  const yesterdayKey = getTodayDateKey(Date.now() - 86400000);
+                  const activeDateKey = dailyReportDateKey || todayKey;
+                  const rateVal = Number(jodiRatePer10) || 950;
+                  const rateMult = rateVal / 10;
+                  const dateSet = new Set([todayKey, yesterdayKey]);
+                  customerBatches.forEach((b) => { if (b?.dateKey) dateSet.add(b.dateKey); });
+                  plHistory.forEach((h) => { if (h?.dateKey) dateSet.add(h.dateKey); });
+                  const allDateKeys = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 10);
+
+                  const saveDateResult = (cat, rawVal) => {
+                    const clean = String(rawVal || '').replace(/\D/g, '').slice(0, 2);
+                    if (activeDateKey === todayKey) {
+                      setGameResults((prev) => {
+                        const next = { ...(prev || {}) };
+                        if (clean.length === 2) next[cat] = normalizeJodiNumber(clean);
+                        else delete next[cat];
+                        return next;
+                      });
+                    }
+                    if (clean.length !== 2) return;
+                    const resNum = normalizeJodiNumber(clean);
+                    const gBatches = customerBatches.filter((b) => b.dateKey === activeDateKey && b.category === cat);
+                    const batchSale = gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                    const liveSale = activeDateKey === todayKey ? (Number(categoryTotals?.[cat]) || 0) : 0;
+                    const finalSale = Math.max(batchSale, liveSale);
+                    let gPayout = 0;
+                    let gBet = 0;
+                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                      gBet = entries.reduce(
+                        (s, e) => (e.category === cat && e.number === resNum ? s + (Number(e.amount) || 0) : s),
+                        0
+                      );
+                      gPayout = Math.round(gBet * rateMult);
+                    } else {
+                      gBatches.forEach((b) => {
+                        const custObj = customers.find((c) => c.id === b.customerId);
+                        const mult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : rateMult;
+                        const hitAmt = (b.items || []).reduce(
+                          (s, it) => (it.number === resNum ? s + (Number(it.amount) || 0) : s),
+                          0
+                        );
+                        gBet += hitAmt;
+                        gPayout += Math.round(hitAmt * mult);
+                      });
+                    }
+                    const [dY, dM, dD] = activeDateKey.split('-').map(Number);
+                    const dLabel = new Date(dY, dM - 1, dD).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+                    setPlHistory((prev) => {
+                      const filtered = prev.filter((h) => !(h.dateKey === activeDateKey && h.category === cat));
+                      return [
+                        {
+                          id: `${activeDateKey}_${cat}_${Date.now()}`,
+                          dateKey: activeDateKey,
+                          dateLabel: dLabel,
+                          category: cat,
+                          totalSale: finalSale,
+                          resultNum: resNum,
+                          betOnResult: gBet,
+                          ratePer10: rateVal,
+                          rateMult,
+                          payout: gPayout,
+                          net: finalSale - gPayout,
+                          savedAt: Date.now(),
+                        },
+                        ...filtered,
+                      ];
+                    });
+                    showToast(`✅ ${cat} [${resNum}] declared for ${activeDateKey}`);
+                  };
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#2dd4bf' }}>
+                              🎯 Result Declare
+                            </h2>
+                            <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                              Enter 2-digit winning number per game
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setToolsView(null)}
+                          style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
+                        {allDateKeys.map((dk) => {
+                          const active = activeDateKey === dk;
+                          const label = dk === todayKey ? `Today (${dk.slice(5)})` : dk === yesterdayKey ? `Yesterday (${dk.slice(5)})` : dk;
+                          return (
+                            <button
+                              key={dk}
+                              onClick={() => setDailyReportDateKey(dk)}
+                              style={{
+                                flexShrink: 0,
+                                background: active ? '#0d9488' : t.inputBg,
+                                border: `1px solid ${active ? '#0d9488' : t.cardBorder}`,
+                                color: active ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 10px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', overflowY: 'auto', flex: 1 }}>
+                        {CATEGORIES.map((cat) => {
+                          const savedRec = plHistory.find((h) => h.dateKey === activeDateKey && h.category === cat);
+                          const liveRes = activeDateKey === todayKey ? String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2) : '';
+                          const curRes = liveRes.length === 2 ? normalizeJodiNumber(liveRes) : (savedRec?.resultNum || '');
+                          return (
+                            <div
+                              key={`rd-${cat}`}
+                              style={{
+                                background: t.inputBg,
+                                border: `1px solid ${curRes ? 'rgba(16, 185, 129, 0.45)' : t.cardBorder}`,
+                                borderRadius: '10px',
+                                padding: '9px 11px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '10px',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '14px', fontWeight: 900, color: t.textPrimary }}>{cat}</div>
+                                <div style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                                  {curRes ? `Declared: [${curRes}]` : 'Result Pending'}
+                                  {savedRec ? ` • Sale ₹${(savedRec.totalSale || 0).toLocaleString('en-IN')}` : ''}
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={2}
+                                  key={`rd-in-${activeDateKey}-${cat}-${curRes}`}
+                                  defaultValue={curRes}
+                                  placeholder="--"
+                                  onBlur={(e) => saveDateResult(cat, e.target.value)}
+                                  style={{
+                                    width: '56px',
+                                    textAlign: 'center',
+                                    background: t.cardBg,
+                                    border: `1.5px solid ${curRes ? '#10b981' : t.cardBorder}`,
+                                    borderRadius: '8px',
+                                    padding: '7px 4px',
+                                    fontSize: '15px',
+                                    fontWeight: 900,
+                                    color: curRes ? '#34d399' : t.textPrimary,
+                                    outline: 'none',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()
+              ) : toolsView === 'rate_setting' ? (
+                (() => {
+                  const customRateCustomers = customers.filter((c) => c.ratePer10 && Number(c.ratePer10) > 0);
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '16px', fontWeight: 800, color: '#fbbf24' }}>
+                              💰 Rate Setting
+                            </h2>
+                            <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                              Jodi Payout Rate (per ₹10) & Customer Rates
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => setToolsView(null)}
+                          style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
+
+                      <div
+                        style={{
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          borderRadius: '12px',
+                          padding: '12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 800, color: t.textPrimary }}>
+                              Global Default Rate (per ₹10)
+                            </div>
+                            <div style={{ fontSize: '11px', color: t.textSecondary }}>
+                              ₹10 par ₹{jodiRatePer10} ({(Number(jodiRatePer10 || 0) / 10).toFixed(1)}x)
+                            </div>
+                          </div>
+                          <input
+                            type="number"
+                            value={jodiRatePer10}
+                            onChange={(e) => setJodiRatePer10(Number(e.target.value) || 0)}
+                            style={{
+                              width: '86px',
+                              textAlign: 'center',
+                              background: t.cardBg,
+                              border: '1.5px solid #d97706',
+                              borderRadius: '8px',
+                              padding: '7px 8px',
+                              fontSize: '15px',
+                              fontWeight: 900,
+                              color: '#fbbf24',
+                              outline: 'none',
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                          {[900, 920, 950, 960, 980, 1000].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => {
+                                setJodiRatePer10(preset);
+                                showToast(`Global Rate set to ₹${preset}/10`);
+                              }}
+                              style={{
+                                flex: '1 1 auto',
+                                background: Number(jodiRatePer10) === preset ? '#d97706' : t.cardBg,
+                                border: `1px solid ${Number(jodiRatePer10) === preset ? '#d97706' : t.cardBorder}`,
+                                color: Number(jodiRatePer10) === preset ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '6px 8px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ₹{preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: '11.5px', fontWeight: 800, color: t.textSecondary }}>
+                        Custom Customer Rates ({customRateCustomers.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', flex: 1 }}>
+                        {customRateCustomers.length === 0 ? (
+                          <div style={{ fontSize: '11.5px', color: t.textMuted, padding: '8px 2px' }}>
+                            Sabhi customers par Global Rate (₹{jodiRatePer10}/10) lagu hai. Kisi customer ka alag rate set karne ke liye Customer Khata mein us customer ko kholein.
+                          </div>
+                        ) : (
+                          customRateCustomers.map((c) => (
+                            <div
+                              key={`cr-${c.id}`}
+                              style={{
+                                background: t.inputBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                borderRadius: '9px',
+                                padding: '8px 10px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 800, color: t.textPrimary }}>{c.name || c.phone}</div>
+                                <div style={{ fontSize: '10px', color: '#fbbf24', fontWeight: 700 }}>
+                                  Custom Rate: ₹{c.ratePer10}/10 ({(Number(c.ratePer10) / 10).toFixed(1)}x)
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomers((prev) =>
+                                    prev.map((x) => (x.id === c.id ? { ...x, ratePer10: null } : x))
+                                  );
+                                  showToast(`${c.name || c.phone} reset to Global Rate`);
+                                }}
+                                style={{
+                                  background: 'rgba(239, 68, 68, 0.14)',
+                                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                                  color: '#f87171',
+                                  borderRadius: '7px',
+                                  padding: '4px 8px',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Reset
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </>
                   );
                 })()
