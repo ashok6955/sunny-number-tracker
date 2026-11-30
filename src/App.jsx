@@ -1255,6 +1255,12 @@ export default function App() {
   const [khataTab, setKhataTab] = useState('daily'); // 'daily' | 'new' | 'occasional' | 'pnl' | 'all'
   const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
   const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
+  const [aagePassBookTab, setAagePassBookTab] = useState('pass'); // 'pass' | 'main' | 'combined'
+  const [aagePassLimit, setAagePassLimit] = useState(() => {
+    const n = Number(localStorage.getItem('sunny_aage_pass_limit_v1') || '100');
+    return Number.isFinite(n) && n >= 0 ? n : 100;
+  });
+  const [aagePassLimitInput, setAagePassLimitInput] = useState(() => String(localStorage.getItem('sunny_aage_pass_limit_v1') || '100'));
   const [khataGroupGame, setKhataGroupGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [boxViewFilter, setBoxViewFilter] = useState('all'); // 'all' | 'group' | 'new' | 'profit' | 'loss'
   const [khataShowOptions, setKhataShowOptions] = useState(false);
@@ -2966,10 +2972,52 @@ export default function App() {
           }
         }
       }
-      const isRiskPass = riskReasons.length > 0 && !existingCust?.forceSafe;
+      // Anchor concentration check (e.g., >=55% on top 2 numbers & maxBet >= 100)
+      const sortedAmts = [...parsed].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      const maxBetAmt = Number(sortedAmts[0]?.amount || 0);
+      const top2BetSum = Number(sortedAmts[0]?.amount || 0) + Number(sortedAmts[1]?.amount || 0);
+      const anchorPct = singleCatTotal > 0 ? Math.round((top2BetSum / singleCatTotal) * 100) : 0;
+      const isAnchorSlip = singleCatTotal >= 300 && maxBetAmt >= 100 && anchorPct >= 55;
+      if (isAnchorSlip && !existingCust?.forceSafe) {
+        riskReasons.push(`Anchor (${anchorPct}% on 2 nums)`);
+      }
+
+      const hasOverLimit = aagePassLimit > 0 && parsed.some((x) => Number(x.amount) > aagePassLimit);
+      if (hasOverLimit && !existingCust?.forceSafe && !isAnchorSlip) {
+        riskReasons.push(`Above ₹${aagePassLimit}`);
+      }
+
+      const isRiskPass = (riskReasons.length > 0 || hasOverLimit) && !existingCust?.forceSafe;
       const riskReasonStr = riskReasons.join(' • ');
+      const forceFullPass = Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
+      const anchorCut = Math.max(100, Math.round(maxBetAmt * 0.28));
+
+      let passItems = [];
+      let mainItems = [];
+      if (!isRiskPass) {
+        mainItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
+      } else if (forceFullPass) {
+        passItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
+      } else if (hasOverLimit) {
+        parsed.forEach((x) => {
+          const amt = Number(x.amount) || 0;
+          if (amt > aagePassLimit) {
+            passItems.push({ number: x.number, amount: amt - aagePassLimit });
+            if (aagePassLimit > 0) mainItems.push({ number: x.number, amount: aagePassLimit });
+          } else {
+            mainItems.push({ number: x.number, amount: amt });
+          }
+        });
+      } else if (isAnchorSlip) {
+        passItems = parsed.filter((x) => Number(x.amount) >= anchorCut).map((x) => ({ number: x.number, amount: x.amount }));
+        mainItems = parsed.filter((x) => Number(x.amount) < anchorCut).map((x) => ({ number: x.number, amount: x.amount }));
+      } else {
+        passItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
+      }
+
       if (isRiskPass) {
-        setTimeout(() => showToast(`🛡️ AAGE PASS: ${finalCustName} (${riskReasonStr})`), 150);
+        const passTot = passItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+        setTimeout(() => showToast(`🛡️ AAGE PASS ₹${passTot}: ${finalCustName} (${riskReasonStr})`), 150);
       }
 
       const newCustBatches = committedBatchIds.map(({ cat, batchId }) => ({
@@ -2982,6 +3030,8 @@ export default function App() {
         time: timeStr,
         category: cat,
         items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
+        passItems,
+        mainItems,
         total: singleCatTotal,
         rawText: cleanSrc,
         isRiskPass,
@@ -3012,6 +3062,37 @@ export default function App() {
       pushDeltaSync(allNewItems, newSources, [deltaCust], newCustBatches, linkedSlipsForSync);
     } else {
       // Work added without a customer khata goes into Group (while still added to Main Box above)
+      const gSorted = [...parsed].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      const gMax = Number(gSorted[0]?.amount || 0);
+      const gTop2 = Number(gSorted[0]?.amount || 0) + Number(gSorted[1]?.amount || 0);
+      const gPct = singleCatTotal > 0 ? Math.round((gTop2 / singleCatTotal) * 100) : 0;
+      const gAnchor = singleCatTotal >= 300 && gMax >= 100 && gPct >= 55;
+      const gOverLimit = aagePassLimit > 0 && parsed.some((x) => Number(x.amount) > aagePassLimit);
+      const gCut = Math.max(100, Math.round(gMax * 0.28));
+      let gPassItems = [];
+      let gMainItems = [];
+      if (gOverLimit) {
+        parsed.forEach((x) => {
+          const amt = Number(x.amount) || 0;
+          if (amt > aagePassLimit) {
+            gPassItems.push({ number: x.number, amount: amt - aagePassLimit });
+            if (aagePassLimit > 0) gMainItems.push({ number: x.number, amount: aagePassLimit });
+          } else {
+            gMainItems.push({ number: x.number, amount: amt });
+          }
+        });
+      } else if (gAnchor) {
+        gPassItems = parsed.filter((x) => Number(x.amount) >= gCut).map((x) => ({ number: x.number, amount: x.amount }));
+        gMainItems = parsed.filter((x) => Number(x.amount) < gCut).map((x) => ({ number: x.number, amount: x.amount }));
+      } else {
+        gMainItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
+      }
+      const gIsRisk = gOverLimit || gAnchor;
+      if (gIsRisk) {
+        const gpTot = gPassItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+        const gMsg = gOverLimit ? `Above ₹${aagePassLimit}` : `Anchor ${gPct}%`;
+        setTimeout(() => showToast(`🛡️ GROUP AAGE PASS: ₹${gpTot} (${gMsg})`), 150);
+      }
       const newGroupBatches = committedBatchIds.map(({ cat, batchId }) => ({
         id: `cb-${batchId}`,
         batchId,
@@ -3023,6 +3104,10 @@ export default function App() {
         time: timeStr,
         category: cat,
         items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
+        passItems: gPassItems,
+        mainItems: gMainItems,
+        isRiskPass: gIsRisk,
+        riskReason: gOverLimit ? `Above ₹${aagePassLimit}` : gAnchor ? `Anchor (${gPct}% on 2 nums)` : '',
         total: singleCatTotal,
         rawText: cleanSrc,
         createdAt: now,
@@ -10534,35 +10619,81 @@ export default function App() {
                       .filter((c) => c.forcePass || c.manualTier === 'loss')
                       .map((c) => c.id)
                   );
-                  const todayRiskBatches = customerBatches.filter(
-                    (b) =>
-                      b.dateKey === todayKey &&
-                      b.category === selCat &&
-                      (b.isRiskPass || riskCustIds.has(b.customerId))
+                  const todayCatBatches = customerBatches.filter(
+                    (b) => b.dateKey === todayKey && b.category === selCat
                   );
-                  const numMap = new Map();
+                  const passMap = new Map();
+                  const mainMap = new Map();
+                  const combinedMap = new Map();
                   const custMap = new Map();
-                  let totalRiskAmt = 0;
-                  todayRiskBatches.forEach((b) => {
-                    totalRiskAmt += Number(b.total) || 0;
-                    const cid = b.customerId || b.customerName || 'Unknown';
-                    if (!custMap.has(cid)) {
-                      custMap.set(cid, {
-                        name: b.customerName || 'Unknown',
-                        total: 0,
-                        reason: b.riskReason || 'Loss / Risky',
-                        slips: 0,
-                      });
-                    }
-                    const cr = custMap.get(cid);
-                    cr.total += Number(b.total) || 0;
-                    cr.slips += 1;
-                    (b.items || []).forEach((it) => {
-                      if (!it?.number) return;
-                      numMap.set(it.number, (numMap.get(it.number) || 0) + (Number(it.amount) || 0));
+                  let totalPassAmt = 0;
+                  let totalMainAmt = 0;
+
+                  todayCatBatches.forEach((b) => {
+                    const isCustRisk = b.isRiskPass || riskCustIds.has(b.customerId);
+                    const pItems = Array.isArray(b.passItems)
+                      ? b.passItems
+                      : isCustRisk
+                        ? (b.items || [])
+                        : [];
+                    const mItems = Array.isArray(b.mainItems)
+                      ? b.mainItems
+                      : isCustRisk
+                        ? []
+                        : (b.items || []);
+
+                    let pSum = 0;
+                    pItems.forEach((it) => {
+                      const amt = Number(it?.amount) || 0;
+                      if (!it?.number || amt <= 0) return;
+                      const numKey = String(it.number).padStart(2, '0');
+                      passMap.set(numKey, (passMap.get(numKey) || 0) + amt);
+                      combinedMap.set(numKey, (combinedMap.get(numKey) || 0) + amt);
+                      pSum += amt;
                     });
+                    totalPassAmt += pSum;
+
+                    mItems.forEach((it) => {
+                      const amt = Number(it?.amount) || 0;
+                      if (!it?.number || amt <= 0) return;
+                      const numKey = String(it.number).padStart(2, '0');
+                      mainMap.set(numKey, (mainMap.get(numKey) || 0) + amt);
+                      combinedMap.set(numKey, (combinedMap.get(numKey) || 0) + amt);
+                      totalMainAmt += amt;
+                    });
+
+                    if (pSum > 0) {
+                      const cid = b.customerId || b.customerName || 'Unknown';
+                      if (!custMap.has(cid)) {
+                        custMap.set(cid, {
+                          name: b.customerName || 'Unknown',
+                          total: 0,
+                          slipTotal: 0,
+                          reason: b.riskReason || 'Loss / Risky',
+                          slips: 0,
+                        });
+                      }
+                      const cr = custMap.get(cid);
+                      cr.total += pSum;
+                      cr.slipTotal += Number(b.total) || 0;
+                      cr.slips += 1;
+                    }
                   });
-                  const combinedNums = [...numMap.entries()]
+
+                  const activeMap =
+                    aagePassBookTab === 'main'
+                      ? mainMap
+                      : aagePassBookTab === 'combined'
+                        ? combinedMap
+                        : passMap;
+                  const activeTotal =
+                    aagePassBookTab === 'main'
+                      ? totalMainAmt
+                      : aagePassBookTab === 'combined'
+                        ? totalPassAmt + totalMainAmt
+                        : totalPassAmt;
+                  const totalRiskAmt = totalPassAmt;
+                  const combinedNums = [...activeMap.entries()]
                     .map(([number, amount]) => ({ number, amount }))
                     .sort((a, b) => Number(a.number) - Number(b.number));
                   const riskCustList = [...custMap.values()].sort((a, b) => b.total - a.total);
@@ -10630,10 +10761,127 @@ export default function App() {
                         })}
                       </div>
 
+                      {/* Configurable Jodi Auto-Pass Limit + Set Button */}
                       <div
                         style={{
-                          background: 'rgba(245, 158, 11, 0.14)',
-                          border: '1px solid rgba(245, 158, 11, 0.45)',
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          borderRadius: '10px',
+                          padding: '8px 10px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#fbbf24' }}>
+                            ⚙️ Auto-Pass Limit: {aagePassLimit > 0 ? `Above ₹${aagePassLimit}` : 'OFF (Anchor Only)'}
+                          </span>
+                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                            <input
+                              type="number"
+                              value={aagePassLimitInput}
+                              onChange={(e) => setAagePassLimitInput(e.target.value)}
+                              placeholder="100"
+                              style={{
+                                width: '58px',
+                                background: t.cardBg,
+                                border: `1px solid ${t.cardBorder}`,
+                                borderRadius: '6px',
+                                padding: '3px 6px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                color: t.textPrimary,
+                                textAlign: 'center',
+                                outline: 'none',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const val = Math.max(0, Number(aagePassLimitInput) || 0);
+                                setAagePassLimit(val);
+                                localStorage.setItem('sunny_aage_pass_limit_v1', String(val));
+                                showToast(val > 0 ? `✅ Auto-Pass Limit set: Above ₹${val}` : 'Auto-Pass Limit turned OFF');
+                              }}
+                              style={{
+                                background: '#10b981',
+                                border: 'none',
+                                color: '#052e16',
+                                borderRadius: '6px',
+                                padding: '4px 10px',
+                                fontSize: '10.5px',
+                                fontWeight: 900,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Set
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                          {[100, 150, 200, 250, 300, 0].map((lim) => (
+                            <button
+                              key={`lim-${lim}`}
+                              type="button"
+                              onClick={() => {
+                                setAagePassLimit(lim);
+                                setAagePassLimitInput(String(lim));
+                                localStorage.setItem('sunny_aage_pass_limit_v1', String(lim));
+                                showToast(lim > 0 ? `✅ Auto-Pass Limit: Above ₹${lim}` : 'Auto-Pass Limit OFF');
+                              }}
+                              style={{
+                                flex: '1 1 auto',
+                                background: aagePassLimit === lim ? '#f59e0b' : t.cardBg,
+                                border: `1px solid ${aagePassLimit === lim ? '#f59e0b' : t.cardBorder}`,
+                                color: aagePassLimit === lim ? '#0f172a' : t.textPrimary,
+                                borderRadius: '6px',
+                                padding: '3px 6px',
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {lim === 0 ? 'OFF' : `₹${lim}+`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 2-Book + Combine Toggle Tabs */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                        {[
+                          { id: 'pass', label: `🛡️ Aage Pass`, amt: totalPassAmt, col: '#f59e0b' },
+                          { id: 'main', label: `📒 Main Book`, amt: totalMainAmt, col: '#10b981' },
+                          { id: 'combined', label: `🔀 Combined`, amt: totalPassAmt + totalMainAmt, col: '#38bdf8' },
+                        ].map((bt) => {
+                          const active = aagePassBookTab === bt.id;
+                          return (
+                            <button
+                              key={`bt-${bt.id}`}
+                              type="button"
+                              onClick={() => setAagePassBookTab(bt.id)}
+                              style={{
+                                background: active ? bt.col : t.inputBg,
+                                border: `1px solid ${active ? bt.col : t.cardBorder}`,
+                                color: active ? '#0f172a' : t.textPrimary,
+                                borderRadius: '9px',
+                                padding: '6px 5px',
+                                textAlign: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ fontSize: '10.5px', fontWeight: 900 }}>{bt.label}</div>
+                              <div style={{ fontSize: '11px', fontWeight: 800 }}>₹{bt.amt.toLocaleString('en-IN')}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        style={{
+                          background: aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.14)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.14)' : 'rgba(245, 158, 11, 0.14)',
+                          border: `1px solid ${aagePassBookTab === 'main' ? 'rgba(16, 185, 129, 0.45)' : aagePassBookTab === 'combined' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
                           borderRadius: '11px',
                           padding: '10px 12px',
                           display: 'flex',
@@ -10644,12 +10892,12 @@ export default function App() {
                       >
                         <div>
                           <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textSecondary }}>
-                            Today {selCat} Risk Load ({riskCustList.length} Customers • {combinedNums.length} Jodis)
+                            {aagePassBookTab === 'main' ? `Main Book (${selCat})` : aagePassBookTab === 'combined' ? `Combined (${selCat})` : `Today ${selCat} Aage Pass`} ({combinedNums.length} Jodis)
                           </div>
-                          <div style={{ fontSize: '17px', fontWeight: 900, color: '#fbbf24', marginTop: '1px' }}>
-                            ₹{totalRiskAmt.toLocaleString('en-IN')}
+                          <div style={{ fontSize: '17px', fontWeight: 900, color: aagePassBookTab === 'main' ? '#34d399' : aagePassBookTab === 'combined' ? '#38bdf8' : '#fbbf24', marginTop: '1px' }}>
+                            ₹{activeTotal.toLocaleString('en-IN')}
                           </div>
-                          {totalRiskAmt > 0 && (
+                          {aagePassBookTab === 'pass' && totalRiskAmt > 0 && (
                             <div style={{ fontSize: '10px', fontWeight: 800, color: '#34d399', marginTop: '2px' }}>
                               10% Comm: +₹{Math.round(totalRiskAmt * 0.1).toLocaleString('en-IN')} • 90% Payable: ₹{Math.round(totalRiskAmt * 0.9).toLocaleString('en-IN')}
                             </div>
@@ -10659,11 +10907,11 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard?.writeText(`*${selCat} AAGE PASS (₹${totalRiskAmt})*\n${copyText}`).catch(() => {});
-                              showToast(`📋 ${selCat} Aage Pass List copied (₹${totalRiskAmt})`);
+                              navigator.clipboard?.writeText(`*${selCat} ${aagePassBookTab.toUpperCase()} (₹${activeTotal})*\n${copyText}`).catch(() => {});
+                              showToast(`📋 ${selCat} ${aagePassBookTab} List copied (₹${activeTotal})`);
                             }}
                             style={{
-                              background: '#f59e0b',
+                              background: aagePassBookTab === 'main' ? '#10b981' : aagePassBookTab === 'combined' ? '#38bdf8' : '#f59e0b',
                               border: 'none',
                               color: '#0f172a',
                               borderRadius: '8px',
