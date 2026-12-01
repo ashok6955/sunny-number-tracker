@@ -411,7 +411,7 @@ function analyzeWhatsAppText(raw) {
         !(pendingNumbers.length > 0 && /^\d{4,16}$/.test(line) && line.length % 2 === 0 && line.length / 2 === pendingNumbers.length) &&
         (/[₹*()+=]/.test(line) ||
           (line.replace(/\D/g, '').length >= 3 && line.trim() !== '100'))) ||
-      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=/.test(line) || /\b\d+\s*\+\+/.test(line))) ||
+      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=|\b\d{3,}\s*[-–—]{2,}\s*\d+\b/.test(line) || /\b\d+\s*\+{2,}/.test(line))) ||
       /^\s*[+]+\d+/.test(line)
     ) {
       pendingNumbers = [];
@@ -823,8 +823,19 @@ function analyzeWhatsAppText(raw) {
       pushEntries(combined, 10, separatePalatAmt ?? (hasSamePalat ? 10 : 0));
       continue;
     }
-    const isDotJodiList = /^\d{2}(?:[.\s]+\d{2}){2,}\.?$/.test(cleaned);
-    const compactAmts = !isDotJodiList && /^[\d,.\s]+$/.test(cleaned) ? cleaned.replace(/[,.\s]+/g, '') : '';
+    const isDotOrCommaJodiList = /^\d{2}(?:[.,\s]+\d{2}){2,}[.,\s]*$/.test(cleaned);
+    const hasUpcomingAmtLine =
+      isDotOrCommaJodiList &&
+      lines.slice(i + 1).some((l) => {
+        const lt = l.trim();
+        if (!lt) return false;
+        if (/^(?:total|tot|tol|ttl|tt|t|gt|टोटल|कुल)\b/i.test(lt)) return false;
+        return /(?:into|intu|ento|intoo|rupe|rupay|rs|@|plt|palat)\b/i.test(lt);
+      });
+    const compactAmts =
+      !(isDotOrCommaJodiList && (/\./.test(cleaned) || hasUpcomingAmtLine)) && /^[\d,.\s]+$/.test(cleaned)
+        ? cleaned.replace(/[,.\s]+/g, '')
+        : '';
     if (/^\d{4,32}$/.test(compactAmts) && compactAmts.length % 2 === 0 && pendingNumbers.length > 0 && compactAmts.length / 2 === pendingNumbers.length) {
       const pairedAmts = compactAmts.match(/.{2}/g).map((x) => parseInt(x, 10));
       if (pairedAmts.every((a) => a > 0)) {
@@ -9349,10 +9360,16 @@ export default function App() {
                               >
                                 <div>
                                   <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                                    Total Sale: ₹{totalSale.toLocaleString('en-IN')}
+                                    काम आया (Sale): <strong>₹{totalSale.toLocaleString('en-IN')}</strong>
                                   </div>
                                   <div style={{ fontSize: '11px', color: t.textSecondary }}>
-                                    Jodi Hit (Payout): ₹{totalPayout.toLocaleString('en-IN')}
+                                    जोड़ी लगी (Payout): <strong>₹{totalPayout.toLocaleString('en-IN')}</strong>
+                                  </div>
+                                  <div style={{ fontSize: '10.5px', color: '#34d399', fontWeight: 800, marginTop: '2px' }}>
+                                    ➕ देके गया (मिला): ₹{totalGot.toLocaleString('en-IN')}
+                                  </div>
+                                  <div style={{ fontSize: '10.5px', color: '#fb7185', fontWeight: 800 }}>
+                                    ➖ लेके गया (दिया): ₹{totalPaid.toLocaleString('en-IN')}
                                   </div>
                                 </div>
                                 <div style={{ textAlign: 'right' }}>
@@ -9361,8 +9378,24 @@ export default function App() {
                                     {Math.abs(net).toLocaleString('en-IN')}
                                   </div>
                                   <div style={{ fontSize: '10px', fontWeight: 700, color: net >= 0 ? '#34d399' : '#fb7185' }}>
-                                    {net >= 0 ? 'GAME PROFIT' : 'GAME LOSS'}
+                                    {net >= 0 ? 'टोटल प्लस (PROFIT)' : 'टोटल माइनस (LOSS)'}
                                   </div>
+                                  {(() => {
+                                    const cashNet = Math.round((totalGot - totalPaid) * 100) / 100;
+                                    return (
+                                      <div
+                                        style={{
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          color: cashNet >= 0 ? '#34d399' : '#fb7185',
+                                          marginTop: '2px',
+                                        }}
+                                      >
+                                        कैश: {cashNet >= 0 ? '+₹' : '-₹'}
+                                        {Math.abs(cashNet).toLocaleString('en-IN')}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
 
