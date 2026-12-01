@@ -766,7 +766,7 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|h2h|s2h|m2h)\b/gi, ' ')
       .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
@@ -3247,17 +3247,23 @@ export default function App() {
         existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const finalCustName = existingCust?.name || selName || selPhone;
 
+      const hasH2HCode = /\b(?:h2h|s2h)\b/i.test(cleanSrc) || /\b(?:h2h|s2h)\b/i.test(selName);
+      const hasM2HCode = /\bm2h\b/i.test(cleanSrc) || /\bm2h\b/i.test(selName);
+      const cleanCustName = selName.replace(/\b(?:h2h|s2h|m2h)\b/gi, '').trim() || selName;
+      const finalCustNameResolved = existingCust?.name || cleanCustName || selPhone;
+      const effIsCashPunter = hasH2HCode ? true : hasM2HCode ? false : Boolean(existingCust?.isCashPunter);
+
       const hasPPCode = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const hasLLCode = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const codeTier = hasLLCode ? 'loss' : hasPPCode ? 'profit' : null;
-      const effForceSafe = codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
-      const effForcePass = codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
+      const effForceSafe = hasM2HCode ? false : hasH2HCode ? false : codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
+      const effForcePass = hasH2HCode ? true : hasM2HCode ? false : codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
 
       setCustomers((prev) => {
         const next = [...prev];
         let idx = next.findIndex((c) => c.id === finalCustId);
-        if (idx < 0 && selName) {
-          const norm = selName.toLowerCase();
+        if (idx < 0 && cleanCustName) {
+          const norm = cleanCustName.toLowerCase();
           idx = next.findIndex(
             (c) =>
               (c.name || '').toLowerCase() === norm ||
@@ -3271,16 +3277,17 @@ export default function App() {
           const days = Array.isArray(existing.activeDays) ? [...existing.activeDays] : [];
           if (!days.includes(dateKey)) days.push(dateKey);
           const aliases = Array.isArray(existing.aliases) ? [...existing.aliases] : [];
-          if (selName && !aliases.some((a) => a.toLowerCase() === selName.toLowerCase())) {
-            aliases.push(selName);
+          if (cleanCustName && !aliases.some((a) => a.toLowerCase() === cleanCustName.toLowerCase())) {
+            aliases.push(cleanCustName);
           }
           next[idx] = {
             ...existing,
             phone: existing.phone || selPhone || '',
             aliases,
+            isCashPunter: hasH2HCode ? true : hasM2HCode ? false : Boolean(existing.isCashPunter),
             manualTier: codeTier || existing.manualTier || null,
-            forceSafe: codeTier ? codeTier === 'profit' : existing.forceSafe,
-            forcePass: codeTier ? codeTier === 'loss' : existing.forcePass,
+            forceSafe: hasH2HCode ? false : codeTier ? codeTier === 'profit' : existing.forceSafe,
+            forcePass: hasH2HCode ? true : hasM2HCode ? false : codeTier ? codeTier === 'loss' : existing.forcePass,
             lastActiveAt: now,
             activeDays: days,
             totalGamesCount: (existing.totalGamesCount || 0) + catsToCommit.length,
@@ -3289,13 +3296,14 @@ export default function App() {
         } else {
           next.unshift({
             id: finalCustId,
-            name: finalCustName,
-            aliases: selName ? [selName] : [],
+            name: finalCustNameResolved,
+            aliases: cleanCustName ? [cleanCustName] : [],
             phone: selPhone || '',
             ratePer10: null,
+            isCashPunter: effIsCashPunter,
             manualTier: codeTier,
             forceSafe: codeTier === 'profit',
-            forcePass: codeTier === 'loss',
+            forcePass: effIsCashPunter || codeTier === 'loss',
             firstSeenAt: now,
             lastActiveAt: now,
             activeDays: [dateKey],
@@ -3305,7 +3313,11 @@ export default function App() {
         }
         return next;
       });
-      if (codeTier === 'profit') {
+      if (hasH2HCode) {
+        setTimeout(() => showToast(`💵 ${finalCustNameResolved} -> Cash Punter (H2H/S2H) Saved!`), 80);
+      } else if (hasM2HCode) {
+        setTimeout(() => showToast(`🌅 ${finalCustNameResolved} -> Morning Khata (M2H) Saved!`), 80);
+      } else if (codeTier === 'profit') {
         setTimeout(() => showToast(`✅ ${finalCustName} -> Profit (PP) Saved!`), 80);
       } else if (codeTier === 'loss') {
         setTimeout(() => showToast(`🛡️ ${finalCustName} -> Loss (LL) Saved!`), 80);
@@ -16120,13 +16132,17 @@ export default function App() {
                 {/* Live Cash Punter / Morning Khata / Hit & Run / Group Alert Banner */}
                 {(() => {
                   const pRaw = pendingConfirm.rawText || '';
+                  const pName = (pendingConfirm.customerName || '').trim();
+                  const cleanPName = pName.replace(/\b(?:h2h|s2h|m2h)\b/gi, '').trim();
                   const pCust = pendingConfirm.customerId
                     ? customers.find((c) => c.id === pendingConfirm.customerId)
-                    : pendingConfirm.customerName
-                      ? customers.find((c) => (c.name || '').toLowerCase() === pendingConfirm.customerName.toLowerCase())
+                    : cleanPName
+                      ? customers.find((c) => (c.name || '').toLowerCase() === cleanPName.toLowerCase())
                       : null;
-                  const isCashPunterCust = Boolean(pCust?.isCashPunter);
-                  const isGroupWork = !pendingConfirm.customerId && !(pendingConfirm.customerName || '').trim();
+                  const hasH2H = /\b(?:h2h|s2h)\b/i.test(pRaw) || /\b(?:h2h|s2h)\b/i.test(pName);
+                  const hasM2H = /\bm2h\b/i.test(pRaw) || /\bm2h\b/i.test(pName);
+                  const isCashPunterCust = hasH2H || (!hasM2H && Boolean(pCust?.isCashPunter));
+                  const isGroupWork = !pendingConfirm.customerId && !cleanPName && !hasH2H && !hasM2H;
                   const hrCount = pCust ? hitAndRunMap.get(pCust.id) || 0 : 0;
                   const cutoffStr = cashCutoffTimes?.[activeCategory] || '';
                   let isCashOver = false;
