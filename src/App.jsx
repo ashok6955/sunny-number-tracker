@@ -1277,6 +1277,7 @@ export default function App() {
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [editPlResultVal, setEditPlResultVal] = useState('');
+  const [rdInputs, setRdInputs] = useState({});
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
   const [copiedSlips, setCopiedSlips] = useState(() => {
@@ -8668,6 +8669,9 @@ export default function App() {
                     )
                     .sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
                   const pnlList = [...allStats].sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
+                  const bulk40CustList = allStats.filter((s) =>
+                    s.batches.some((b) => b.isBulk40 || new Set((b.items || []).map((x) => Number(x.number))).size > 40)
+                  );
 
                   const q = khataSearch.trim().toLowerCase();
                   const activeList = (
@@ -8679,11 +8683,13 @@ export default function App() {
                           ? profitCustList
                           : khataTab === 'loss_cust'
                             ? lossCustList
-                            : khataTab === 'occasional'
-                              ? occList
-                              : khataTab === 'pnl'
-                                ? pnlList
-                                : allStats
+                            : khataTab === 'bulk40'
+                              ? bulk40CustList
+                              : khataTab === 'occasional'
+                                ? occList
+                                : khataTab === 'pnl'
+                                  ? pnlList
+                                  : allStats
                   ).filter(
                     (s) =>
                       !q ||
@@ -10056,6 +10062,7 @@ export default function App() {
                           <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                             {[
                               { id: 'new', label: `New (${newList.length})`, color: '#7c3aed' },
+                              { id: 'bulk40', label: `📦 40+ (${bulk40CustList.length})`, color: '#f97316' },
                               { id: 'group', label: `Group (${groupStats.batches.length})`, color: '#0ea5e9' },
                               { id: 'occasional', label: `Occasional (${occList.length})`, color: '#7c3aed' },
                             ].map((tab) => {
@@ -10750,7 +10757,10 @@ export default function App() {
                           ) : (
                             gameFilteredList.map((s) => {
                               const gInfo = khataPnlGame !== 'ALL' ? s.byCat?.[khataPnlGame] : null;
-                              const dispNet = gInfo && gInfo.declaredSale > 0 ? gInfo.declaredSale - gInfo.payout : s.net;
+                              const hasDeclaredForView = gInfo ? gInfo.declaredSale > 0 : s.declaredSale > 0;
+                              const dispNet = gInfo
+                                ? (gInfo.declaredSale > 0 ? gInfo.declaredSale - gInfo.payout : 0)
+                                : s.net;
                               const dispSale = gInfo ? gInfo.sale : s.totalSale;
                               const isP = dispNet >= 0;
                               const disp = getCustDisplay(s.cust);
@@ -10758,6 +10768,19 @@ export default function App() {
                                 s.tier === 'daily' ? 'Daily' : s.tier === 'new' ? 'New' : 'Occasional';
                               const joinedStr = formatShortDate(s.cust.firstSeenAt);
                               const lastStr = formatShortDate(s.cust.lastActiveAt);
+                              // Today's live pending bets per category
+                              const todayLiveByCat = {};
+                              s.batches.forEach((b) => {
+                                if (b.dateKey === todayKey && !resultMap.has(`${todayKey}_${b.category}`)) {
+                                  todayLiveByCat[b.category] = (todayLiveByCat[b.category] || 0) + (Number(b.total) || 0);
+                                }
+                              });
+                              const todayLiveStr = Object.entries(todayLiveByCat)
+                                .map(([c, amt]) => `${c} ₹${amt.toLocaleString('en-IN')}`)
+                                .join(', ');
+                              const isBulkPlayer = s.batches.some(
+                                (b) => b.isBulk40 || new Set((b.items || []).map((x) => Number(x.number))).size > 40
+                              );
                               return (
                                 <button
                                   key={s.cust.id}
@@ -10767,7 +10790,7 @@ export default function App() {
                                     width: '100%',
                                     textAlign: 'left',
                                     background: t.inputBg,
-                                    border: `1px solid ${s.declaredSale > 0 ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : t.cardBorder}`,
+                                    border: `1px solid ${hasDeclaredForView ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : 'rgba(245, 158, 11, 0.4)'}`,
                                   borderRadius: '11px',
                                   padding: '10px 12px',
                                   display: 'flex',
@@ -10785,6 +10808,11 @@ export default function App() {
                                     {gInfo && (
                                       <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#38bdf8', background: 'rgba(56,189,248,0.14)', borderRadius: '5px', padding: '1px 5px' }}>
                                         {khataPnlGame}: ₹{dispSale.toLocaleString('en-IN')}
+                                      </span>
+                                    )}
+                                    {isBulkPlayer && (
+                                      <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#fb923c', background: 'rgba(249,115,22,0.16)', borderRadius: '5px', padding: '1px 5px' }}>
+                                        📦 40+
                                       </span>
                                     )}
                                       <span
@@ -10814,18 +10842,23 @@ export default function App() {
                                       Sale: ₹{s.totalSale.toLocaleString('en-IN')}
                                       {s.totalPayout > 0 ? ` • Hit: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
                                     </div>
+                                    {todayLiveStr && (
+                                      <div style={{ fontSize: '10px', color: '#fbbf24', fontWeight: 800, marginTop: '2px' }}>
+                                        ⏳ Live Today: {todayLiveStr}
+                                      </div>
+                                    )}
                                   </div>
                                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                    {(gInfo ? gInfo.declaredSale > 0 : s.declaredSale > 0) ? (
+                                    {hasDeclaredForView ? (
                                       <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
                                         {isP ? '+₹' : '-₹'}
                                         {Math.abs(dispNet).toLocaleString('en-IN')}
                                         <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
                                       </div>
                                     ) : (
-                                      <span style={{ fontSize: '11px', color: '#a78bfa', fontWeight: 800 }}>
-                                        View &rsaquo;
-                                      </span>
+                                      <div style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 900 }}>
+                                        ⏳ Pending
+                                      </div>
                                     )}
                                   </div>
                                 </button>
@@ -11825,7 +11858,22 @@ export default function App() {
                         {CATEGORIES.map((cat) => {
                           const savedRec = plHistory.find((h) => h.dateKey === activeDateKey && h.category === cat);
                           const liveRes = activeDateKey === todayKey ? String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2) : '';
-                          const curRes = liveRes.length === 2 ? normalizeJodiNumber(liveRes) : (savedRec?.resultNum || '');
+                          const curRes = liveRes.length === 2 ? String(normalizeJodiNumber(liveRes)).padStart(2, '0') : (savedRec?.resultNum ? String(savedRec.resultNum).padStart(2, '0') : '');
+                          const rdKey = `${activeDateKey}_${cat}`;
+                          const inputVal = rdKey in rdInputs ? rdInputs[rdKey] : curRes;
+                          const removeDateResult = () => {
+                            setPlHistory((prev) => prev.filter((h) => !(h.dateKey === activeDateKey && h.category === cat)));
+                            if (activeDateKey === todayKey) {
+                              setGameResults((prev) => {
+                                if (!prev || !(cat in prev)) return prev;
+                                const next = { ...prev };
+                                delete next[cat];
+                                return next;
+                              });
+                            }
+                            setRdInputs((prev) => ({ ...prev, [rdKey]: '' }));
+                            showToast(`🗑️ ${cat} Result हटा दिया गया — अब Pending है!`);
+                          };
                           return (
                             <div
                               key={`rd-${cat}`}
@@ -11837,38 +11885,82 @@ export default function App() {
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                gap: '10px',
+                                gap: '8px',
                               }}
                             >
                               <div>
                                 <div style={{ fontSize: '14px', fontWeight: 900, color: t.textPrimary }}>{cat}</div>
-                                <div style={{ fontSize: '10.5px', color: t.textSecondary }}>
-                                  {curRes ? `Declared: [${curRes}]` : 'Result Pending'}
+                                <div style={{ fontSize: '10.5px', color: curRes ? '#34d399' : '#fbbf24', fontWeight: 700 }}>
+                                  {curRes ? `Declared: [${curRes}]` : '⏳ Result Pending'}
                                   {savedRec ? ` • Sale ₹${(savedRec.totalSale || 0).toLocaleString('en-IN')}` : ''}
                                 </div>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                                 <input
                                   type="text"
                                   inputMode="numeric"
                                   maxLength={2}
-                                  key={`rd-in-${activeDateKey}-${cat}-${curRes}`}
-                                  defaultValue={curRes}
+                                  value={inputVal}
                                   placeholder="--"
-                                  onBlur={(e) => saveDateResult(cat, e.target.value)}
+                                  onChange={(e) => {
+                                    const v = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                    setRdInputs((prev) => ({ ...prev, [rdKey]: v }));
+                                  }}
                                   style={{
-                                    width: '56px',
+                                    width: '48px',
                                     textAlign: 'center',
                                     background: t.cardBg,
                                     border: `1.5px solid ${curRes ? '#10b981' : t.cardBorder}`,
                                     borderRadius: '8px',
-                                    padding: '7px 4px',
-                                    fontSize: '15px',
+                                    padding: '6px 4px',
+                                    fontSize: '14px',
                                     fontWeight: 900,
                                     color: curRes ? '#34d399' : t.textPrimary,
                                     outline: 'none',
                                   }}
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const clean = String(inputVal || '').replace(/\D/g, '').slice(0, 2);
+                                    if (clean.length !== 2) {
+                                      showToast('2 digit result number dalein (e.g. 05, 62)');
+                                      return;
+                                    }
+                                    saveDateResult(cat, clean);
+                                  }}
+                                  style={{
+                                    background: '#10b981',
+                                    border: 'none',
+                                    color: '#052e16',
+                                    borderRadius: '7px',
+                                    padding: '6px 9px',
+                                    fontSize: '10.5px',
+                                    fontWeight: 900,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  💾 Save
+                                </button>
+                                {(curRes || savedRec) && (
+                                  <button
+                                    type="button"
+                                    onClick={removeDateResult}
+                                    title="Remove Result"
+                                    style={{
+                                      background: 'rgba(244, 63, 94, 0.16)',
+                                      border: '1px solid rgba(244, 63, 94, 0.5)',
+                                      color: '#fb7185',
+                                      borderRadius: '7px',
+                                      padding: '6px 8px',
+                                      fontSize: '10.5px',
+                                      fontWeight: 900,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    🗑️
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
