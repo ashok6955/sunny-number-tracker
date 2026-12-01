@@ -1371,6 +1371,18 @@ export default function App() {
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [plBoxFilter, setPlBoxFilter] = useState('all');
   const [failedFilterTab, setFailedFilterTab] = useState('all'); // 'all' | 'pending' | 'fixed'
+  const [khataListDateFilter, setKhataListDateFilter] = useState('all'); // 'today' | 'all'
+  const [khataDetailDateKey, setKhataDetailDateKey] = useState(() => getTodayDateKey()); // 'ALL' | 'YYYY-MM-DD'
+  const [khataDayViewType, setKhataDayViewType] = useState('hisab'); // 'hisab' | 'slips'
+  const [cashCutoffTimes, setCashCutoffTimes] = useState(() => {
+    const defaults = { DB: '14:45', SG: '16:15', FD: '17:45', GB: '20:10', GL: '23:10', DS: '04:30' };
+    try {
+      const raw = localStorage.getItem('sunny_cash_cutoff_times_v1');
+      return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+    } catch {
+      return defaults;
+    }
+  });
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
@@ -9056,7 +9068,33 @@ export default function App() {
                     });
                   };
 
-                  const allStats = sortStats(customers.map(computeCustomerStats));
+                  const rawAllStats = customers.map((c) => {
+                    const st = computeCustomerStats(c);
+                    if (khataPnlGame === 'ALL' && khataListDateFilter === 'all') {
+                      return { ...st, gameSale: st.totalSale, gamePayout: st.totalPayout, gameDeclaredSale: st.declaredSale, gameNet: st.net };
+                    }
+                    let gSale = 0;
+                    let gDecl = 0;
+                    let gPay = 0;
+                    st.batches.forEach((b) => {
+                      if (khataListDateFilter === 'today' && b.dateKey !== todayKey) return;
+                      if (khataPnlGame !== 'ALL' && b.category !== khataPnlGame) return;
+                      const s = Number(b.total) || 0;
+                      gSale += s;
+                      if (b.resNum) {
+                        gDecl += s;
+                        gPay += Number(b.payout) || 0;
+                      }
+                    });
+                    return {
+                      ...st,
+                      totalSale: gSale,
+                      totalPayout: gPay,
+                      declaredSale: gDecl,
+                      net: gDecl - gPay,
+                    };
+                  }).filter((st) => (khataPnlGame === 'ALL' && khataListDateFilter === 'all') || st.totalSale > 0);
+                  const allStats = sortStats(rawAllStats);
                   const groupStats = computeCustomerStats({
                     id: '__GROUP__',
                     name: 'Group (No Khata)',
@@ -9066,18 +9104,21 @@ export default function App() {
                   const dailyList = allStats.filter((s) => s.tier === 'daily');
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
+                  const cashCustList = allStats.filter((s) => Boolean(s.cust.isCashPunter));
                   const profitCustList = allStats
                     .filter(
                       (s) =>
-                        s.cust.manualTier === 'profit' ||
-                        (s.declaredSale > 0 && s.net >= 0 && s.cust.manualTier !== 'loss')
+                        (khataPnlGame !== 'ALL' || khataListDateFilter === 'today')
+                          ? (s.declaredSale > 0 && s.net >= 0)
+                          : (s.cust.manualTier === 'profit' || (s.declaredSale > 0 && s.net >= 0 && s.cust.manualTier !== 'loss'))
                     )
                     .sort((a, b) => b.net - a.net || b.totalSale - a.totalSale);
                   const lossCustList = allStats
                     .filter(
                       (s) =>
-                        s.cust.manualTier === 'loss' ||
-                        (s.declaredSale > 0 && s.net < 0 && s.cust.manualTier !== 'profit')
+                        (khataPnlGame !== 'ALL' || khataListDateFilter === 'today')
+                          ? (s.declaredSale > 0 && s.net < 0)
+                          : (s.cust.manualTier === 'loss' || (s.declaredSale > 0 && s.net < 0 && s.cust.manualTier !== 'profit'))
                     )
                     .sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
                   const pnlList = [...allStats].sort((a, b) => a.net - b.net || b.totalSale - a.totalSale);
@@ -9091,17 +9132,19 @@ export default function App() {
                       ? dailyList
                       : khataTab === 'new'
                         ? newList
-                        : khataTab === 'profit_cust'
-                          ? profitCustList
-                          : khataTab === 'loss_cust'
-                            ? lossCustList
-                            : khataTab === 'bulk40'
-                              ? bulk40CustList
-                              : khataTab === 'occasional'
-                                ? occList
-                                : khataTab === 'pnl'
-                                  ? pnlList
-                                  : allStats
+                        : khataTab === 'cash_cust'
+                          ? cashCustList
+                          : khataTab === 'profit_cust'
+                            ? profitCustList
+                            : khataTab === 'loss_cust'
+                              ? lossCustList
+                              : khataTab === 'bulk40'
+                                ? bulk40CustList
+                                : khataTab === 'occasional'
+                                  ? occList
+                                  : khataTab === 'pnl'
+                                    ? pnlList
+                                    : allStats
                   ).filter(
                     (s) =>
                       !q ||
@@ -9384,6 +9427,42 @@ export default function App() {
                               {rm.label}
                             </button>
                           ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCash = !cust.isCashPunter;
+                              setCustomers((prev) =>
+                                prev.map((c) =>
+                                  c.id === cust.id
+                                    ? {
+                                        ...c,
+                                        isCashPunter: nextCash,
+                                        forcePass: nextCash ? true : c.forcePass,
+                                        forceSafe: nextCash ? false : c.forceSafe,
+                                      }
+                                    : c
+                                )
+                              );
+                              showToast(
+                                nextCash
+                                  ? `💵 ${disp.primary}: Cash Punter ON (100% आगे पास)`
+                                  : `🌅 ${disp.primary}: Morning Khata पर शिफ्ट`
+                              );
+                            }}
+                            style={{
+                              flex: '1 1 auto',
+                              background: cust.isCashPunter ? '#d97706' : t.inputBg,
+                              border: `1px solid ${cust.isCashPunter ? '#f59e0b' : t.cardBorder}`,
+                              color: cust.isCashPunter ? '#ffffff' : '#fbbf24',
+                              borderRadius: '7px',
+                              padding: '4px 7px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {cust.isCashPunter ? '💵 Cash Punter ✓' : '💵 Cash बनाएं'}
+                          </button>
                         </div>
 
                         {/* Customer Lifetime P&L Summary */}
@@ -9646,68 +9725,153 @@ export default function App() {
                           );
                         })()}
 
-                        {/* 6-Game Matrix (with Game-wise Profit / Loss) */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                          {CATEGORIES.map((cat) => {
-                            const info = byCat[cat];
-                            const hasRes = info.count > 0 && info.declaredSale > 0;
-                            const catNet = info.declaredSale - info.payout;
-                            const isSel = khataDetailMode === 'slips' && khataDetailGameFilter === cat;
-                            const borderCol = isSel
-                              ? '#f59e0b'
-                              : hasRes
-                                ? catNet >= 0
-                                  ? 'rgba(16, 185, 129, 0.5)'
-                                  : 'rgba(244, 63, 94, 0.55)'
-                                : info.count > 0
-                                  ? '#38bdf8'
-                                  : t.cardBorder;
-                            return (
-                              <button
-                                key={cat}
-                                type="button"
-                                onClick={() => {
-                                  if (info.count === 0) return;
-                                  if (khataDetailMode === 'slips' && khataDetailGameFilter === cat) {
-                                    setKhataDetailGameFilter('ALL');
-                                  } else {
-                                    setKhataDetailGameFilter(cat);
-                                    setKhataDetailMode('slips');
-                                  }
-                                }}
+                        {/* Date-Filtered 6-Game Matrix (shows Today or Selected Date clearly — never mixes old dates!) */}
+                        {(() => {
+                          const effDateKey = khataDetailDateKey || todayKey;
+                          const dateBatches =
+                            effDateKey === 'ALL'
+                              ? batches
+                              : batches.filter((b) => b.dateKey === effDateKey);
+                          const dateByCat = {};
+                          CATEGORIES.forEach((c) => {
+                            dateByCat[c] = { sale: 0, declaredSale: 0, payout: 0, count: 0 };
+                          });
+                          dateBatches.forEach((b) => {
+                            const bc = dateByCat[b.category];
+                            if (!bc) return;
+                            const s = Number(b.total) || 0;
+                            bc.sale += s;
+                            bc.count += 1;
+                            if (b.resNum) {
+                              bc.declaredSale += s;
+                              bc.payout += Number(b.payout) || 0;
+                            }
+                          });
+                          const dateTotalSale = dateBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                          const dateDeclSale = dateBatches.reduce((s, b) => (b.resNum ? s + (Number(b.total) || 0) : s), 0);
+                          const dateTotalPay = dateBatches.reduce((s, b) => s + (Number(b.payout) || 0), 0);
+                          const dateNetVal = dateDeclSale - dateTotalPay;
+                          const dateHeaderLabel =
+                            effDateKey === 'ALL'
+                              ? 'All Time (सभी दिन)'
+                              : effDateKey === todayKey
+                                ? `Today (${todayKey.slice(5)})`
+                                : effDateKey;
+                          return (
+                            <>
+                              <div
                                 style={{
-                                  textAlign: 'left',
-                                  background: isSel ? 'rgba(245, 158, 11, 0.14)' : t.inputBg,
-                                  border: `1px solid ${borderCol}`,
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  flexWrap: 'wrap',
+                                  background: 'rgba(56, 189, 248, 0.09)',
+                                  border: '1px solid rgba(56, 189, 248, 0.28)',
                                   borderRadius: '9px',
-                                  padding: '6px 8px',
-                                  cursor: info.count > 0 ? 'pointer' : 'default',
+                                  padding: '5px 8px',
                                 }}
                               >
-                                <div style={{ fontSize: '11px', fontWeight: 800, color: info.count > 0 ? '#38bdf8' : t.textMuted }}>
-                                  {cat} ({info.count})
+                                <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#38bdf8' }}>
+                                  📅 {dateHeaderLabel}: ₹{dateTotalSale.toLocaleString('en-IN')}
+                                  {dateDeclSale > 0 && (
+                                    <span style={{ color: dateNetVal >= 0 ? '#34d399' : '#fb7185', marginLeft: '5px' }}>
+                                      ({dateNetVal >= 0 ? `+₹${dateNetVal.toLocaleString('en-IN')} Profit` : `-₹${Math.abs(dateNetVal).toLocaleString('en-IN')} Loss`})
+                                    </span>
+                                  )}
                                 </div>
-                                <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textPrimary }}>
-                                  {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'Not Played'}
+                                <div style={{ display: 'flex', gap: '4px' }}>
+                                  {[
+                                    { k: todayKey, l: 'Today' },
+                                    { k: 'ALL', l: 'All Time' },
+                                  ].map((dk) => {
+                                    const act = effDateKey === dk.k;
+                                    return (
+                                      <button
+                                        key={dk.k}
+                                        type="button"
+                                        onClick={() => setKhataDetailDateKey(dk.k)}
+                                        style={{
+                                          background: act ? '#0284c7' : t.inputBg,
+                                          border: `1px solid ${act ? '#0284c7' : t.cardBorder}`,
+                                          color: act ? '#ffffff' : t.textSecondary,
+                                          borderRadius: '6px',
+                                          padding: '2px 7px',
+                                          fontSize: '9.5px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {dk.l}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
-                                {hasRes && (
-                                  <div
-                                    style={{
-                                      fontSize: '10px',
-                                      fontWeight: 900,
-                                      marginTop: '1px',
-                                      color: catNet >= 0 ? '#34d399' : '#fb7185',
-                                    }}
-                                  >
-                                    {catNet >= 0
-                                      ? `+₹${catNet.toLocaleString('en-IN')} PROFIT`
-                                      : `-₹${Math.abs(catNet).toLocaleString('en-IN')} LOSS`}
-                                  </div>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                                {CATEGORIES.map((cat) => {
+                                  const info = dateByCat[cat];
+                                  const hasRes = info.count > 0 && info.declaredSale > 0;
+                                  const catNet = info.declaredSale - info.payout;
+                                  const isSel = khataDetailMode === 'slips' && khataDetailGameFilter === cat;
+                                  const borderCol = isSel
+                                    ? '#f59e0b'
+                                    : hasRes
+                                      ? catNet >= 0
+                                        ? 'rgba(16, 185, 129, 0.5)'
+                                        : 'rgba(244, 63, 94, 0.55)'
+                                      : info.count > 0
+                                        ? '#38bdf8'
+                                        : t.cardBorder;
+                                  return (
+                                    <button
+                                      key={cat}
+                                      type="button"
+                                      onClick={() => {
+                                        if (info.count === 0) return;
+                                        if (khataDetailMode === 'slips' && khataDetailGameFilter === cat) {
+                                          setKhataDetailGameFilter('ALL');
+                                        } else {
+                                          setKhataDetailGameFilter(cat);
+                                          setKhataDetailMode('slips');
+                                        }
+                                      }}
+                                      style={{
+                                        textAlign: 'left',
+                                        background: isSel ? 'rgba(245, 158, 11, 0.14)' : t.inputBg,
+                                        border: `1px solid ${borderCol}`,
+                                        borderRadius: '9px',
+                                        padding: '6px 8px',
+                                        cursor: info.count > 0 ? 'pointer' : 'default',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '11px', fontWeight: 800, color: info.count > 0 ? '#38bdf8' : t.textMuted }}>
+                                        {cat} ({info.count})
+                                      </div>
+                                      <div style={{ fontSize: '10.5px', fontWeight: 700, color: t.textPrimary }}>
+                                        {info.count > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : 'Not Played'}
+                                      </div>
+                                      {hasRes && (
+                                        <div
+                                          style={{
+                                            fontSize: '10px',
+                                            fontWeight: 900,
+                                            marginTop: '1px',
+                                            color: catNet >= 0 ? '#34d399' : '#fb7185',
+                                          }}
+                                        >
+                                          {catNet >= 0
+                                            ? `+₹${catNet.toLocaleString('en-IN')} PROFIT`
+                                            : `-₹${Math.abs(catNet).toLocaleString('en-IN')} LOSS`}
+                                        </div>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          );
+                        })()}
 
                         {/* View Mode: Day-by-Day Record vs All Slips */}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -9832,29 +9996,106 @@ export default function App() {
                                       </div>
                                     </div>
 
-                                    <div style={{ marginTop: '6px' }}>
+                                    <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                                       <button
-                                        onClick={() =>
-                                          setExpandedCustBatchId(
-                                            isDayOpen ? null : `day_${cust.id}_${dRec.dateKey}`
-                                          )
-                                        }
+                                        type="button"
+                                        onClick={() => {
+                                          if (isDayOpen && khataDayViewType === 'hisab') {
+                                            setExpandedCustBatchId(null);
+                                          } else {
+                                            setKhataDayViewType('hisab');
+                                            setExpandedCustBatchId(`day_${cust.id}_${dRec.dateKey}`);
+                                          }
+                                        }}
                                         style={{
-                                          background: 'rgba(167, 139, 250, 0.15)',
-                                          border: '1px solid rgba(167, 139, 250, 0.4)',
-                                          color: '#a78bfa',
+                                          background: isDayOpen && khataDayViewType === 'hisab' ? '#0284c7' : 'rgba(56, 189, 248, 0.14)',
+                                          border: '1px solid rgba(56, 189, 248, 0.45)',
+                                          color: isDayOpen && khataDayViewType === 'hisab' ? '#ffffff' : '#38bdf8',
                                           borderRadius: '6px',
-                                          padding: '3px 8px',
+                                          padding: '4px 9px',
                                           fontSize: '10px',
                                           fontWeight: 800,
                                           cursor: 'pointer',
                                         }}
                                       >
-                                        {isDayOpen ? 'Hide Slips' : `View Slips (${dRec.batches.length})`}
+                                        📊 हिसाब (DB-DS)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (isDayOpen && khataDayViewType === 'slips') {
+                                            setExpandedCustBatchId(null);
+                                          } else {
+                                            setKhataDayViewType('slips');
+                                            setExpandedCustBatchId(`day_${cust.id}_${dRec.dateKey}`);
+                                          }
+                                        }}
+                                        style={{
+                                          background: isDayOpen && khataDayViewType === 'slips' ? '#7c3aed' : 'rgba(167, 139, 250, 0.15)',
+                                          border: '1px solid rgba(167, 139, 250, 0.4)',
+                                          color: isDayOpen && khataDayViewType === 'slips' ? '#ffffff' : '#a78bfa',
+                                          borderRadius: '6px',
+                                          padding: '4px 9px',
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        📄 पर्चियाँ ({dRec.batches.length})
                                       </button>
                                     </div>
 
-                                    {isDayOpen && (
+                                    {isDayOpen && khataDayViewType === 'hisab' && (() => {
+                                      const dayCatMap = {};
+                                      CATEGORIES.forEach((c) => {
+                                        dayCatMap[c] = { sale: 0, decl: 0, pay: 0, cnt: 0 };
+                                      });
+                                      dRec.batches.forEach((b) => {
+                                        const m = dayCatMap[b.category];
+                                        if (!m) return;
+                                        const s = Number(b.total) || 0;
+                                        m.sale += s;
+                                        m.cnt += 1;
+                                        if (b.resNum) {
+                                          m.decl += s;
+                                          m.pay += Number(b.payout) || 0;
+                                        }
+                                      });
+                                      return (
+                                        <div style={{ marginTop: '7px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                                          {CATEGORIES.map((c) => {
+                                            const info = dayCatMap[c];
+                                            const hasR = info.cnt > 0 && info.decl > 0;
+                                            const cNet = info.decl - info.pay;
+                                            return (
+                                              <div
+                                                key={`dh-${c}`}
+                                                style={{
+                                                  background: t.cardBg,
+                                                  border: `1px solid ${hasR ? (cNet >= 0 ? 'rgba(16,185,129,0.45)' : 'rgba(244,63,94,0.5)') : t.cardBorder}`,
+                                                  borderRadius: '7px',
+                                                  padding: '5px 7px',
+                                                }}
+                                              >
+                                                <div style={{ fontSize: '10px', fontWeight: 800, color: info.cnt > 0 ? '#38bdf8' : t.textMuted }}>
+                                                  {c} ({info.cnt})
+                                                </div>
+                                                <div style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary }}>
+                                                  {info.cnt > 0 ? `₹${info.sale.toLocaleString('en-IN')}` : '-'}
+                                                </div>
+                                                {hasR && (
+                                                  <div style={{ fontSize: '9.5px', fontWeight: 900, color: cNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                                    {cNet >= 0 ? `+₹${cNet}` : `-₹${Math.abs(cNet)}`}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      );
+                                    })()}
+
+                                    {isDayOpen && khataDayViewType === 'slips' && (
                                       <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                                         {dRec.batches.map((b) => {
                                           const txt =
@@ -10337,6 +10578,52 @@ export default function App() {
 
                             <div
                               style={{
+                                background: 'rgba(245, 158, 11, 0.1)',
+                                border: '1px solid rgba(245, 158, 11, 0.35)',
+                                borderRadius: '10px',
+                                padding: '8px 10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <div style={{ fontSize: '11px', fontWeight: 800, color: '#fbbf24' }}>
+                                💵 Cash Punter Cut-off Times (आगे भेजने का आखिरी समय)
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                                {CATEGORIES.map((c) => (
+                                  <div key={`cut-${c}`} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                    <span style={{ fontSize: '9.5px', fontWeight: 800, color: t.textSecondary }}>{c}</span>
+                                    <input
+                                      type="time"
+                                      value={cashCutoffTimes[c] || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setCashCutoffTimes((prev) => {
+                                          const next = { ...prev, [c]: val };
+                                          try {
+                                            localStorage.setItem('sunny_cash_cutoff_times_v1', JSON.stringify(next));
+                                          } catch {}
+                                          return next;
+                                        });
+                                      }}
+                                      style={{
+                                        background: t.cardBg,
+                                        border: `1px solid ${t.cardBorder}`,
+                                        borderRadius: '6px',
+                                        padding: '3px 5px',
+                                        fontSize: '10.5px',
+                                        fontWeight: 700,
+                                        color: t.textPrimary,
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
                                 background: t.inputBg,
                                 border: `1px solid ${t.cardBorder}`,
                                 borderRadius: '10px',
@@ -10496,6 +10783,7 @@ export default function App() {
                           <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                             {[
                               { id: 'new', label: `New (${newList.length})`, color: '#7c3aed' },
+                              { id: 'cash_cust', label: `💵 Cash (${cashCustList.length})`, color: '#d97706' },
                               { id: 'bulk40', label: `📦 40+ (${bulk40CustList.length})`, color: '#f97316' },
                               { id: 'group', label: `Group (${groupStats.batches.length})`, color: '#0ea5e9' },
                               { id: 'occasional', label: `Occasional (${occList.length})`, color: '#7c3aed' },
@@ -10522,8 +10810,25 @@ export default function App() {
                               );
                             })}
                           </div>
-                          <select
-                            value={khataPnlGame}
+                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => setKhataListDateFilter((v) => (v === 'today' ? 'all' : 'today'))}
+                              style={{
+                                background: khataListDateFilter === 'today' ? '#10b981' : t.inputBg,
+                                border: `1px solid ${khataListDateFilter === 'today' ? '#10b981' : t.cardBorder}`,
+                                color: khataListDateFilter === 'today' ? '#052e16' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 8px',
+                                fontSize: '10.5px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {khataListDateFilter === 'today' ? '📅 Today ✓' : '📅 All Time'}
+                            </button>
+                            <select
+                              value={khataPnlGame}
                             onChange={(e) => setKhataPnlGame(e.target.value)}
                             style={{
                               background: khataPnlGame === 'ALL' ? t.inputBg : '#0284c7',
@@ -15139,18 +15444,44 @@ export default function App() {
                     : pendingConfirm.customerName
                       ? customers.find((c) => (c.name || '').toLowerCase() === pendingConfirm.customerName.toLowerCase())
                       : null;
-                  const isProfitCust = pHasPP || (!pHasLL && (pCust?.forceSafe || pCust?.manualTier === 'profit'));
+                  const isCashPunterCust = Boolean(pCust?.isCashPunter);
+                  const isProfitCust = pHasPP || (!pHasLL && !isCashPunterCust && (pCust?.forceSafe || pCust?.manualTier === 'profit'));
                   const isLossCust = pHasLL || (!pHasPP && (pCust?.forcePass || pCust?.manualTier === 'loss'));
                   const isGroupWork = !pendingConfirm.customerId && !(pendingConfirm.customerName || '').trim() && !pHasPP && !pHasLL;
-                  if (!isProfitCust && !isLossCust && !isGroupWork) return null;
-                  const bg = isProfitCust ? 'rgba(16, 185, 129, 0.16)' : isLossCust ? 'rgba(244, 63, 94, 0.16)' : 'rgba(56, 189, 248, 0.16)';
-                  const brd = isProfitCust ? '#10b981' : isLossCust ? '#f43f5e' : '#38bdf8';
-                  const col = isProfitCust ? '#34d399' : isLossCust ? '#fb7185' : '#38bdf8';
-                  const msg = isProfitCust
-                    ? `✅ PROFIT (PP)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Profit / Main में जुड़ेगा`
-                    : isLossCust
-                      ? `🛡️ LOSS (LL)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Aage Pass में जाएगा`
-                      : '👥 GROUP — यह काम Group / Main जंत्री में जुड़ेगा';
+                  if (!isCashPunterCust && !isProfitCust && !isLossCust && !isGroupWork) return null;
+                  const cutoffStr = cashCutoffTimes?.[activeCategory] || '';
+                  let isCashOver = false;
+                  if (isCashPunterCust && /^\d{2}:\d{2}$/.test(cutoffStr)) {
+                    const nowD = new Date();
+                    const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+                    const [cH, cM] = cutoffStr.split(':').map(Number);
+                    const cutMin = cH * 60 + cM;
+                    if (activeCategory === 'DS' && cutMin < 360 && nowMin >= 720) {
+                      isCashOver = false;
+                    } else {
+                      isCashOver = nowMin > cutMin;
+                    }
+                  }
+                  const bg = isCashPunterCust
+                    ? isCashOver
+                      ? 'rgba(225, 29, 72, 0.22)'
+                      : 'rgba(245, 158, 11, 0.16)'
+                    : isProfitCust
+                      ? 'rgba(16, 185, 129, 0.16)'
+                      : isLossCust
+                        ? 'rgba(244, 63, 94, 0.16)'
+                        : 'rgba(56, 189, 248, 0.16)';
+                  const brd = isCashPunterCust ? (isCashOver ? '#f43f5e' : '#f59e0b') : isProfitCust ? '#10b981' : isLossCust ? '#f43f5e' : '#38bdf8';
+                  const col = isCashPunterCust ? (isCashOver ? '#fda4af' : '#fbbf24') : isProfitCust ? '#34d399' : isLossCust ? '#fb7185' : '#38bdf8';
+                  const msg = isCashPunterCust
+                    ? isCashOver
+                      ? `🚨 CASH CUT-OFF OVER (${cutoffStr}) — ${pCust?.name || 'Cash Punter'} का काम आगे नहीं जाएगा!`
+                      : `💵 CASH PUNTER${pCust?.name ? ` • ${pCust.name}` : ''} — 100% आगे पास (Cut-off: ${cutoffStr})`
+                    : isProfitCust
+                      ? `✅ PROFIT (PP)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Profit / Main में जुड़ेगा`
+                      : isLossCust
+                        ? `🛡️ LOSS (LL)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Aage Pass में जाएगा`
+                        : '👥 GROUP — यह काम Group / Main जंत्री में जुड़ेगा';
                   return (
                     <div
                       style={{
