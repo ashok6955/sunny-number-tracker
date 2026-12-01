@@ -143,7 +143,8 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|#|×|x|\*|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i) ||
     line.match(/(?:-|:)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
-  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+(?:\.\d+)?)/);
+  const sideEndAmt = line.match(/(?:ab|ba|a|b)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए)?\s*$/i);
+  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)\s*$/);
 
   if (parenAmt) {
     amt = parseFloat(parenAmt[1]);
@@ -154,6 +155,9 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   } else if (slashAmt) {
     amt = parseFloat(slashAmt[1]);
     digitPart = line.slice(0, slashAmt.index);
+  } else if (sideEndAmt) {
+    amt = parseFloat(sideEndAmt[1]);
+    digitPart = line.slice(0, sideEndAmt.index);
   } else if (dotSepHaruf) {
     digitPart = dotSepHaruf[1];
     amt = parseFloat(dotSepHaruf[2]);
