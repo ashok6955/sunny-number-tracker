@@ -428,6 +428,16 @@ function generateCustomerBillDataUrl({
   }
 }
 
+function formatGameJodisCopy(cat, items, labelSuffix = '') {
+  const gameTitle = (CATEGORY_NAMES[cat] || cat || '').toUpperCase();
+  const total = Math.round(
+    items.reduce((s, it) => s + (Number(it.amount) || 0), 0) * 100
+  ) / 100;
+  const tag = labelSuffix ? ` ${labelSuffix.trim()}` : '';
+  const body = items.map((it) => `${String(it.number).padStart(2, '0')} = ${it.amount}`).join('\n');
+  return `${body}\n\n${gameTitle}${tag} GRAND TOTAL = ${total}`;
+}
+
 function normalizeJodiNumber(token) {
   const n = parseInt(token, 10);
   if (Number.isNaN(n)) return null;
@@ -4890,14 +4900,19 @@ export default function App() {
       bulk40: ' (40+ जोड़ी)',
     };
     const tag = filterTags[boxViewFilter] || '';
-    const lines = [`*${activeCategory}${tag} Total: ₹${displayedCategoryTotal}*`];
+    const items = [];
     for (let i = 1; i <= 100; i++) {
       if (boxTotals[i] > 0) {
-        lines.push(`${String(i).padStart(2, '0')} = ₹${boxTotals[i]}`);
+        items.push({ number: i, amount: boxTotals[i] });
       }
     }
+    if (items.length === 0) {
+      showToast('No numbers to copy');
+      return;
+    }
+    const text = formatGameJodisCopy(activeCategory, items, tag);
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
       showToast('Summary copied');
@@ -4928,18 +4943,9 @@ export default function App() {
       showToast('No jodi to copy');
       return;
     }
-    const filterTag = motiMinAmount > 0 ? ` (₹${motiMinAmount}+)` : '';
-    const filteredTotal = Math.round(
-      filteredRankedList.reduce((s, item) => s + (Number(item.amount) || 0), 0) * 100
-    ) / 100;
-    const lines = [
-      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${filteredTotal.toLocaleString('en-IN')})*`,
-      ...filteredRankedList.map(
-        (item) => `${String(item.number).padStart(2, '0')} = ${item.amount}`
-      ),
-    ];
+    const text = formatGameJodisCopy(activeCategory, filteredRankedList);
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
+      await navigator.clipboard.writeText(text);
       setCopiedKey('ALL');
       setTimeout(() => setCopiedKey(null), 1800);
       showToast(`${filteredRankedList.length} Jodis copied`);
@@ -5852,14 +5858,12 @@ export default function App() {
               showToast('No numbers to copy');
               return;
             }
-            const lines = [
-              `*${activeCategory} — ${title}*`,
-              ...list.map((n) => `${String(n).padStart(2, '0')} = ₹${totalsArr[n]}`),
-              `----------------`,
-              `Total (${list.length} Jodis): ₹${sum.toLocaleString('en-IN')}`,
-            ];
+            const text = formatGameJodisCopy(
+              activeCategory,
+              list.map((n) => ({ number: n, amount: totalsArr[n] }))
+            );
             try {
-              await navigator.clipboard.writeText(lines.join('\n'));
+              await navigator.clipboard.writeText(text);
               showToast(`${title}: ${list.length}J (₹${sum.toLocaleString('en-IN')}) Copied ✓`);
             } catch {
               showToast('Copy failed');
@@ -6138,14 +6142,12 @@ export default function App() {
                 showToast('No numbers to copy');
                 return;
               }
-              const lines = [
-                `*${activeCategory} — ${title}*`,
-                ...list.map((n) => `${String(n).padStart(2, '0')} = ₹${totalsArr[n]}`),
-                `----------------`,
-                `Total (${list.length} Jodis): ₹${sum.toLocaleString('en-IN')}`,
-              ];
+              const text = formatGameJodisCopy(
+                activeCategory,
+                list.map((n) => ({ number: n, amount: totalsArr[n] }))
+              );
               try {
-                await navigator.clipboard.writeText(lines.join('\n'));
+                await navigator.clipboard.writeText(text);
                 showToast(`${title}: ${list.length}J (₹${sum.toLocaleString('en-IN')}) Copied ✓`);
               } catch {
                 showToast('Copy failed');
@@ -8080,14 +8082,16 @@ export default function App() {
                             <button
                               type="button"
                               onClick={async () => {
-                                const lines = activeSelRows.map((x) => {
-                                  const amt =
-                                    cutApplied && motiMinAmount > 0
-                                      ? x.amount - motiMinAmount
-                                      : x.amount;
-                                  return `${String(x.number).padStart(2, '0')}=${amt}`;
-                                });
-                                const payload = `${lines.join('\n')}\nTotal ₹${activeSelSum}`;
+                                const payload = formatGameJodisCopy(
+                                  activeCategory,
+                                  activeSelRows.map((x) => ({
+                                    number: x.number,
+                                    amount:
+                                      cutApplied && motiMinAmount > 0
+                                        ? x.amount - motiMinAmount
+                                        : x.amount,
+                                  }))
+                                );
                                 try {
                                   await navigator.clipboard.writeText(payload);
                                   showToast(
@@ -8418,13 +8422,10 @@ export default function App() {
                       {motiMinAmount > 0 && filteredRankedList.some((x) => x.amount > motiMinAmount) && (
                         <button
                           onClick={async () => {
-                            const cutItems = filteredRankedList.filter((x) => x.amount > motiMinAmount);
-                            const cutText = [
-                              `*${activeCategory} Cut (>₹${motiMinAmount})*`,
-                              ...cutItems.map(
-                                (x) => `${String(x.number).padStart(2, '0')} = ${x.amount - motiMinAmount}`
-                              ),
-                            ].join('\n');
+                            const cutItems = filteredRankedList
+                              .filter((x) => x.amount > motiMinAmount)
+                              .map((x) => ({ number: x.number, amount: x.amount - motiMinAmount }));
+                            const cutText = formatGameJodisCopy(activeCategory, cutItems);
                             try {
                               await navigator.clipboard.writeText(cutText);
                               setCopiedKey('CUT');
