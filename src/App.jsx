@@ -978,12 +978,24 @@ function extractDeclaredTotal(raw) {
   if (!raw) return null;
   const matches = [
     ...raw.matchAll(
-      /(?:टोटल|कुल|grand\s*total|total|tot|ttl|sum|\bto\.|\bt)\s*[-:=*>₹.\s]*(\d+(?:\.\d+)?)/gi
+      /(?:टोटल|कुल|grand\s*total|\bgt\b|total|tot|ttl|sum|\bto\.|\bt)\s*[-:=*>₹.\s]*(\d+(?:\.\d+)?)/gi
     ),
   ];
   if (matches.length === 0) return null;
-  const last = parseFloat(matches[matches.length - 1][1]);
-  return Number.isFinite(last) && last > 0 ? last : null;
+  if (matches.length === 1) {
+    const val = parseFloat(matches[0][1]);
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }
+  const lastMatch = matches[matches.length - 1];
+  if (/(?:grand\s*total|\bgt\b)/i.test(lastMatch[0])) {
+    const gtVal = parseFloat(lastMatch[1]);
+    return Number.isFinite(gtVal) && gtVal > 0 ? gtVal : null;
+  }
+  const sum = matches.reduce((acc, m) => {
+    const v = parseFloat(m[1]);
+    return acc + (Number.isFinite(v) && v > 0 ? v : 0);
+  }, 0);
+  return sum > 0 ? Math.round(sum * 100) / 100 : null;
 }
 
 function parseWhatsAppText(raw) {
@@ -3559,12 +3571,17 @@ export default function App() {
     });
   };
 
+  const openConfirmRef = useRef(null);
+  openConfirmRef.current = openConfirmForText;
+  const autoPasteRef = useRef(autoPasteEnabled);
+  autoPasteRef.current = autoPasteEnabled;
+
   // Listen for clipboard text from native Android auto-clipboard check (when Auto ON)
   useEffect(() => {
     const handleIncomingText = (text) => {
-      if (!autoPasteEnabled) return 'LOCKED';
+      if (!autoPasteRef.current) return 'LOCKED';
       if (typeof text === 'string' && text.trim()) {
-        openConfirmForText(text, 'Auto ✓ ', true);
+        openConfirmRef.current?.(text, 'Auto ✓ ', true);
         return 'OK';
       }
       return 'EMPTY';
@@ -3575,7 +3592,7 @@ export default function App() {
 
     const pullPendingFromNative = () => {
       try {
-        if (!autoPasteEnabled) return;
+        if (!autoPasteRef.current) return;
         if (window.SunnyNativeBridge?.consumePendingClip) {
           const pending = window.SunnyNativeBridge.consumePendingClip();
           if (pending && pending.trim()) {
@@ -3603,7 +3620,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVis);
       delete window.receiveSunnyClip;
     };
-  });
+  }, []);
 
   // Auto-close FAILED bridge modal after 18 seconds and return to chat
   const [failCountdown, setFailCountdown] = useState(18);
@@ -14872,6 +14889,29 @@ export default function App() {
                           </button>
                         )}
                       </div>
+                    </div>
+                  )}
+                  {declaredTotal !== null && !totalMatches && Array.isArray(pendingConfirm.lineBreakdown) && pendingConfirm.lineBreakdown.length > 0 && (
+                    <div
+                      style={{
+                        maxHeight: '68px',
+                        overflowY: 'auto',
+                        background: 'rgba(15, 23, 42, 0.45)',
+                        borderRadius: '6px',
+                        padding: '4px 7px',
+                        fontSize: '10px',
+                        color: '#cbd5e1',
+                        marginTop: '2px',
+                      }}
+                    >
+                      {pendingConfirm.lineBreakdown.map((lb, lbi) => (
+                        <div key={`lb-${lbi}`} style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{lb.rawLine}</span>
+                          <span style={{ color: lb.lineTotal > 0 ? '#38bdf8' : '#fb7185', fontWeight: 800, flexShrink: 0 }}>
+                            ₹{lb.lineTotal || 0}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
                   <div
