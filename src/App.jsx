@@ -50,6 +50,205 @@ const STORAGE_KEYS = {
 /**
  * Normalizes a 1-2 digit token into 1..100 ("00" -> 100). Returns null if invalid.
  */
+function generateCustomerBillDataUrl({
+  partyName,
+  partyPhone,
+  dateKey,
+  upToGali,
+  openingBal = 0,
+  ratePer10 = 950,
+  rows = [],
+}) {
+  try {
+    const canvas = document.createElement('canvas');
+    const W = 1360;
+    const rowH = 54;
+    const H = 310 + rows.length * rowH + 115;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(16, 16, W - 32, H - 32);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 16, W - 32, H - 32);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(16, 16, W - 32, 48);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ALL SHIFT REPORT', 38, 47);
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(upToGali ? 'UP TO GALI (DB - GL)' : 'ALL 6 GAMES (DB - DS)', W - 38, 46);
+
+    const [yy, mm, dd] = String(dateKey || '').split('-');
+    const dateDisp = yy && mm && dd ? `${dd}-${mm}-${yy}` : dateKey;
+    const repTime = new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+    ctx.fillText('SUNNY GROUP', W / 2, 108);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.font = 'bold 21px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(partyName || 'Customer').toUpperCase(), W / 2, 140);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`USER NO / ID: ${partyPhone || '-'}`, W / 2, 168);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`DATE: ${dateDisp}`, 38, 168);
+
+    ctx.textAlign = 'right';
+    ctx.fillText(`REPORTING TIME: ${repTime}`, W - 38, 168);
+
+    const tX = 36;
+    const tW = W - 72;
+    let y = 192;
+    const cols = [
+      { label: 'SR.', w: 70, align: 'center' },
+      { label: 'GAME / RESULT', w: 390, align: 'left' },
+      { label: 'RATE', w: 140, align: 'center' },
+      { label: 'T-SALE', w: 170, align: 'right' },
+      { label: 'O-DARA', w: 150, align: 'right' },
+      { label: 'WIN AMT', w: 175, align: 'right' },
+      { label: 'FINAL', w: 193, align: 'right' },
+    ];
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tX, y, tW, 46);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    let cx = tX;
+    for (const c of cols) {
+      ctx.textAlign = c.align;
+      const px = c.align === 'left' ? cx + 14 : c.align === 'right' ? cx + c.w - 14 : cx + c.w / 2;
+      ctx.fillText(c.label, px, y + 29);
+      cx += c.w;
+    }
+
+    y += 46;
+    let totSale = 0;
+    let totDara = 0;
+    let totWin = 0;
+    let totFinal = 0;
+    const rateLabel = `${Math.round((Number(ratePer10) || 950) / 10)}/10`;
+
+    rows.forEach((r, idx) => {
+      totSale += r.sale;
+      totDara += r.dara;
+      totWin += r.winAmt;
+      totFinal += r.finalAmt;
+
+      ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      ctx.fillRect(tX, y, tW, rowH);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tX, y, tW, rowH);
+
+      const resBadge = r.resNum ? `{ ${String(r.resNum).padStart(2, '0')} }` : '{ -- }';
+      const vals = [
+        String(idx + 1),
+        `${r.gameName}  ${resBadge}`,
+        rateLabel,
+        r.sale.toLocaleString('en-IN'),
+        r.dara.toLocaleString('en-IN'),
+        r.winAmt.toLocaleString('en-IN'),
+        `${r.finalAmt >= 0 ? '+' : '-'}${Math.abs(r.finalAmt).toLocaleString('en-IN')}`,
+      ];
+
+      let rx = tX;
+      vals.forEach((val, vIdx) => {
+        const col = cols[vIdx];
+        ctx.textAlign = col.align;
+        const px = col.align === 'left' ? rx + 14 : col.align === 'right' ? rx + col.w - 14 : rx + col.w / 2;
+        if (vIdx === 6) {
+          ctx.fillStyle = r.finalAmt >= 0 ? '#059669' : '#e11d48';
+          ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+        } else if (vIdx === 1) {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+        } else {
+          ctx.fillStyle = '#1e293b';
+          ctx.font = '600 16px system-ui, -apple-system, sans-serif';
+        }
+        ctx.fillText(val, px, y + 33);
+        rx += col.w;
+      });
+      y += rowH;
+    });
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tX, y, tW, 50);
+    const totVals = [
+      String(rows.length),
+      'MASTER TOTAL',
+      rateLabel,
+      totSale.toLocaleString('en-IN'),
+      totDara.toLocaleString('en-IN'),
+      totWin.toLocaleString('en-IN'),
+      `${totFinal >= 0 ? '+' : '-'}${Math.abs(totFinal).toLocaleString('en-IN')}`,
+    ];
+    let tx = tX;
+    totVals.forEach((val, vIdx) => {
+      const col = cols[vIdx];
+      ctx.textAlign = col.align;
+      const px = col.align === 'left' ? tx + 14 : col.align === 'right' ? tx + col.w - 14 : tx + col.w / 2;
+      ctx.fillStyle = vIdx === 6 ? (totFinal >= 0 ? '#34d399' : '#fda4af') : '#ffffff';
+      ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+      ctx.fillText(val, px, y + 31);
+      tx += col.w;
+    });
+
+    y += 72;
+    const openNum = Number(openingBal) || 0;
+    const closingBal = openNum + totFinal;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(tX, y, tW, 64);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeRect(tX, y, tW, 64);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}`, tX + 20, y + 39);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = totFinal >= 0 ? '#059669' : '#e11d48';
+    ctx.fillText(`GAME P&L: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, W / 2, y + 39);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = closingBal >= 0 ? '#0f172a' : '#e11d48';
+    ctx.font = '900 20px system-ui, -apple-system, sans-serif';
+    const balTag = closingBal >= 0 ? 'LENA HAI' : 'DENA HAI';
+    ctx.fillText(`FINAL BALANCE: ₹${Math.abs(closingBal).toLocaleString('en-IN')} (${balTag})`, tX + tW - 20, y + 40);
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
 function normalizeJodiNumber(token) {
   const n = parseInt(token, 10);
   if (Number.isNaN(n)) return null;
@@ -1536,6 +1735,7 @@ export default function App() {
   });
   const [cashHubPage, setCashHubPage] = useState('home'); // 'home' | 'timing' | 'rates' | 'send_ahead'
   const [previewCashCutoffPopup, setPreviewCashCutoffPopup] = useState(false);
+  const [billReportModal, setBillReportModal] = useState(null); // { cust, partyName, partyPhone, dateKey, upToGali, openingBal, imgUrl }
   const [nowClockTick, setNowClockTick] = useState(() => Date.now());
   useEffect(() => {
     const iv = setInterval(() => setNowClockTick(Date.now()), 60000);
@@ -10559,6 +10759,34 @@ export default function App() {
                           >
                             {cust.isCashPunter ? '💵 Cash Punter ✓' : '💵 Cash बनाएं'}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const defDate = khataDetailDateKey && khataDetailDateKey !== 'ALL' ? khataDetailDateKey : todayKey;
+                              setBillReportModal({
+                                cust,
+                                partyName: disp.primary || cust.name || '',
+                                partyPhone: cust.phone || '',
+                                dateKey: defDate,
+                                upToGali: false,
+                                openingBal: '0',
+                              });
+                            }}
+                            style={{
+                              flex: '1 1 100%',
+                              marginTop: '3px',
+                              background: 'linear-gradient(135deg, #0f172a, #1e293b)',
+                              border: '1.5px solid #f59e0b',
+                              color: '#fbbf24',
+                              borderRadius: '8px',
+                              padding: '7px 10px',
+                              fontSize: '11.5px',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            🧾 Bill Image (SUNNY GROUP Report) भेजें
+                          </button>
                         </div>
 
                         {/* Customer Lifetime P&L Summary */}
@@ -18230,6 +18458,257 @@ export default function App() {
             </button>
           </div>
         )}
+
+        {/* Customer SUNNY GROUP Bill Image Generator Modal */}
+        {billReportModal && (() => {
+          const { cust, partyName, partyPhone, dateKey, upToGali, openingBal } = billReportModal;
+          const todayK = getTodayDateKey();
+          const custRatePer10 = Number(cust?.ratePer10) || Number(jodiRatePer10) || 950;
+          const rateMult = custRatePer10 / 10;
+          const activeCats = upToGali ? ['DB', 'SG', 'FD', 'GB', 'GL'] : CATEGORIES;
+          const resMap = {};
+          plHistory.forEach((h) => {
+            if (h?.dateKey === dateKey && h?.category && h?.resultNum) {
+              resMap[h.category] = Number(h.resultNum);
+            }
+          });
+          if (dateKey === todayK) {
+            Object.entries(gameResults || {}).forEach(([c, rn]) => {
+              if (rn) resMap[c] = Number(rn);
+            });
+          }
+
+          const billRows = activeCats.map((cat) => {
+            const cBatches = (customerBatches || []).filter(
+              (b) => b.customerId === cust.id && b.dateKey === dateKey && b.category === cat
+            );
+            const sale = Math.round(cBatches.reduce((s, b) => s + (Number(b.total) || 0), 0));
+            const resNum = resMap[cat] || 0;
+            let dara = 0;
+            if (resNum > 0) {
+              cBatches.forEach((b) => {
+                (b.items || []).forEach((it) => {
+                  if (Number(it.number) === resNum) dara += Number(it.amount) || 0;
+                });
+              });
+            }
+            dara = Math.round(dara * 100) / 100;
+            const winAmt = Math.round(dara * rateMult);
+            const finalAmt = sale - winAmt;
+            return {
+              cat,
+              gameName: (CATEGORY_NAMES[cat] || cat).toUpperCase(),
+              resNum,
+              sale,
+              dara,
+              winAmt,
+              finalAmt,
+            };
+          });
+
+          const imgDataUrl = generateCustomerBillDataUrl({
+            partyName,
+            partyPhone,
+            dateKey,
+            upToGali,
+            openingBal,
+            ratePer10: custRatePer10,
+            rows: billRows,
+          });
+
+          const shareBillImage = async () => {
+            if (!imgDataUrl) return;
+            try {
+              const res = await fetch(imgDataUrl);
+              const blob = await res.blob();
+              const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/\s+/g, '_')}_${dateKey}.png`;
+              const file = new File([blob], fileName, { type: 'image/png' });
+              if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                  files: [file],
+                  title: `SUNNY GROUP - ${partyName}`,
+                });
+                return;
+              }
+              const a = document.createElement('a');
+              a.href = imgDataUrl;
+              a.download = fileName;
+              a.click();
+              showToast('📥 Bill Image डाउनलोड हो गई!');
+            } catch {
+              const a = document.createElement('a');
+              a.href = imgDataUrl;
+              a.download = `SunnyGroup_Bill_${dateKey}.png`;
+              a.click();
+              showToast('📥 Bill Image डाउनलोड हो गई!');
+            }
+          };
+
+          return (
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(2, 6, 23, 0.94)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '12px',
+                zIndex: 9997,
+              }}
+              onClick={() => setBillReportModal(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  width: '100%',
+                  maxWidth: '460px',
+                  maxHeight: '90vh',
+                  overflowY: 'auto',
+                  background: t.cardBg,
+                  border: '2px solid #f59e0b',
+                  borderRadius: '18px',
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '9px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ fontSize: '14px', fontWeight: 900, color: '#fbbf24' }}>
+                    🧾 SUNNY GROUP — Customer Bill Image
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setBillReportModal(null)}
+                    style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {/* Editable Name, Phone, Opening Balance & Scope */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div>
+                    <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>Party Name (बदल सकते हैं)</div>
+                    <input
+                      type="text"
+                      value={partyName}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, partyName: e.target.value } : null))}
+                      style={{ width: '100%', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '7px', padding: '6px 8px', fontSize: '11.5px', fontWeight: 800, color: t.textPrimary }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>User Number / ID</div>
+                    <input
+                      type="text"
+                      value={partyPhone}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, partyPhone: e.target.value } : null))}
+                      placeholder="Mobile No."
+                      style={{ width: '100%', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '7px', padding: '6px 8px', fontSize: '11.5px', fontWeight: 800, color: t.textPrimary }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setBillReportModal((p) => (p ? { ...p, upToGali: false } : null))}
+                    style={{
+                      flex: 1,
+                      background: !upToGali ? '#0ea5e9' : t.inputBg,
+                      color: !upToGali ? '#ffffff' : t.textPrimary,
+                      border: `1px solid ${!upToGali ? '#0ea5e9' : t.cardBorder}`,
+                      borderRadius: '8px',
+                      padding: '6px',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    सभी 6 गेम (DB→DS)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBillReportModal((p) => (p ? { ...p, upToGali: true } : null))}
+                    style={{
+                      flex: 1,
+                      background: upToGali ? '#10b981' : t.inputBg,
+                      color: upToGali ? '#ffffff' : t.textPrimary,
+                      border: `1px solid ${upToGali ? '#10b981' : t.cardBorder}`,
+                      borderRadius: '8px',
+                      padding: '6px',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    गली तक (DB→GL)
+                  </button>
+                  <input
+                    type="number"
+                    value={openingBal}
+                    onChange={(e) => setBillReportModal((p) => (p ? { ...p, openingBal: e.target.value } : null))}
+                    placeholder="Opening ₹"
+                    style={{ width: '92px', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '8px', padding: '6px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                  />
+                </div>
+
+                {imgDataUrl && (
+                  <img
+                    src={imgDataUrl}
+                    alt="Sunny Group Bill"
+                    style={{ width: '100%', borderRadius: '10px', border: '1px solid #334155' }}
+                  />
+                )}
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={shareBillImage}
+                    style={{
+                      flex: 1.5,
+                      background: '#16a34a',
+                      border: 'none',
+                      color: '#ffffff',
+                      borderRadius: '10px',
+                      padding: '11px',
+                      fontSize: '12.5px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    📤 Share / WhatsApp Image
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!imgDataUrl) return;
+                      const a = document.createElement('a');
+                      a.href = imgDataUrl;
+                      a.download = `SunnyGroup_${(partyName || 'Bill').replace(/\s+/g, '_')}_${dateKey}.png`;
+                      a.click();
+                      showToast('⬇️ PNG डाउनलोड हो गई!');
+                    }}
+                    style={{
+                      flex: 1,
+                      background: '#f59e0b',
+                      border: 'none',
+                      color: '#451a03',
+                      borderRadius: '10px',
+                      padding: '11px',
+                      fontSize: '12px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ⬇️ Save PNG
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Urgent Repeating Cash Cut-off "काम आगे भेजो" Alert Modal */}
         {dueCashAlertCat && (
