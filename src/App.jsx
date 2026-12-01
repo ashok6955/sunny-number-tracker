@@ -144,7 +144,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     line.match(/(?:-|:)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
   const sideEndAmt = line.match(/(?:ab|ba|a|b)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए)?\s*$/i);
-  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)\s*$/);
+  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)(?!\.\d)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b|rs\.?|₹))?\s*$/i);
 
   if (parenAmt) {
     amt = parseFloat(parenAmt[1]);
@@ -1158,23 +1158,31 @@ async function loadKhataVault(key) {
   }
 }
 
-const SUNNY_AI_SYSTEM_PROMPT = `You are Sunny Software's expert Indian Satta Matka slip parser & total calculator.
-Your job is to read messy Hindi/English WhatsApp betting slips and convert EVERY bet accurately into Sunny Software's canonical lines so the sum equals Customer Total (if given).
+const SUNNY_AI_SYSTEM_PROMPT = `You are Sunny Software's expert Indian Satta Matka slip parser.
+Convert EVERY bet into Sunny Software's canonical lines.
+CRITICAL RULE: The number after "=" is ALWAYS the SINGLE-ITEM rate (per-jodi for JODI/PALAT/RANGE/CROSSING/JC, or per-digit for HARUF). NEVER put the line sum after "="!
 
 CANONICAL FORMAT (output ONLY these lines, NO markdown, NO explanation):
-- JODI: 12,34,56 = 50       (each listed 2-digit jodi gets ₹50; 00 and 100 both mean 100)
-- PALAT: 12,34 = 20         (each jodi AND its reverse e.g. 21,43 get ₹20; doubles like 11 only once)
-- HARUF_A: 6,7,9 = 100      (Andar haruf: each digit expands to 10 jodis d0..d9 at 100/10=₹10/jodi, i.e. ₹100 per digit -> ₹300 total)
-- HARUF_B: 2 = 100          (Bahar haruf: each digit expands to 10 jodis 0d..9d at 100/10=₹10/jodi -> ₹100 total)
-- HARUF_AB: 8 = 115         (Both Andar & Bahar haruf: 20 jodis per digit at 115/10=₹11.5/jodi -> ₹230 total; if slip means ₹115 total across A+B, adjust amount accordingly to match Customer Total!)
-- CROSSING: 1234 = 10       (all 2-digit combinations of digits including doubles: 4x4=16 jodis x 10 = ₹160)
-- JC: 1234 = 10             (Joda Cut crossing excluding doubles: 4x3=12 jodis x 10 = ₹120)
+- JODI: 12,34,56 = 50       -> each jodi gets ₹50 (total ₹150)
+- PALAT: 12,34 = 20         -> each jodi & reverse get ₹20 (total ₹80)
+- RANGE: 30-49 = 10         -> all numbers 30..49 at ₹10 each (20 nos = ₹200)
+- RANGE_NOJODA: 30-49 = 10  -> all numbers 30..49 EXCEPT doubles (33,44) at ₹10 each ("dp cut" / "joda cut")
+- HARUF_A: 6,7,9 = 100      -> Andar haruf: digits 6,7,9 at ₹100 PER DIGIT (total ₹300)
+- HARUF_B: 2 = 100          -> Bahar haruf: digit 2 at ₹100 PER DIGIT (total ₹100)
+- HARUF_AB: 8 = 115         -> Both Andar & Bahar: digit 8 at ₹115 per side (or = 57.5 if 115 is combined)
+- CROSSING: 1234 = 10       -> all 2-digit combos including doubles at ₹10 per jodi
+- JC: 1234 = 10             -> Joda Cut crossing excluding doubles at ₹10 per jodi
 
-IMPORTANT RULES:
-1. Repeated digits like 222B100 mean digit 2 Bahar ₹100 (HARUF_B: 2 = 100). 666.777.999A100 means digits 6,7,9 Andar ₹100 each (HARUF_A: 6,7,9 = 100).
-2. Always check Customer Total if provided and ensure your canonical lines add up to that exact total.
-3. Ignore headers like game names (DB, SG, FD, GB, GL, DS), dates, phone numbers, "Total=...", and "OK".
-4. Output ONLY canonical lines, one per line.`;
+WORKED EXAMPLE:
+Input:
+30se49@10
+222B100
+666.777.999A100
+Total 600 dp cut
+Output:
+RANGE_NOJODA: 30-49 = 10
+HARUF_B: 2 = 100
+HARUF_A: 6,7,9 = 100`;
 
 function parseSunnyAIOutput(aiText) {
   if (!aiText || typeof aiText !== 'string') return { pairs: [], total: 0 };
@@ -1186,6 +1194,23 @@ function parseSunnyAIOutput(aiText) {
     .filter(Boolean);
 
   for (const line of lines) {
+    const rangeMatch = line.match(/^(RANGE|RANGE_NOJODA)\s*:\s*(\d{1,3})\s*[-–to]+\s*(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)$/i);
+    if (rangeMatch) {
+      const noJoda = rangeMatch[1].toUpperCase() === 'RANGE_NOJODA';
+      const sNum = parseInt(rangeMatch[2], 10);
+      const eNum = parseInt(rangeMatch[3], 10);
+      const amt = parseFloat(rangeMatch[4]);
+      if (amt > 0 && sNum >= 0 && eNum >= sNum && eNum <= 100) {
+        for (let n = sNum; n <= eNum; n++) {
+          const s = String(n).padStart(2, '0');
+          if (noJoda && s.length === 2 && s[0] === s[1]) continue;
+          const norm = normalizeJodiNumber(s);
+          if (norm !== null) pairs.push({ number: norm, amount: amt });
+        }
+      }
+      continue;
+    }
+
     const jodiMatch = line.match(/^JODI\s*:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)$/i);
     if (jodiMatch) {
       const amt = parseFloat(jodiMatch[2]);
@@ -1343,8 +1368,18 @@ async function callSunnyRealAI({ rawText, declaredTotal = null, lineBreakdown = 
   }
 
   if (!content) {
+    let bestParsed = { pairs: [], total: 0 };
+    let bestContent = '';
+    let bestProvider = 'Built-in Free AI';
+    const score = (tot) =>
+      declaredTotal && declaredTotal > 0 ? Math.abs(tot - declaredTotal) : tot > 0 ? 0 : 1e9;
+
     for (const model of ['openai', 'mistral']) {
       try {
+        const extraHint =
+          bestParsed.total > 0 && declaredTotal && Math.abs(bestParsed.total - declaredTotal) > declaredTotal * 0.25
+            ? `\n\nPREVIOUS ATTEMPT GAVE ₹${bestParsed.total}, BUT Customer Total IS ₹${declaredTotal}! Remember: after '=' put ONLY per-jodi or per-digit rate, NEVER the line total!`
+            : '';
         const res = await fetch('https://text.pollinations.ai/openai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1353,7 +1388,7 @@ async function callSunnyRealAI({ rawText, declaredTotal = null, lineBreakdown = 
             temperature: 0.1,
             messages: [
               { role: 'system', content: SUNNY_AI_SYSTEM_PROMPT },
-              { role: 'user', content: userPrompt },
+              { role: 'user', content: userPrompt + extraHint },
             ],
           }),
         });
@@ -1361,14 +1396,26 @@ async function callSunnyRealAI({ rawText, declaredTotal = null, lineBreakdown = 
           const data = await res.json();
           const txt = data?.choices?.[0]?.message?.content || '';
           if (txt) {
-            content = txt;
-            providerName = `Built-in Free AI (${model})`;
-            break;
+            const p = parseSunnyAIOutput(txt);
+            if (p.pairs.length > 0 && (bestParsed.pairs.length === 0 || score(p.total) < score(bestParsed.total))) {
+              bestParsed = p;
+              bestContent = txt;
+              bestProvider = `Built-in Free AI (${model})`;
+            }
+            if (
+              p.pairs.length > 0 &&
+              (!declaredTotal || Math.abs(p.total - declaredTotal) <= declaredTotal * 0.15)
+            ) {
+              break;
+            }
           }
         }
       } catch {
         // try next free model
       }
+    }
+    if (bestContent) {
+      return { ...bestParsed, providerName: bestProvider, rawResponse: bestContent };
     }
   }
 
