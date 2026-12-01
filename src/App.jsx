@@ -2489,10 +2489,33 @@ export default function App() {
     return map;
   }, [customerBatches, entries]);
 
+  const batchBulk40Set = useMemo(() => {
+    const set = new Set();
+    (customerBatches || []).forEach((b) => {
+      if (!b?.batchId) return;
+      if (b.isBulk40 || new Set((b.items || []).map((x) => Number(x.number))).size > 40) {
+        set.add(b.batchId);
+      }
+    });
+    const byBatch = new Map();
+    (entries || []).forEach((e) => {
+      if (!e.batchId || set.has(e.batchId)) return;
+      if (!byBatch.has(e.batchId)) byBatch.set(e.batchId, new Set());
+      byBatch.get(e.batchId).add(Number(e.number));
+    });
+    byBatch.forEach((nums, bid) => {
+      if (nums.size > 40) set.add(bid);
+    });
+    return set;
+  }, [customerBatches, entries]);
+
   const entryMatchesBoxFilter = (e) => {
     if (boxViewFilter === 'all') return true;
     if (boxViewFilter === 'fav') {
       return Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
+    }
+    if (boxViewFilter === 'bulk40') {
+      return Boolean(e.batchId && batchBulk40Set.has(e.batchId));
     }
     const cid = batchToCustMap.get(e.batchId);
     if (boxViewFilter === 'group') {
@@ -2518,7 +2541,7 @@ export default function App() {
       totals[i] = Math.round(totals[i] * 100) / 100;
     }
     return totals;
-  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap, batchFavNumMap]);
+  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap, batchFavNumMap, batchBulk40Set]);
 
   const displayedCategoryTotal = useMemo(() => {
     if (boxViewFilter === 'all') return categoryTotals[activeCategory] || 0;
@@ -3099,11 +3122,16 @@ export default function App() {
       if (hasOverLimit && !effForceSafe && !isAnchorSlip) {
         riskReasons.push(`Above ₹${aagePassLimit}`);
       }
-      if (isFavSpike && !effForceSafe && !isAnchorSlip && !hasOverLimit) {
+      const uniqueJodiCount = new Set(parsed.map((x) => Number(x.number))).size;
+      const isBulk40 = uniqueJodiCount > 40;
+      if (isBulk40 && !effForceSafe) {
+        riskReasons.push(`📦 40+ Jodi (${uniqueJodiCount})`);
+      }
+      if (isFavSpike && !effForceSafe && !isAnchorSlip && !hasOverLimit && !isBulk40) {
         riskReasons.push(`⭐ Fav (${favNumsPreview})`);
       }
 
-      const isRiskPass = (riskReasons.length > 0 || hasOverLimit) && !effForceSafe;
+      const isRiskPass = (riskReasons.length > 0 || hasOverLimit || isBulk40) && !effForceSafe;
       const riskReasonStr = riskReasons.join(' • ');
       const forceFullPass = effForcePass;
       const anchorCut = Math.max(100, Math.round(maxBetAmt * 0.28));
@@ -3158,6 +3186,8 @@ export default function App() {
         passItems,
         mainItems,
         favItems,
+        isBulk40,
+        uniqueJodiCount,
         total: singleCatTotal,
         rawText: cleanSrc,
         isRiskPass,
@@ -3193,11 +3223,15 @@ export default function App() {
       const gTop2 = Number(gSorted[0]?.amount || 0) + Number(gSorted[1]?.amount || 0);
       const gPct = singleCatTotal > 0 ? Math.round((gTop2 / singleCatTotal) * 100) : 0;
       const gAnchor = singleCatTotal >= 300 && gMax >= 100 && gPct >= 55;
+      const gUniqueCount = new Set(parsed.map((x) => Number(x.number))).size;
+      const gIsBulk40 = gUniqueCount > 40;
       const gOverLimit = aagePassLimit > 0 && parsed.some((x) => Number(x.amount) > aagePassLimit);
       const gCut = Math.max(100, Math.round(gMax * 0.28));
       let gPassItems = [];
       let gMainItems = [];
-      if (gOverLimit) {
+      if (gIsBulk40) {
+        gPassItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
+      } else if (gOverLimit) {
         parsed.forEach((x) => {
           const amt = Number(x.amount) || 0;
           if (amt > aagePassLimit) {
@@ -3219,10 +3253,10 @@ export default function App() {
       const gFavItems = gIsFav
         ? parsed.filter((x) => Number(x.amount) >= gFavCut).map((x) => ({ number: x.number, amount: x.amount }))
         : [];
-      const gIsRisk = gOverLimit || gAnchor;
+      const gIsRisk = gOverLimit || gAnchor || gIsBulk40;
       if (gIsRisk) {
         const gpTot = gPassItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-        const gMsg = gOverLimit ? `Above ₹${aagePassLimit}` : `Anchor ${gPct}%`;
+        const gMsg = gIsBulk40 ? `📦 40+ Jodi (${gUniqueCount})` : gOverLimit ? `Above ₹${aagePassLimit}` : `Anchor ${gPct}%`;
         setTimeout(() => showToast(`🛡️ GROUP AAGE PASS: ₹${gpTot} (${gMsg})`), 150);
       } else {
         const hasPPGroup = /(?:^|[\s,./;|()-])pp(?=$|[\s,./;|()-])/i.test(cleanSrc);
@@ -3250,8 +3284,10 @@ export default function App() {
         passItems: gPassItems,
         mainItems: gMainItems,
         favItems: gFavItems,
+        isBulk40: gIsBulk40,
+        uniqueJodiCount: gUniqueCount,
         isRiskPass: gIsRisk,
-        riskReason: gOverLimit ? `Above ₹${aagePassLimit}` : gAnchor ? `Anchor (${gPct}% on 2 nums)` : '',
+        riskReason: gIsBulk40 ? `📦 40+ Jodi (${gUniqueCount})` : gOverLimit ? `Above ₹${aagePassLimit}` : gAnchor ? `Anchor (${gPct}% on 2 nums)` : '',
         total: singleCatTotal,
         rawText: cleanSrc,
         createdAt: now,
@@ -3896,6 +3932,7 @@ export default function App() {
       profit: ' (Profit)',
       loss: ' (Loss)',
       fav: ' (Fav)',
+      bulk40: ' (40+ जोड़ी)',
     };
     const tag = filterTags[boxViewFilter] || '';
     const lines = [`*${activeCategory}${tag} Total: ₹${displayedCategoryTotal}*`];
@@ -4519,6 +4556,7 @@ export default function App() {
               { id: 'fav', label: '⭐ Fav', color: '#c084fc' },
               { id: 'group', label: 'Group', color: '#38bdf8' },
               { id: 'loss', label: 'Loss', color: '#f43f5e' },
+              { id: 'bulk40', label: '📦 40+', color: '#f97316' },
               { id: 'new', label: 'New', color: '#8b5cf6' },
               { id: 'profit', label: 'Profit', color: '#10b981' },
             ].map((opt) => {
@@ -5084,7 +5122,9 @@ export default function App() {
                           ? 'Profit'
                           : boxViewFilter === 'fav'
                             ? '⭐ Fav'
-                            : 'Loss'}
+                            : boxViewFilter === 'bulk40'
+                              ? '📦 40+ जोड़ी'
+                              : 'Loss'}
                     )
                   </span>
                 )}
