@@ -2161,6 +2161,8 @@ export default function App() {
   const [filterMode, setFilterMode] = useState('min'); // 'min' (>=) | 'exact' (===)
   const [splitPart, setSplitPart] = useState('selected'); // 'selected' | 'remaining'
   const [customMinFilter, setCustomMinFilter] = useState('');
+  const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [quickCutLimit, setQuickCutLimit] = useState('');
   const [cutApplied, setCutApplied] = useState(false); // 0 = all, 300 = 30K (1%), 1000 = 1L (1%)
   const [chartOwnerName, setChartOwnerName] = useState(() => localStorage.getItem('sunny_tracker_owner_v1') || 'Sunny');
   const [chartImageUrl, setChartImageUrl] = useState('');
@@ -6066,6 +6068,13 @@ export default function App() {
             const renderNumberBox = (num, customTotals = boxTotals) => {
               const amt = customTotals[num];
               const hasAmt = amt > 0;
+              const quickCutVal = parseFloat(quickCutLimit);
+              const isQuickCutHit =
+                quickCutOpen &&
+                Number.isFinite(quickCutVal) &&
+                quickCutVal > 0 &&
+                customTotals === boxTotals &&
+                amt >= quickCutVal;
               const tier = hasAmt && customTotals === boxTotals ? tierByAmount[amt] : null;
               const isHighest = tier === 'top';
 
@@ -6074,7 +6083,12 @@ export default function App() {
               let numColor = t.textSecondary;
               let amtColor = t.textMuted;
 
-              if (isHighest) {
+              if (isQuickCutHit) {
+                boxBg = '#090d16';
+                boxBorder = '2px solid #0284c7';
+                numColor = '#ffffff';
+                amtColor = '#38bdf8';
+              } else if (isHighest) {
                 boxBg = t.accentSoft;
                 boxBorder = `1.5px solid ${t.accent}`;
                 numColor = t.accentText;
@@ -6582,7 +6596,163 @@ export default function App() {
             );
           })()}
 
-          {/* Action Buttons: Undo, Copy, Clear {activeCategory} */}
+          {/* Quick Cut Box (Main Screen — Black Highlight + Direct Copy) */}
+          {quickCutOpen && (() => {
+            const qVal = parseFloat(quickCutLimit);
+            const hasQ = Number.isFinite(qVal) && qVal > 0;
+            const hitItems = hasQ
+              ? rankedList.filter((it) => it.amount >= qVal)
+              : [];
+            const excessItems = hasQ
+              ? rankedList
+                  .filter((it) => it.amount > qVal)
+                  .map((it) => ({ number: it.number, amount: Math.round((it.amount - qVal) * 100) / 100 }))
+              : [];
+            const fullSum = Math.round(hitItems.reduce((s, it) => s + it.amount, 0) * 100) / 100;
+            const excessSum = Math.round(excessItems.reduce((s, it) => s + it.amount, 0) * 100) / 100;
+
+            return (
+              <div
+                style={{
+                  background: themeMode === 'light' ? '#eff6ff' : 'rgba(15, 23, 42, 0.92)',
+                  border: '1.5px solid #2563eb',
+                  borderRadius: '12px',
+                  padding: '8px 10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '7px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 900, color: themeMode === 'light' ? '#1e3a8a' : '#60a5fa', whiteSpace: 'nowrap' }}>
+                    ✂️ Cut Limit ₹:
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    autoFocus
+                    placeholder="जैसे 200"
+                    value={quickCutLimit}
+                    onChange={(e) => setQuickCutLimit(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: '70px',
+                      background: t.inputBg,
+                      border: '1.5px solid #2563eb',
+                      color: t.textPrimary,
+                      borderRadius: '8px',
+                      padding: '5px 8px',
+                      fontSize: '12.5px',
+                      fontWeight: 900,
+                      outline: 'none',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickCutOpen(false);
+                      setQuickCutLimit('');
+                    }}
+                    style={{
+                      background: 'rgba(225, 29, 72, 0.16)',
+                      border: '1px solid rgba(244, 63, 94, 0.45)',
+                      color: '#fb7185',
+                      borderRadius: '8px',
+                      padding: '5px 8px',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Quick Limit Chips */}
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                  {[100, 150, 200, 250, 300, 500].map((v) => (
+                    <button
+                      key={`qc-${v}`}
+                      type="button"
+                      onClick={() => setQuickCutLimit(String(v))}
+                      style={{
+                        flex: '1 1 auto',
+                        background: Number(quickCutLimit) === v ? '#090d16' : t.cardBg,
+                        border: `1px solid ${Number(quickCutLimit) === v ? '#38bdf8' : t.cardBorder}`,
+                        color: Number(quickCutLimit) === v ? '#ffffff' : t.textPrimary,
+                        borderRadius: '7px',
+                        padding: '4px 6px',
+                        fontSize: '10.5px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ₹{v}+
+                    </button>
+                  ))}
+                </div>
+
+                {hasQ && (
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      disabled={excessItems.length === 0}
+                      onClick={async () => {
+                        const txt = formatGameJodisCopy(activeCategory, excessItems);
+                        try {
+                          await navigator.clipboard.writeText(txt);
+                          showToast(`✂️ Excess Cut (${excessItems.length}J • ₹${excessSum.toLocaleString('en-IN')}) Copied ✓`);
+                        } catch {
+                          showToast('Copy failed');
+                        }
+                      }}
+                      style={{
+                        flex: 1.2,
+                        background: excessItems.length > 0 ? '#059669' : t.inputBg,
+                        border: 'none',
+                        color: excessItems.length > 0 ? '#ffffff' : t.textMuted,
+                        borderRadius: '8px',
+                        padding: '7px 8px',
+                        fontSize: '11px',
+                        fontWeight: 900,
+                        cursor: excessItems.length > 0 ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      ✂️ Excess Cut ({excessItems.length}J • ₹{excessSum.toLocaleString('en-IN')})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={hitItems.length === 0}
+                      onClick={async () => {
+                        const txt = formatGameJodisCopy(activeCategory, hitItems);
+                        try {
+                          await navigator.clipboard.writeText(txt);
+                          showToast(`📋 Full ₹${qVal}+ (${hitItems.length}J • ₹${fullSum.toLocaleString('en-IN')}) Copied ✓`);
+                        } catch {
+                          showToast('Copy failed');
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        background: hitItems.length > 0 ? '#1d4ed8' : t.inputBg,
+                        border: 'none',
+                        color: hitItems.length > 0 ? '#ffffff' : t.textMuted,
+                        borderRadius: '8px',
+                        padding: '7px 8px',
+                        fontSize: '11px',
+                        fontWeight: 900,
+                        cursor: hitItems.length > 0 ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      📋 Full ({hitItems.length}J • ₹{fullSum.toLocaleString('en-IN')})
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Action Buttons: Undo, Copy, Cut, Clear {activeCategory} */}
           <div style={{ display: 'flex', gap: '6px' }}>
             <button
               onClick={handleUndoLast}
@@ -6593,13 +6763,13 @@ export default function App() {
                 border: `1px solid ${t.cardBorder}`,
                 color: t.textPrimary,
                 borderRadius: '10px',
-                padding: '8px 10px',
+                padding: '8px 8px',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '5px',
-                fontSize: '12px',
+                gap: '4px',
+                fontSize: '11.5px',
                 fontWeight: 600,
               }}
             >
@@ -6615,18 +6785,40 @@ export default function App() {
                 border: `1px solid ${t.cardBorder}`,
                 color: t.textPrimary,
                 borderRadius: '10px',
-                padding: '8px 10px',
+                padding: '8px 8px',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '5px',
-                fontSize: '12px',
+                gap: '4px',
+                fontSize: '11.5px',
                 fontWeight: 600,
               }}
             >
               {copied ? <Check size={14} color={t.accent} /> : <Copy size={14} />}
               Copy
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickCutOpen((v) => !v)}
+              title="Quick Cut & Black Highlight"
+              style={{
+                flex: 1,
+                background: quickCutOpen ? '#090d16' : 'rgba(37, 99, 235, 0.14)',
+                border: `1.5px solid ${quickCutOpen ? '#38bdf8' : 'rgba(59, 130, 246, 0.45)'}`,
+                color: quickCutOpen ? '#ffffff' : (themeMode === 'light' ? '#1d4ed8' : '#60a5fa'),
+                borderRadius: '10px',
+                padding: '8px 8px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                fontSize: '11.5px',
+                fontWeight: 800,
+              }}
+            >
+              ✂️ Cut
             </button>
             <button
               onClick={handleClearCategory}
