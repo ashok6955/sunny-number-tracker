@@ -1275,6 +1275,8 @@ export default function App() {
   const [khataDetailLossOnly, setKhataDetailLossOnly] = useState(false);
   const [khataDetailGameFilter, setKhataDetailGameFilter] = useState('ALL');
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
+  const [expandedPlId, setExpandedPlId] = useState(null);
+  const [editPlResultVal, setEditPlResultVal] = useState('');
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
   const [copiedSlips, setCopiedSlips] = useState(() => {
@@ -1556,6 +1558,49 @@ export default function App() {
   const [copied, setCopied] = useState(false);
 
   const t = THEMES[themeMode];
+
+  // One-time cleanup: clear all entries from before today OR before today's declared result in plHistory (keep today's new work safe)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('sunny_autoclear_declared_v3_done') === '1') return;
+      const todayKey = getTodayDateKey();
+      const savedCutoffByCat = {};
+      (plHistory || []).forEach((h) => {
+        if (h?.dateKey === todayKey && h?.category && Number(h.savedAt) > 0) {
+          savedCutoffByCat[h.category] = Math.max(savedCutoffByCat[h.category] || 0, Number(h.savedAt));
+        }
+      });
+      setEntries((prev) =>
+        prev.filter((en) => {
+          const ts = Number(en.createdAt || 0);
+          if (!ts || getTodayDateKey(ts) !== todayKey) return false;
+          const cut = savedCutoffByCat[en.category];
+          if (cut && ts <= cut) return false;
+          return true;
+        })
+      );
+      const catsWithCutoff = Object.keys(savedCutoffByCat);
+      if (catsWithCutoff.length > 0) {
+        setGameResults((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev };
+          let changed = false;
+          catsWithCutoff.forEach((c) => {
+            if (c in next) {
+              delete next[c];
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
+        catsWithCutoff.forEach((c) => {
+          categoryClearAtRef.current[c] = Math.max(categoryClearAtRef.current[c] || 0, savedCutoffByCat[c]);
+        });
+        persistSyncMeta();
+      }
+      localStorage.setItem('sunny_autoclear_declared_v3_done', '1');
+    } catch {}
+  }, []);
 
   // Persist every piece of state locally
   useEffect(() => {
@@ -2410,8 +2455,45 @@ export default function App() {
     return { batchToCustMap: bMap, custFilterMetaMap: meta };
   }, [customers, customerBatches, plHistory, gameResults, jodiRatePer10, khataInactiveDays]);
 
+  const batchFavNumMap = useMemo(() => {
+    const map = new Map();
+    const addFavFromItems = (batchId, items) => {
+      if (!batchId || !Array.isArray(items) || items.length < 2) return;
+      const sorted = [...items].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      const maxAmt = Number(sorted[0]?.amount || 0);
+      const medAmt = Number(sorted[Math.floor(sorted.length / 2)]?.amount || 0);
+      const cut = Math.max(medAmt * 2, 25);
+      if (medAmt > 0 && maxAmt >= cut) {
+        const s = new Set();
+        items.forEach((x) => {
+          if (Number(x.amount) >= cut) s.add(Number(x.number));
+        });
+        if (s.size > 0) map.set(batchId, s);
+      }
+    };
+    (customerBatches || []).forEach((b) => {
+      if (Array.isArray(b.favItems) && b.favItems.length > 0) {
+        map.set(b.batchId, new Set(b.favItems.map((x) => Number(x.number))));
+      } else {
+        addFavFromItems(b.batchId, b.items);
+      }
+    });
+    // Also check any live entries without a customerBatch
+    const byBatch = new Map();
+    (entries || []).forEach((e) => {
+      if (!e.batchId || map.has(e.batchId)) return;
+      if (!byBatch.has(e.batchId)) byBatch.set(e.batchId, []);
+      byBatch.get(e.batchId).push(e);
+    });
+    byBatch.forEach((items, bid) => addFavFromItems(bid, items));
+    return map;
+  }, [customerBatches, entries]);
+
   const entryMatchesBoxFilter = (e) => {
     if (boxViewFilter === 'all') return true;
+    if (boxViewFilter === 'fav') {
+      return Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
+    }
     const cid = batchToCustMap.get(e.batchId);
     if (boxViewFilter === 'group') {
       return !cid || cid === '__GROUP__';
@@ -2436,7 +2518,7 @@ export default function App() {
       totals[i] = Math.round(totals[i] * 100) / 100;
     }
     return totals;
-  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap]);
+  }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap, batchFavNumMap]);
 
   const displayedCategoryTotal = useMemo(() => {
     if (boxViewFilter === 'all') return categoryTotals[activeCategory] || 0;
@@ -3001,8 +3083,8 @@ export default function App() {
       const sortedAmts = [...parsed].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
       const maxBetAmt = Number(sortedAmts[0]?.amount || 0);
       const medianBetAmt = Number(sortedAmts[Math.floor(sortedAmts.length / 2)]?.amount || 0);
-      const favCut = Math.max(medianBetAmt * 2.5, 25);
-      const isFavSpike = parsed.length >= 4 && medianBetAmt > 0 && maxBetAmt >= favCut;
+      const favCut = Math.max(medianBetAmt * 2, 25);
+      const isFavSpike = parsed.length >= 2 && medianBetAmt > 0 && maxBetAmt >= favCut;
       const favNumsPreview = isFavSpike
         ? parsed.filter((x) => Number(x.amount) >= favCut).map((x) => String(x.number).padStart(2, '0')).slice(0, 3).join(',')
         : '';
@@ -3055,6 +3137,8 @@ export default function App() {
       if (isRiskPass) {
         const passTot = passItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
         setTimeout(() => showToast(`🛡️ AAGE PASS ₹${passTot}: ${finalCustName} (${riskReasonStr})`), 150);
+      } else if (effForceSafe) {
+        setTimeout(() => showToast(`✅ Profit कस्टमर (${finalCustName}) — काम Profit / Main में जुड़ रहा है!`), 150);
       }
 
       const favItems = isFavSpike
@@ -3129,11 +3213,28 @@ export default function App() {
       } else {
         gMainItems = parsed.map((x) => ({ number: x.number, amount: x.amount }));
       }
+      const gMed = Number(gSorted[Math.floor(gSorted.length / 2)]?.amount || 0);
+      const gFavCut = Math.max(gMed * 2, 25);
+      const gIsFav = parsed.length >= 2 && gMed > 0 && gMax >= gFavCut;
+      const gFavItems = gIsFav
+        ? parsed.filter((x) => Number(x.amount) >= gFavCut).map((x) => ({ number: x.number, amount: x.amount }))
+        : [];
       const gIsRisk = gOverLimit || gAnchor;
       if (gIsRisk) {
         const gpTot = gPassItems.reduce((s, x) => s + (Number(x.amount) || 0), 0);
         const gMsg = gOverLimit ? `Above ₹${aagePassLimit}` : `Anchor ${gPct}%`;
         setTimeout(() => showToast(`🛡️ GROUP AAGE PASS: ₹${gpTot} (${gMsg})`), 150);
+      } else {
+        const hasPPGroup = /(?:^|[\s,./;|()-])pp(?=$|[\s,./;|()-])/i.test(cleanSrc);
+        setTimeout(
+          () =>
+            showToast(
+              hasPPGroup
+                ? '✅ Profit (PP) काम — Main जंत्री में जुड़ गया!'
+                : '👥 Group का काम — Group / Main जंत्री में जुड़ गया!'
+            ),
+          150
+        );
       }
       const newGroupBatches = committedBatchIds.map(({ cat, batchId }) => ({
         id: `cb-${batchId}`,
@@ -3148,6 +3249,7 @@ export default function App() {
         items: parsed.map((x) => ({ number: x.number, amount: x.amount })),
         passItems: gPassItems,
         mainItems: gMainItems,
+        favItems: gFavItems,
         isRiskPass: gIsRisk,
         riskReason: gOverLimit ? `Above ₹${aagePassLimit}` : gAnchor ? `Anchor (${gPct}% on 2 nums)` : '',
         total: singleCatTotal,
@@ -3793,6 +3895,7 @@ export default function App() {
       new: ' (New)',
       profit: ' (Profit)',
       loss: ' (Loss)',
+      fav: ' (Fav)',
     };
     const tag = filterTags[boxViewFilter] || '';
     const lines = [`*${activeCategory}${tag} Total: ₹${displayedCategoryTotal}*`];
@@ -4413,10 +4516,11 @@ export default function App() {
           >
             {[
               { id: 'all', label: 'All', color: '#0ea5e9' },
+              { id: 'fav', label: '⭐ Fav', color: '#c084fc' },
               { id: 'group', label: 'Group', color: '#38bdf8' },
+              { id: 'loss', label: 'Loss', color: '#f43f5e' },
               { id: 'new', label: 'New', color: '#8b5cf6' },
               { id: 'profit', label: 'Profit', color: '#10b981' },
-              { id: 'loss', label: 'Loss', color: '#f43f5e' },
             ].map((opt) => {
               const active = boxViewFilter === opt.id;
               return (
@@ -4978,7 +5082,9 @@ export default function App() {
                         ? 'New'
                         : boxViewFilter === 'profit'
                           ? 'Profit'
-                          : 'Loss'}
+                          : boxViewFilter === 'fav'
+                            ? '⭐ Fav'
+                            : 'Loss'}
                     )
                   </span>
                 )}
@@ -7943,6 +8049,25 @@ export default function App() {
                                             gBetOnRes += hitAmt;
                                             gPayout += Math.round(hitAmt * mult);
                                           });
+                                          const jantriMap = {};
+                                          if (activeDateKey === todayKey) {
+                                            entries.forEach((en) => {
+                                              if (en.category === cat && Number(en.amount) > 0) {
+                                                const nk = String(en.number).padStart(2, '0');
+                                                jantriMap[nk] = (jantriMap[nk] || 0) + Number(en.amount);
+                                              }
+                                            });
+                                          } else {
+                                            gBatches.forEach((b) => {
+                                              (b.items || []).forEach((it) => {
+                                                const amt = Number(it?.amount) || 0;
+                                                if (it?.number && amt > 0) {
+                                                  const nk = String(it.number).padStart(2, '0');
+                                                  jantriMap[nk] = (jantriMap[nk] || 0) + amt;
+                                                }
+                                              });
+                                            });
+                                          }
                                           const [dY, dM, dD] = activeDateKey.split('-').map(Number);
                                           const dLabel = new Date(dY, dM - 1, dD).toLocaleDateString('en-IN', {
                                             day: '2-digit',
@@ -7966,11 +8091,24 @@ export default function App() {
                                                 rateMult,
                                                 payout: gPayout,
                                                 net: gSale - gPayout,
+                                                jantriMap,
                                                 savedAt: Date.now(),
                                               },
                                               ...filtered,
                                             ];
                                           });
+                                          if (activeDateKey === todayKey) {
+                                            categoryClearAtRef.current[cat] = Date.now();
+                                            persistSyncMeta();
+                                            setEntries((prev) => prev.filter((en) => en.category !== cat));
+                                            setGameResults((prev) => {
+                                              if (!prev || !(cat in prev)) return prev;
+                                              const next = { ...prev };
+                                              delete next[cat];
+                                              return next;
+                                            });
+                                            showToast(`✅ ${cat} [${resNum}] Hisab में सेव & ${cat} क्लियर हो गया!`);
+                                          }
                                           showToast(`✅ ${cat} [${resNum}] saved for ${activeDateKey}`);
                                         }}
                                         style={{
@@ -10711,7 +10849,16 @@ export default function App() {
 
                   dateCatBatches.forEach((b) => {
                     const { pItems, mItems } = getBatchPassMain(b);
-                    const fItems = Array.isArray(b.favItems) ? b.favItems : [];
+                    let fItems = Array.isArray(b.favItems) ? b.favItems : [];
+                    if (!Array.isArray(b.favItems) && Array.isArray(b.items) && b.items.length >= 2) {
+                      const sItems = [...b.items].sort((a, b2) => (Number(b2.amount) || 0) - (Number(a.amount) || 0));
+                      const bMax = Number(sItems[0]?.amount || 0);
+                      const bMed = Number(sItems[Math.floor(sItems.length / 2)]?.amount || 0);
+                      const bCut = Math.max(bMed * 2, 25);
+                      if (bMed > 0 && bMax >= bCut) {
+                        fItems = b.items.filter((x) => Number(x.amount) >= bCut);
+                      }
+                    }
 
                     let pSum = 0;
                     pItems.forEach((it) => {
@@ -11123,13 +11270,13 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* 2-Book + Combine + Favorite Toggle Tabs */}
+                      {/* 4-Book Toggle Tabs: Main Jantri (All), Aage Pass, Favorite, Safe */}
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
                         {[
-                          { id: 'pass', label: `🛡️ Pass`, amt: totalPassAmt, col: '#f59e0b' },
-                          { id: 'main', label: `📒 Main`, amt: totalMainAmt, col: '#10b981' },
-                          { id: 'fav', label: `⭐ Fav`, amt: totalFavAmt, col: '#c084fc' },
-                          { id: 'combined', label: `🔀 All`, amt: totalPassAmt + totalMainAmt, col: '#38bdf8' },
+                          { id: 'combined', label: `🔀 मेन जंत्री`, amt: totalPassAmt + totalMainAmt, col: '#38bdf8' },
+                          { id: 'pass', label: `🛡️ आगे पास`, amt: totalPassAmt, col: '#f59e0b' },
+                          { id: 'fav', label: `⭐ फेवरेट`, amt: totalFavAmt, col: '#c084fc' },
+                          { id: 'main', label: `📒 सिर्फ अपना`, amt: totalMainAmt, col: '#10b981' },
                         ].map((bt) => {
                           const active = aagePassBookTab === bt.id;
                           return (
@@ -11510,6 +11657,26 @@ export default function App() {
                         gPayout += Math.round(hitAmt * mult);
                       });
                     }
+                    // Snapshot full Jantri for Hisab detail & result re-calculation
+                    const jantriMap = {};
+                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                      entries.forEach((e) => {
+                        if (e.category === cat && Number(e.amount) > 0) {
+                          const nk = String(e.number).padStart(2, '0');
+                          jantriMap[nk] = (jantriMap[nk] || 0) + Number(e.amount);
+                        }
+                      });
+                    } else {
+                      gBatches.forEach((b) => {
+                        (b.items || []).forEach((it) => {
+                          const amt = Number(it?.amount) || 0;
+                          if (it?.number && amt > 0) {
+                            const nk = String(it.number).padStart(2, '0');
+                            jantriMap[nk] = (jantriMap[nk] || 0) + amt;
+                          }
+                        });
+                      });
+                    }
                     const [dY, dM, dD] = activeDateKey.split('-').map(Number);
                     const dLabel = new Date(dY, dM - 1, dD).toLocaleDateString('en-IN', {
                       day: '2-digit',
@@ -11531,12 +11698,25 @@ export default function App() {
                           rateMult,
                           payout: gPayout,
                           net: finalSale - gPayout,
+                          jantriMap,
                           savedAt: Date.now(),
                         },
                         ...filtered,
                       ];
                     });
-                    showToast(`✅ ${cat} [${resNum}] declared for ${activeDateKey}`);
+                    // Auto-clear today's entries & active result box for this category once moved to Hisab
+                    if (activeDateKey === todayKey) {
+                      categoryClearAtRef.current[cat] = Date.now();
+                      persistSyncMeta();
+                      setEntries((prev) => prev.filter((e) => e.category !== cat));
+                      setGameResults((prev) => {
+                        if (!prev || !(cat in prev)) return prev;
+                        const next = { ...prev };
+                        delete next[cat];
+                        return next;
+                      });
+                    }
+                    showToast(`✅ ${cat} [${resNum}] Hisab में सेव & ${cat} क्लियर हो गया!`);
                   };
 
                   return (
@@ -11910,6 +12090,13 @@ export default function App() {
                             item.dateKey === todayKey &&
                             item.category === row.cat
                         );
+                        const jantriMap = {};
+                        entries.forEach((en) => {
+                          if (en.category === row.cat && Number(en.amount) > 0) {
+                            const nk = String(en.number).padStart(2, '0');
+                            jantriMap[nk] = (jantriMap[nk] || 0) + Number(en.amount);
+                          }
+                        });
                         const rec = {
                           id: idx >= 0 ? next[idx].id : `${todayKey}_${row.cat}_${Date.now()}`,
                           dateKey: todayKey,
@@ -11922,6 +12109,7 @@ export default function App() {
                           rateMult,
                           payout: row.payout,
                           net: row.net,
+                          jantriMap,
                           savedAt: Date.now(),
                         };
                         if (idx >= 0) {
@@ -11937,6 +12125,18 @@ export default function App() {
                       rowsToSave.forEach((r) => {
                         delete next[r.cat];
                       });
+                      return next;
+                    });
+                    const clearedSet = new Set(rowsToSave.map((r) => r.cat));
+                    rowsToSave.forEach((r) => {
+                      categoryClearAtRef.current[r.cat] = Date.now();
+                    });
+                    persistSyncMeta();
+                    setEntries((prev) => prev.filter((en) => !clearedSet.has(en.category)));
+                    setGameResults((prev) => {
+                      if (!prev) return prev;
+                      const next = { ...prev };
+                      clearedSet.forEach((c) => { delete next[c]; });
                       return next;
                     });
                   };
@@ -12603,6 +12803,105 @@ export default function App() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                               {filteredHistory.map((h) => {
                                 const isP = h.net >= 0;
+                                const isOpen = expandedPlId === h.id;
+                                const hBatches = customerBatches.filter(
+                                  (b) => b.dateKey === h.dateKey && b.category === h.category
+                                );
+                                const resKey = String(h.resultNum || '').padStart(2, '0');
+                                const hMult = Number(h.rateMult) || ((Number(jodiRatePer10) || 950) / 10);
+
+                                // Build jantri numbers list from saved jantriMap or hBatches
+                                const jMap = new Map();
+                                if (h.jantriMap && typeof h.jantriMap === 'object') {
+                                  Object.entries(h.jantriMap).forEach(([k, v]) => {
+                                    if (Number(v) > 0) jMap.set(String(k).padStart(2, '0'), Number(v));
+                                  });
+                                } else {
+                                  hBatches.forEach((b) => {
+                                    (b.items || []).forEach((it) => {
+                                      const amt = Number(it?.amount) || 0;
+                                      if (it?.number && amt > 0) {
+                                        const nk = String(it.number).padStart(2, '0');
+                                        jMap.set(nk, (jMap.get(nk) || 0) + amt);
+                                      }
+                                    });
+                                  });
+                                }
+                                const jList = [...jMap.entries()]
+                                  .map(([number, amount]) => ({ number, amount }))
+                                  .sort((a, b) => Number(a.number) - Number(b.number));
+
+                                // Aggregate customer hits/totals for this game
+                                const custBreakdown = new Map();
+                                hBatches.forEach((b) => {
+                                  const cid = b.customerId || b.customerName || 'Group';
+                                  if (!custBreakdown.has(cid)) {
+                                    custBreakdown.set(cid, {
+                                      name: b.customerName || 'Group',
+                                      sale: 0,
+                                      hitAmt: 0,
+                                      winAmt: 0,
+                                    });
+                                  }
+                                  const rec = custBreakdown.get(cid);
+                                  rec.sale += Number(b.total) || 0;
+                                  const custObj = customers.find((c) => c.id === b.customerId);
+                                  const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : hMult;
+                                  const hit = (b.items || []).reduce(
+                                    (s, it) => (String(it.number).padStart(2, '0') === resKey ? s + (Number(it.amount) || 0) : s),
+                                    0
+                                  );
+                                  rec.hitAmt += hit;
+                                  rec.winAmt += Math.round(hit * cMult);
+                                });
+                                const custRows = [...custBreakdown.values()].sort((a, b) => b.winAmt - a.winAmt || b.sale - a.sale);
+
+                                const handleUpdateHistoryResult = () => {
+                                  const clean = String(editPlResultVal || '').replace(/\D/g, '').slice(0, 2);
+                                  if (clean.length !== 2) {
+                                    showToast('2 digit result number dalein (e.g. 05, 36)');
+                                    return;
+                                  }
+                                  const newResNum = normalizeJodiNumber(clean);
+                                  const newResKey = String(newResNum).padStart(2, '0');
+                                  let newBet = 0;
+                                  let newPayout = 0;
+                                  const bSale = hBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                                  if (h.jantriMap && Object.keys(h.jantriMap).length > 0 && bSale < Number(h.totalSale || 0)) {
+                                    newBet = Number(h.jantriMap[newResKey] || 0);
+                                    newPayout = Math.round(newBet * hMult);
+                                  } else {
+                                    hBatches.forEach((b) => {
+                                      const custObj = customers.find((c) => c.id === b.customerId);
+                                      const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : hMult;
+                                      const hit = (b.items || []).reduce(
+                                        (s, it) => (it.number === newResNum ? s + (Number(it.amount) || 0) : s),
+                                        0
+                                      );
+                                      newBet += hit;
+                                      newPayout += Math.round(hit * cMult);
+                                    });
+                                  }
+                                  setPlHistory((prev) =>
+                                    prev.map((item) =>
+                                      item.id === h.id
+                                        ? {
+                                            ...item,
+                                            resultNum: newResNum,
+                                            betOnResult: newBet,
+                                            payout: newPayout,
+                                            net: Number(item.totalSale || 0) - newPayout,
+                                            savedAt: Date.now(),
+                                          }
+                                        : item
+                                    )
+                                  );
+                                  if (h.dateKey === getTodayDateKey()) {
+                                    setGameResults((prev) => ({ ...(prev || {}), [h.category]: newResNum }));
+                                  }
+                                  showToast(`✅ ${h.category} Result updated to [${newResKey}]!`);
+                                };
+
                                 return (
                                   <div
                                     key={h.id}
@@ -12636,23 +12935,48 @@ export default function App() {
                                           {h.dateLabel}
                                         </span>
                                       </div>
-                                      <button
-                                        onClick={() =>
-                                          setPlHistory((prev) => prev.filter((item) => item.id !== h.id))
-                                        }
-                                        title="Delete entry"
-                                        style={{
-                                          background: 'transparent',
-                                          border: 'none',
-                                          color: '#fb7185',
-                                          fontSize: '14px',
-                                          fontWeight: 700,
-                                          cursor: 'pointer',
-                                          padding: '0 4px',
-                                        }}
-                                      >
-                                        ×
-                                      </button>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (isOpen) {
+                                              setExpandedPlId(null);
+                                            } else {
+                                              setExpandedPlId(h.id);
+                                              setEditPlResultVal(resKey);
+                                            }
+                                          }}
+                                          style={{
+                                            background: isOpen ? '#38bdf8' : 'rgba(56, 189, 248, 0.16)',
+                                            border: '1px solid rgba(56, 189, 248, 0.45)',
+                                            color: isOpen ? '#0f172a' : '#38bdf8',
+                                            borderRadius: '6px',
+                                            padding: '2px 8px',
+                                            fontSize: '10px',
+                                            fontWeight: 800,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          {isOpen ? '▲ बंद करें' : '📋 देखें / Edit'}
+                                        </button>
+                                        <button
+                                          onClick={() =>
+                                            setPlHistory((prev) => prev.filter((item) => item.id !== h.id))
+                                          }
+                                          title="Delete entry"
+                                          style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: '#fb7185',
+                                            fontSize: '14px',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            padding: '0 4px',
+                                          }}
+                                        >
+                                          ×
+                                        </button>
+                                      </div>
                                     </div>
                                     <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 600 }}>
                                       Total Game: ₹{Number(h.totalSale).toLocaleString('en-IN')}
@@ -12671,6 +12995,124 @@ export default function App() {
                                       Net: {isP ? '+₹' : '-₹'}
                                       {Math.abs(h.net).toLocaleString('en-IN')} ({isP ? 'PROFIT' : 'LOSS'})
                                     </div>
+
+                                    {isOpen && (
+                                      <div
+                                        style={{
+                                          marginTop: '6px',
+                                          paddingTop: '8px',
+                                          borderTop: `1px dashed ${t.cardBorder}`,
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: '8px',
+                                        }}
+                                      >
+                                        {/* Inline Result Edit */}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'space-between' }}>
+                                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#fbbf24' }}>
+                                            ✏️ रिजल्ट बदलें:
+                                          </span>
+                                          <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                                            <input
+                                              type="text"
+                                              inputMode="numeric"
+                                              maxLength={2}
+                                              value={editPlResultVal}
+                                              onChange={(e) => setEditPlResultVal(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                                              style={{
+                                                width: '50px',
+                                                background: t.cardBg,
+                                                border: `1px solid ${t.cardBorder}`,
+                                                borderRadius: '6px',
+                                                padding: '3px 6px',
+                                                fontSize: '12px',
+                                                fontWeight: 900,
+                                                color: t.textPrimary,
+                                                textAlign: 'center',
+                                                outline: 'none',
+                                              }}
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={handleUpdateHistoryResult}
+                                              style={{
+                                                background: '#10b981',
+                                                border: 'none',
+                                                color: '#052e16',
+                                                borderRadius: '6px',
+                                                padding: '4px 10px',
+                                                fontSize: '10.5px',
+                                                fontWeight: 900,
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              Update
+                                            </button>
+                                          </div>
+                                        </div>
+
+                                        {/* Customer-wise Breakdown */}
+                                        {custRows.length > 0 && (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                            <div style={{ fontSize: '10.5px', fontWeight: 800, color: t.textSecondary }}>
+                                              👥 कस्टमर हिसाब ({custRows.length}):
+                                            </div>
+                                            {custRows.map((cr, idx) => (
+                                              <div
+                                                key={`hcr-${idx}`}
+                                                style={{
+                                                  display: 'flex',
+                                                  justifyContent: 'space-between',
+                                                  alignItems: 'center',
+                                                  background: cr.winAmt > 0 ? 'rgba(245, 158, 11, 0.14)' : t.cardBg,
+                                                  border: `1px solid ${cr.winAmt > 0 ? 'rgba(245, 158, 11, 0.5)' : t.cardBorder}`,
+                                                  borderRadius: '7px',
+                                                  padding: '5px 8px',
+                                                  fontSize: '10.5px',
+                                                }}
+                                              >
+                                                <div>
+                                                  <span style={{ fontWeight: 800, color: t.textPrimary }}>{cr.name}</span>
+                                                  <span style={{ color: t.textSecondary }}> • काम: ₹{cr.sale.toLocaleString('en-IN')}</span>
+                                                </div>
+                                                <div style={{ fontWeight: 900, color: cr.winAmt > 0 ? '#fbbf24' : t.textMuted }}>
+                                                  {cr.winAmt > 0 ? `🎯 लगा ₹${cr.hitAmt} → ₹${cr.winAmt.toLocaleString('en-IN')}` : 'नहीं लगा'}
+                                                </div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+
+                                        {/* Full Jantri Grid */}
+                                        {jList.length > 0 && (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                            <div style={{ fontSize: '10.5px', fontWeight: 800, color: t.textSecondary }}>
+                                              📒 पूरी जंत्री ({jList.length} जोड़ियाँ):
+                                            </div>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+                                              {jList.map((ji) => {
+                                                const isHit = ji.number === resKey;
+                                                return (
+                                                  <div
+                                                    key={`hj-${ji.number}`}
+                                                    style={{
+                                                      background: isHit ? 'rgba(245, 158, 11, 0.22)' : t.cardBg,
+                                                      border: `1px solid ${isHit ? '#f59e0b' : t.cardBorder}`,
+                                                      borderRadius: '6px',
+                                                      padding: '4px',
+                                                      textAlign: 'center',
+                                                    }}
+                                                  >
+                                                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: isHit ? '#fbbf24' : t.textPrimary }}>{ji.number}</div>
+                                                    <div style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary }}>₹{ji.amount}</div>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
