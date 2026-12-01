@@ -1174,6 +1174,8 @@ function analyzeWhatsAppText(raw) {
     let cleaned = line
       .replace(/[₹]/g, ' ')
       .replace(/\[+/g, ' ')
+      .replace(/(^|[\s.,/\-*=]|\d)(?:int0|into|intu|ento|intoo|nitu|nto)(?=[\s.,/\-*=:(]*\d)/gi, '$1 into ')
+      .replace(/\binto\s*\.\s*(?=\d)/gi, 'into ')
       .replace(
         /(^|[\s,=*\-/.])rs\.?\s*(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|nitu)\s*[/\-.,]*\s*$/i,
         '$1 into $2'
@@ -2095,7 +2097,7 @@ export default function App() {
       const txt = (fp?.line || fp?.rawLine || '').trim();
       if (!txt) return false;
       try {
-        const res = parseBetInput(txt);
+        const res = analyzeWhatsAppText(txt);
         return !(res && res.results && res.results.length > 0 && (!res.failed || res.failed.length === 0));
       } catch {
         return true;
