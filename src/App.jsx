@@ -24,6 +24,15 @@ import {
   AlertTriangle,
   Wifi,
   RefreshCw,
+  Trophy,
+  Users,
+  Shield,
+  Cloud,
+  Wallet,
+  UserX,
+  Layers,
+  ChevronRight,
+  BadgeIndianRupee,
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
@@ -2078,6 +2087,24 @@ export default function App() {
       return [];
     }
   });
+
+  // Auto-prune any stored failedPatterns that the current parser already parses cleanly
+  useEffect(() => {
+    if (!failedPatterns || failedPatterns.length === 0) return;
+    const stillFailing = failedPatterns.filter((fp) => {
+      const txt = (fp?.line || fp?.rawLine || '').trim();
+      if (!txt) return false;
+      try {
+        const res = parseBetInput(txt);
+        return !(res && res.results && res.results.length > 0 && (!res.failed || res.failed.length === 0));
+      } catch {
+        return true;
+      }
+    });
+    if (stillFailing.length !== failedPatterns.length) {
+      setFailedPatterns(stillFailing);
+    }
+  }, []);
   const [motiMinAmount, setMotiMinAmount] = useState(0);
   const [minAmountFilter, setMinAmountFilter] = useState(0);
   const [filterMode, setFilterMode] = useState('min'); // 'min' (>=) | 'exact' (===)
@@ -6719,35 +6746,35 @@ export default function App() {
               }}
             >
               {toolsView === 'menu' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', paddingBottom: '18px' }}>
-                  {/* WhatsApp-style Pure White Header */}
+                <div style={{ display: 'flex', flexDirection: 'column', paddingBottom: '20px', background: '#f8fafc' }}>
+                  {/* Executive Royal Blue Header */}
                   <div
                     style={{
-                      background: '#ffffff',
-                      padding: 'calc(env(safe-area-inset-top, 0px) + 14px) 16px 13px',
-                      borderBottom: '1px solid #e5e7eb',
+                      background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 60%, #0369a1 100%)',
+                      padding: 'calc(env(safe-area-inset-top, 0px) + 14px) 16px 14px',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       position: 'sticky',
                       top: 0,
                       zIndex: 2,
+                      boxShadow: '0 4px 14px rgba(30, 58, 138, 0.22)',
                     }}
                   >
                     <div>
-                      <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.3px' }}>
-                        Settings
+                      <h2 style={{ fontSize: '18px', fontWeight: 900, color: '#ffffff', letterSpacing: '-0.2px', margin: 0 }}>
+                        Sunny Control Center
                       </h2>
-                      <p style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px', fontWeight: 600 }}>
-                        {activeCategory} Active • Control Center
+                      <p style={{ fontSize: '11.5px', color: '#bae6fd', marginTop: '2px', fontWeight: 600 }}>
+                        {activeCategory} Active • Tools &amp; Settings
                       </p>
                     </div>
                     <button
                       onClick={() => setToolsView(null)}
                       style={{
-                        background: '#f3f4f6',
-                        border: 'none',
-                        color: '#111827',
+                        background: 'rgba(255, 255, 255, 0.18)',
+                        border: '1px solid rgba(255, 255, 255, 0.28)',
+                        color: '#ffffff',
                         borderRadius: '999px',
                         width: '32px',
                         height: '32px',
@@ -6761,737 +6788,225 @@ export default function App() {
                     </button>
                   </div>
 
+                  {(() => {
+                    const renderMenuRow = ({ icon: IconComp, grad, title, sub, badge, badgeBg, badgeColor, onClick, isLast }) => (
+                      <button
+                        key={title}
+                        onClick={onClick}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: isLast ? 'none' : '1px solid #f1f5f9',
+                          padding: '12px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: '11px',
+                              background: grad,
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                              boxShadow: '0 3px 8px rgba(15, 23, 42, 0.14)',
+                            }}
+                          >
+                            <IconComp size={18} strokeWidth={2.2} />
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0f172a' }}>
+                              {title}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {sub}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          {badge !== undefined && badge !== null && (
+                            <span
+                              style={{
+                                background: badgeBg || '#eff6ff',
+                                color: badgeColor || '#1d4ed8',
+                                fontWeight: 800,
+                                fontSize: '11.5px',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                              }}
+                            >
+                              {badge}
+                            </span>
+                          )}
+                          <ChevronRight size={18} color="#94a3b8" />
+                        </div>
+                      </button>
+                    );
+
+                    const cardBoxStyle = {
+                      background: '#ffffff',
+                      borderRadius: '16px',
+                      overflow: 'hidden',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+                    };
+
+                    const secLabelStyle = {
+                      fontSize: '10.5px',
+                      fontWeight: 900,
+                      color: '#64748b',
+                      letterSpacing: '0.7px',
+                      padding: '0 4px',
+                      marginBottom: '-6px',
+                    };
+
+                    return (
+                      <div style={{ padding: '12px 12px 0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {/* Group 1: Top Daily Operations (Result Declare -> Filter Big -> History -> Khata -> Cash Punter -> Aage Pass -> Rate) */}
+                        <div style={secLabelStyle}>DAILY OPERATIONS</div>
+                        <div style={cardBoxStyle}>
+                          {renderMenuRow({
+                            icon: Trophy,
+                            grad: 'linear-gradient(135deg, #1d4ed8, #2563eb)',
+                            title: 'Result Declare',
+                            sub: 'Today / Yesterday (Kal) • DB, SG, FD, GB, GL, DS',
+                            onClick: () => setToolsView('result_declare'),
+                          })}
+                          {renderMenuRow({
+                            icon: Flame,
+                            grad: 'linear-gradient(135deg, #ea580c, #f97316)',
+                            title: 'Filter Big Numbers (Cut)',
+                            sub: 'Filter & copy numbers above or below a limit',
+                            badge: rankedList.length,
+                            badgeBg: '#fff7ed',
+                            badgeColor: '#c2410c',
+                            onClick: () => setToolsView('moti_jodi'),
+                          })}
+                          {renderMenuRow({
+                            icon: History,
+                            grad: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
+                            title: 'Entry History',
+                            sub: 'View, copy, or delete entries per customer',
+                            badge: historyTransactions.length,
+                            badgeBg: '#eff6ff',
+                            badgeColor: '#1d4ed8',
+                            onClick: () => setToolsView('entry_history'),
+                          })}
+                          {renderMenuRow({
+                            icon: Users,
+                            grad: 'linear-gradient(135deg, #4f46e5, #6366f1)',
+                            title: 'Customer Khata',
+                            sub: 'Daily / New / Profit / Loss / Group • Backup',
+                            badge: customers.length,
+                            badgeBg: '#eef2ff',
+                            badgeColor: '#4338ca',
+                            onClick: () => {
+                              setSelectedCustomerId(null);
+                              setToolsView('customer_khata');
+                            },
+                          })}
+                          {renderMenuRow({
+                            icon: Wallet,
+                            grad: 'linear-gradient(135deg, #059669, #10b981)',
+                            title: 'Cash Punter Hub',
+                            sub: 'Timing सेट • रेट/हिस्सा • पूरा हिसाब • आगे भेजें',
+                            onClick: () => {
+                              setCashHubPage('home');
+                              setToolsView('cash_hub');
+                            },
+                          })}
+                          {renderMenuRow({
+                            icon: Shield,
+                            grad: 'linear-gradient(135deg, #0d9488, #14b8a6)',
+                            title: 'Aage Pass List (Risk Shield)',
+                            sub: 'Loss / Gap / New Customers • 1-Click Copy & Forward',
+                            onClick: () => setToolsView('aage_pass'),
+                          })}
+                          {renderMenuRow({
+                            icon: BadgeIndianRupee,
+                            grad: 'linear-gradient(135deg, #0891b2, #06b6d4)',
+                            title: 'Rate Setting',
+                            sub: `Global Rate ₹${jodiRatePer10}/10 • Customer Rates`,
+                            onClick: () => setToolsView('rate_setting'),
+                            isLast: true,
+                          })}
+                        </div>
+
+                        {/* Group 2: Occasional & Game Totals (Absent Users + All 6 Games Total) */}
+                        <div style={secLabelStyle}>OCCASIONAL &amp; TOTALS</div>
+                        <div style={cardBoxStyle}>
+                          {renderMenuRow({
+                            icon: UserX,
+                            grad: 'linear-gradient(135deg, #e11d48, #f43f5e)',
+                            title: 'Absent Users',
+                            sub: 'Game-wise Absent Customers • Inactive Days',
+                            onClick: () => {
+                              setDailyReportDateKey('');
+                              setDailyReportSubTab('absent');
+                              setToolsView('daily_report');
+                            },
+                          })}
+                          {renderMenuRow({
+                            icon: Layers,
+                            grad: 'linear-gradient(135deg, #334155, #475569)',
+                            title: 'All 6 Games Total',
+                            sub: 'View totals for DB, SG, FD, GB, GL, DS',
+                            badge: `₹${mainGrandTotal.toLocaleString('en-IN')}`,
+                            badgeBg: '#f1f5f9',
+                            badgeColor: '#0f172a',
+                            onClick: () => setToolsView('all_sales'),
+                            isLast: true,
+                          })}
+                        </div>
+
+                        {/* Group 3: Sync, Share & Cloud Backup (Cloud Backup at the bottom!) */}
+                        <div style={secLabelStyle}>SYNC, SHARE &amp; CLOUD BACKUP</div>
+                        <div style={cardBoxStyle}>
+                          {renderMenuRow({
+                            icon: Wifi,
+                            grad: 'linear-gradient(135deg, #10b981, #059669)',
+                            title: '4-Phone Live Sync',
+                            sub: 'Add on one phone, syncs instantly to all',
+                            badge: syncEnabled ? 'ON' : 'OFF',
+                            badgeBg: syncEnabled ? '#dcfce7' : '#f1f5f9',
+                            badgeColor: syncEnabled ? '#15803d' : '#475569',
+                            onClick: () => setToolsView('cloud_sync'),
+                          })}
+                          {renderMenuRow({
+                            icon: ImageIcon,
+                            grad: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+                            title: 'Create 01–100 Chart Image',
+                            sub: 'Download clean chart image for WhatsApp',
+                            onClick: () => setToolsView('share_image'),
+                          })}
+                          {renderMenuRow({
+                            icon: Cloud,
+                            grad: 'linear-gradient(135deg, #4338ca, #6366f1)',
+                            title: 'Cloud Auto-Backup (5:30 AM)',
+                            sub: driveStatus.connected
+                              ? `Google Drive: ${driveStatus.account}`
+                              : oneDriveStatus.connected
+                                ? `OneDrive: ${oneDriveStatus.account}`
+                                : 'Connect Google Drive or OneDrive',
+                            onClick: () => setToolsView('cloud_backup'),
+                            isLast: true,
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div style={{ padding: '12px 12px 0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {/* Group 1: Daily Work */}
-                    <div
-                      style={{
-                        background: '#ffffff',
-                        borderRadius: '14px',
-                        overflow: 'hidden',
-                        border: '1px solid #e5e7eb',
-                      }}
-                    >
-                      <button
-                        onClick={() => {
-                          setCashHubPage('home');
-                          setToolsView('cash_hub');
-                        }}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#d97706',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            💵
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Cash Punter Hub
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Timing सेट • रेट/हिस्सा • पूरा हिसाब • आगे भेजें
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSelectedCustomerId(null);
-                          setToolsView('customer_khata');
-                        }}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#7c3aed',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            📒
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Customer Khata
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Daily / New / Profit / Loss / Group • Backup
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: '#f3e8ff',
-                              color: '#6d28d9',
-                              fontWeight: 800,
-                              fontSize: '12px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            {customers.length}
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('result_declare')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#0d9488',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            🎯
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Result Declare
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Today / Yesterday (Kal) • DB, SG, FD, GB, GL, DS
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('rate_setting')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#d97706',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            💰
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Rate Setting
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Global Rate ₹{jodiRatePer10}/10 • Customer Rates
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('profit_loss')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#16a34a',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            📊
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Profit / Loss (Hisab)
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Total Sale • Payout • Net Bachat / Loss
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('cloud_backup')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#059669',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            ☁️
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Cloud Auto-Backup (5:30 AM)
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              {driveStatus.connected
-                                ? `Google Drive: ${driveStatus.account}`
-                                : oneDriveStatus.connected
-                                  ? `OneDrive: ${oneDriveStatus.account}`
-                                  : 'Connect Google Drive or OneDrive'}
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setDailyReportDateKey('');
-                          setDailyReportSubTab('games');
-                          setToolsView('daily_report');
-                        }}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#0284c7',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            📋
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Daily Report (Aaj / Kal Hisab)
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Game-wise Sale • Bhugtan • Net Bachat
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setDailyReportDateKey('');
-                          setDailyReportSubTab('absent');
-                          setToolsView('daily_report');
-                        }}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#e11d48',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            🚫
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Absent Users
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Game-wise Absent Customers • Inactive Days
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('aage_pass')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#f59e0b',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '17px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            🛡️
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                              Aage Pass List (Risk Shield)
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
-                              Loss / Gap / New Customers • 1-Click Copy &amp; Forward
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('moti_jodi')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#ea580c',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Flame size={18} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Filter Big Numbers (Cut)
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Filter & copy numbers above or below a limit
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: '#fff7ed',
-                              color: '#c2410c',
-                              fontWeight: 700,
-                              fontSize: '12px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            {rankedList.length}
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('entry_history')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#0284c7',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <History size={18} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Entry History
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              View, copy, or delete entries per customer
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: '#eff6ff',
-                              color: '#1d4ed8',
-                              fontWeight: 700,
-                              fontSize: '12px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            {historyTransactions.length}
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('all_sales')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#0d9488',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '16px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            💰
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              All 6 Games Total
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              View totals for DB, SG, FD, GB, GL, DS
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: '#f0fdfa',
-                              color: '#0f766e',
-                              fontWeight: 800,
-                              fontSize: '12px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            ₹{mainGrandTotal.toLocaleString('en-IN')}
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-                    </div>
-
-                    {/* Group 2: Sync & Share */}
-                    <div
-                      style={{
-                        background: '#ffffff',
-                        borderRadius: '14px',
-                        overflow: 'hidden',
-                        border: '1px solid #e5e7eb',
-                      }}
-                    >
-                      <button
-                        onClick={() => setToolsView('cloud_sync')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#10b981',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Wifi size={18} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              4-Phone Live Sync
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Add on one phone, syncs instantly to all
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: syncEnabled ? '#dcfce7' : '#f3f4f6',
-                              color: syncEnabled ? '#15803d' : '#4b5563',
-                              fontWeight: 800,
-                              fontSize: '11px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            {syncEnabled ? 'ON' : 'OFF'}
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => setToolsView('share_image')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#2563eb',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            <ImageIcon size={18} />
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Create 01–100 Chart Image
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              Download clean chart image for WhatsApp
-                            </div>
-                          </div>
-                        </div>
-                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                      </button>
-                    </div>
 
                     {/* Group 3: Display & Quick Switches */}
                     <div
