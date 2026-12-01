@@ -5422,6 +5422,8 @@ export default function App() {
                 onClick={() => {
                   setExpandedPlId(todayPl.id);
                   setPlBoxFilter('all');
+                  setPlTab('final');
+                  setPlGameFilter('ALL');
                   setToolsView('profit_loss');
                 }}
                 style={{
@@ -12131,6 +12133,8 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setPlBoxFilter('all');
+                              setPlTab('final');
+                              setPlGameFilter('ALL');
                               setToolsView('profit_loss');
                             }}
                             style={{
