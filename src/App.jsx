@@ -803,9 +803,9 @@ function analyzeWhatsAppText(raw) {
       }
     }
 
-    // 2f. Range bet: "01 to 30 (10)" or "01 to 30 into 10"
+    // 2f. Range bet: "01 to 30 (10)", "01 to 30 into 10", "30se49@10", "50 se 70 @ 20"
     const rangeMatch = cleaned.match(
-      /^(\d{1,3})\s+to\s+(\d{1,3})\s*(?:\(\s*@?\s*(\d+(?:\.\d+)?)\s*\)|(?:into|intu|ento|intoo|in|rs|r|@|=|\*|×|x)\s*[.=*:\s]*(\d+(?:\.\d+)?))$/i
+      /^(\d{1,3})(?:\s+to\s+|\s*se\s*)(\d{1,3})\s*(?:\(\s*@?\s*(\d+(?:\.\d+)?)\s*\)|(?:into|intu|ento|intoo|in|rs|r|@|=|\*|×|x)\s*[.=*:\s]*(\d+(?:\.\d+)?))$/i
     );
     if (rangeMatch) {
       const sNum = parseInt(rangeMatch[1], 10);
@@ -15418,29 +15418,6 @@ export default function App() {
                           </button>
                         )}
                       </div>
-                    </div>
-                  )}
-                  {declaredTotal !== null && !totalMatches && Array.isArray(pendingConfirm.lineBreakdown) && pendingConfirm.lineBreakdown.length > 0 && (
-                    <div
-                      style={{
-                        maxHeight: '68px',
-                        overflowY: 'auto',
-                        background: 'rgba(15, 23, 42, 0.45)',
-                        borderRadius: '6px',
-                        padding: '4px 7px',
-                        fontSize: '10px',
-                        color: '#cbd5e1',
-                        marginTop: '2px',
-                      }}
-                    >
-                      {pendingConfirm.lineBreakdown.map((lb, lbi) => (
-                        <div key={`lb-${lbi}`} style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{lb.rawLine}</span>
-                          <span style={{ color: lb.lineTotal > 0 ? '#38bdf8' : '#fb7185', fontWeight: 800, flexShrink: 0 }}>
-                            ₹{lb.lineTotal || 0}
-                          </span>
-                        </div>
-                      ))}
                     </div>
                   )}
                   <div
