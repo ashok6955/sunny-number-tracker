@@ -64,40 +64,80 @@ function generateCustomerBillDataUrl({
   try {
     const canvas = document.createElement('canvas');
     const W = 1280;
-    const rowH = 58;
-    const H = 370 + rows.length * rowH + 145;
+    const rowH = 56;
+    const headerH = 220;
+    const tableHeaderH = 48;
+    const totalRowH = 54;
+    const settlementH = 186;
+    const H = headerH + tableHeaderH + rows.length * rowH + totalRowH + settlementH + 46;
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
-    // Deep luxury charcoal-obsidian background
-    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, '#090d16');
-    bgGrad.addColorStop(0.5, '#0f172a');
-    bgGrad.addColorStop(1, '#06201a');
-    ctx.fillStyle = bgGrad;
+    const rRect = (x, y, w, h, r = 12) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    // Crisp Ivory / Pure White Executive Background
+    ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, 0, W, H);
 
-    // Outer antique gold frame
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(20, 20, W - 40, H - 40);
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(28, 28, W - 56, H - 56);
+    // Main Elevated White Sheet
+    rRect(24, 20, W - 48, H - 40, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-    // Top Brand Header
+    // Top Royal Navy Executive Banner
+    ctx.save();
+    rRect(24, 20, W - 48, 92, 18);
+    ctx.clip();
+    const navGrad = ctx.createLinearGradient(24, 20, W - 24, 112);
+    navGrad.addColorStop(0, '#0f172a');
+    navGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = navGrad;
+    ctx.fillRect(24, 20, W - 48, 92);
+    // Champagne Gold bottom accent bar
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(24, 107, W - 48, 5);
+    ctx.restore();
+
+    // Brand Title & Rate Pill
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+    ctx.fillText('👑 SUNNY GROUP', 54, 68);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`DIGITAL STATEMENT  •  ${rangeLabel || 'SHIFT REPORT'}`, 56, 94);
+
+    // Rate Badge on Top Right (95/10 only, no commission)
+    rRect(W - 250, 42, 196, 44, 10);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fbbf24';
-    ctx.font = '900 34px system-ui, -apple-system, sans-serif';
-    ctx.fillText('👑 SUNNY GROUP', W / 2, 76);
+    ctx.font = '900 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`RATE: ₹${Math.round((Number(ratePer10) || 950) / 10)} / ₹10`, W - 152, 70);
 
-    ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`DIGITAL KHATA SLIP  •  ${rangeLabel || 'SHIFT STATEMENT'}  •  RATE ₹${Math.round(Number(ratePer10) || 950)}/10`, W / 2, 104);
-
-    // Party Info Card
+    // Party Info Strip
     const [yy, mm, dd] = String(dateKey || '').split('-');
     const dateDisp = yy && mm && dd ? `${dd}-${mm}-${yy}` : dateKey;
     const repTime = new Date().toLocaleString('en-IN', {
@@ -109,64 +149,64 @@ function generateCustomerBillDataUrl({
       hour12: true,
     });
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.fillRect(42, 122, W - 84, 78);
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+    rRect(46, 128, W - 92, 74, 12);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(42, 122, W - 84, 78);
+    ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText('PARTY NAME', 62, 148);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText('PARTY NAME', 68, 152);
+    ctx.fillStyle = '#0f172a';
     ctx.font = '900 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText(String(partyName || 'Customer').toUpperCase(), 62, 180);
+    ctx.fillText(String(partyName || 'Customer').toUpperCase(), 68, 183);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText('USER NUMBER', W / 2, 148);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText('USER NUMBER / ID', W / 2, 152);
+    ctx.fillStyle = '#b45309';
     ctx.font = '900 21px system-ui, -apple-system, sans-serif';
-    ctx.fillText(String(partyPhone || '-'), W / 2, 180);
+    ctx.fillText(String(partyPhone || '-'), W / 2, 183);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`DATE: ${dateDisp}`, W - 62, 148);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`TIME: ${repTime}`, W - 62, 180);
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`BILL DATE: ${dateDisp}`, W - 68, 152);
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`GENERATED: ${repTime}`, W - 68, 182);
 
     // Table
-    const tX = 42;
-    const tW = W - 84;
-    let y = 218;
+    const tX = 46;
+    const tW = W - 92;
+    let y = 220;
     const cols = [
       { label: '#', w: 66, align: 'center' },
-      { label: 'GAME (RESULT)', w: 380, align: 'left' },
+      { label: 'GAME (RESULT)', w: 382, align: 'left' },
       { label: 'PLAYED (₹)', w: 185, align: 'right' },
       { label: 'PASS JODI (₹)', w: 185, align: 'right' },
       { label: 'WINNING (₹)', w: 185, align: 'right' },
-      { label: 'NET (₹)', w: 195, align: 'right' },
+      { label: 'NET HISAB (₹)', w: 185, align: 'right' },
     ];
 
-    ctx.fillStyle = '#064e3b';
-    ctx.fillRect(tX, y, tW, 46);
-    ctx.strokeStyle = '#10b981';
-    ctx.strokeRect(tX, y, tW, 46);
-    ctx.fillStyle = '#ecfdf5';
-    ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+    // Table Header
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tX, y, tW, tableHeaderH);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
     let cx = tX;
     for (const c of cols) {
       ctx.textAlign = c.align;
       const px = c.align === 'left' ? cx + 16 : c.align === 'right' ? cx + c.w - 16 : cx + c.w / 2;
-      ctx.fillText(c.label, px, y + 29);
+      ctx.fillText(c.label, px, y + 30);
       cx += c.w;
     }
 
-    y += 46;
+    y += tableHeaderH;
     let totSale = 0;
     let totDara = 0;
     let totWin = 0;
@@ -178,9 +218,10 @@ function generateCustomerBillDataUrl({
       totWin += r.winAmt;
       totFinal += r.finalAmt;
 
-      ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.72)' : 'rgba(15, 23, 42, 0.85)';
+      ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
       ctx.fillRect(tX, y, tW, rowH);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
       ctx.strokeRect(tX, y, tW, rowH);
 
       const resBadge = r.resNum ? `[ ${String(r.resNum).padStart(2, '0')} ]` : '[ -- ]';
@@ -199,32 +240,36 @@ function generateCustomerBillDataUrl({
         ctx.textAlign = col.align;
         const px = col.align === 'left' ? rx + 16 : col.align === 'right' ? rx + col.w - 16 : rx + col.w / 2;
         if (vIdx === 5) {
-          ctx.fillStyle = r.finalAmt >= 0 ? '#34d399' : '#fb7185';
+          ctx.fillStyle = r.finalAmt >= 0 ? '#047857' : '#be123c';
           ctx.font = '900 18px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 1) {
-          ctx.fillStyle = '#f8fafc';
+          ctx.fillStyle = '#0f172a';
           ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 3 && r.dara > 0) {
-          ctx.fillStyle = '#fbbf24';
+          ctx.fillStyle = '#b45309';
+          ctx.font = '900 17px system-ui, -apple-system, sans-serif';
+        } else if (vIdx === 4 && r.winAmt > 0) {
+          ctx.fillStyle = '#be123c';
           ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
         } else {
-          ctx.fillStyle = '#e2e8f0';
+          ctx.fillStyle = '#334155';
           ctx.font = '600 17px system-ui, -apple-system, sans-serif';
         }
-        ctx.fillText(val, px, y + 35);
+        ctx.fillText(val, px, y + 34);
         rx += col.w;
       });
       y += rowH;
     });
 
-    // TOTAL ROW
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(tX, y, tW, 52);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.strokeRect(tX, y, tW, 52);
+    // TOTAL HISAB ROW (Soft Champagne Gold)
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(tX, y, tW, totalRowH);
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tX, y, tW, totalRowH);
     const totVals = [
       String(rows.length),
-      'TOTAL HISAB',
+      'TOTAL GAME HISAB',
       `₹${totSale.toLocaleString('en-IN')}`,
       `₹${totDara.toLocaleString('en-IN')}`,
       `₹${totWin.toLocaleString('en-IN')}`,
@@ -235,39 +280,112 @@ function generateCustomerBillDataUrl({
       const col = cols[vIdx];
       ctx.textAlign = col.align;
       const px = col.align === 'left' ? tx + 16 : col.align === 'right' ? tx + col.w - 16 : tx + col.w / 2;
-      ctx.fillStyle = vIdx === 5 ? (totFinal >= 0 ? '#34d399' : '#fda4af') : '#fbbf24';
+      ctx.fillStyle = vIdx === 5 ? (totFinal >= 0 ? '#047857' : '#be123c') : '#0f172a';
       ctx.font = '900 18px system-ui, -apple-system, sans-serif';
-      ctx.fillText(val, px, y + 33);
+      ctx.fillText(val, px, y + 34);
       tx += col.w;
     });
 
-    // Bottom Settlement Card
-    y += 70;
+    // Bottom Two-Card Settlement Section
+    y += totalRowH + 20;
     const openNum = Number(openingBal) || 0;
     const gotNum = Number(custPaidAmt) || 0;
     const paidNum = Number(wePaidAmt) || 0;
     const closingBal = openNum + totFinal - gotNum + paidNum;
 
-    ctx.fillStyle = '#064e3b';
-    ctx.fillRect(tX, y, tW, 86);
-    ctx.strokeStyle = '#34d399';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(tX, y, tW, 86);
+    const leftW = 660;
+    const gapW = 20;
+    const rightX = tX + leftW + gapW;
+    const rightW = tW - leftW - gapW;
+    const cardH = 148;
+
+    // Left Card: Clear Payment & Balance Breakdown
+    rRect(tX, y, leftW, cardH, 14);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}   |   जमा (REC): -₹${gotNum.toLocaleString('en-IN')}${paidNum > 0 ? `   |   दिया (PAID): +₹${paidNum.toLocaleString('en-IN')}` : ''}`, tX + 20, y + 32);
+    ctx.fillStyle = '#475569';
+    ctx.font = '900 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText('PAYMENT & HISAB BREAKDOWN', tX + 20, y + 26);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`GAME NET: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, tX + 20, y + 64);
+    const drawBreakdownRow = (ry, label, valText, valColor, highlightBg = null) => {
+      if (highlightBg) {
+        rRect(tX + 14, ry - 19, leftW - 28, 28, 6);
+        ctx.fillStyle = highlightBg;
+        ctx.fill();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+      ctx.fillText(label, tX + 22, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = valColor;
+      ctx.font = '900 16px system-ui, -apple-system, sans-serif';
+      ctx.fillText(valText, tX + leftW - 22, ry);
+    };
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = closingBal === 0 ? '#34d399' : closingBal > 0 ? '#fbbf24' : '#fda4af';
-    ctx.font = '900 25px system-ui, -apple-system, sans-serif';
-    const balTag = closingBal === 0 ? 'बराबर (SETTLED)' : closingBal > 0 ? 'लेना है (LENA HAI)' : 'देना है (DENA HAI)';
-    ctx.fillText(`FINAL: ₹${Math.abs(closingBal).toLocaleString('en-IN')} — ${balTag}`, tX + tW - 20, y + 54);
+    drawBreakdownRow(
+      y + 56,
+      '1. Game Net Hisab (खेल का हिसाब)',
+      `${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`,
+      totFinal >= 0 ? '#047857' : '#be123c'
+    );
+    drawBreakdownRow(
+      y + 84,
+      '2. Opening Balance (पिछला बाकी)',
+      `₹${openNum.toLocaleString('en-IN')}`,
+      '#334155'
+    );
+    drawBreakdownRow(
+      y + 114,
+      '3. Payment Received (कस्टमर जमा)',
+      gotNum > 0 ? `-₹${gotNum.toLocaleString('en-IN')}` : '₹0',
+      gotNum > 0 ? '#047857' : '#64748b',
+      gotNum > 0 ? '#dcfce7' : null
+    );
+    if (paidNum > 0) {
+      drawBreakdownRow(
+        y + 139,
+        '4. Payment Paid (हमने दिए)',
+        `+₹${paidNum.toLocaleString('en-IN')}`,
+        '#be123c',
+        '#ffe4e6'
+      );
+    }
+
+    // Right Card: Final Closing Balance Hero Box
+    rRect(rightX, y, rightW, cardH, 14);
+    ctx.fillStyle = closingBal === 0 ? '#ecfdf5' : closingBal > 0 ? '#0f172a' : '#fff1f2';
+    ctx.fill();
+    ctx.strokeStyle = closingBal === 0 ? '#10b981' : closingBal > 0 ? '#d97706' : '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = closingBal > 0 ? '#fbbf24' : '#64748b';
+    ctx.font = '900 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('FINAL CLOSING BALANCE', rightX + rightW / 2, y + 34);
+
+    ctx.fillStyle = closingBal === 0 ? '#047857' : closingBal > 0 ? '#ffffff' : '#be123c';
+    ctx.font = '900 38px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`₹${Math.abs(closingBal).toLocaleString('en-IN')}`, rightX + rightW / 2, y + 84);
+
+    const balTag =
+      closingBal === 0
+        ? 'बराबर (SETTLED)'
+        : closingBal > 0
+          ? 'लेना है (TO RECEIVE)'
+          : 'देना है (TO PAY)';
+    rRect(rightX + 44, y + 102, rightW - 88, 32, 8);
+    ctx.fillStyle = closingBal === 0 ? '#10b981' : closingBal > 0 ? '#fbbf24' : '#be123c';
+    ctx.fill();
+    ctx.fillStyle = closingBal > 0 ? '#0f172a' : '#ffffff';
+    ctx.font = '900 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText(balTag, rightX + rightW / 2, y + 123);
 
     return canvas.toDataURL('image/png');
   } catch {
@@ -4534,10 +4652,27 @@ export default function App() {
     showToast(`${activeCategory}: Added ₹${amt} to Number ${selectedBox}`);
   };
 
+  const pruneCustomerBatchesByIds = (idSet, batchIdSet = null) => {
+    setCustomerBatches((prev) =>
+      prev
+        .map((b) => {
+          if (!b) return null;
+          if (batchIdSet && batchIdSet.has(b.batchId)) return null;
+          const remaining = (b.items || []).filter((it) => !idSet.has(it.id));
+          if (remaining.length === 0) return null;
+          if (remaining.length === (b.items || []).length) return b;
+          const newTotal = remaining.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+          return { ...b, items: remaining, totalAmount: newTotal };
+        })
+        .filter(Boolean)
+    );
+  };
+
   const handleDeleteEntry = (id) => {
     deletedIdsRef.current.add(id);
     persistSyncMeta();
     setEntries((prev) => prev.filter((item) => item.id !== id));
+    pruneCustomerBatchesByIds(new Set([id]));
     showToast('Entry deleted');
   };
 
@@ -4547,6 +4682,7 @@ export default function App() {
     persistSyncMeta();
     const total = batchItems.reduce((s, x) => s + Number(x.amount || 0), 0);
     setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
+    pruneCustomerBatchesByIds(idSet);
     showToast(`Deleted ${batchItems.length} Jodis (₹${total.toLocaleString('en-IN')})`);
   };
 
@@ -4555,14 +4691,14 @@ export default function App() {
     const isPending = tx.inBox === false;
     const cleanTxt = (tx.rawText || batchSources[tx.batchId] || '').trim();
     if (tx.copySlipId) deletedIdsRef.current.add(tx.copySlipId);
-    if (isPending && tx.batchId) deletedIdsRef.current.add(tx.batchId);
+    if (tx.batchId) deletedIdsRef.current.add(tx.batchId);
 
-    if (!isPending && Array.isArray(tx.items) && tx.items.length > 0) {
-      const idSet = new Set(tx.items.map((x) => x.id).filter(Boolean));
-      for (const id of idSet) deletedIdsRef.current.add(id);
-      if (idSet.size > 0) {
-        setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
-      }
+    const idSet = new Set(
+      (!isPending && Array.isArray(tx.items) ? tx.items.map((x) => x.id) : []).filter(Boolean)
+    );
+    for (const id of idSet) deletedIdsRef.current.add(id);
+    if (idSet.size > 0) {
+      setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
     }
     persistSyncMeta();
 
@@ -4576,9 +4712,7 @@ export default function App() {
       })
     );
 
-    if (isPending && tx.batchId) {
-      setCustomerBatches((prev) => prev.filter((b) => b?.batchId !== tx.batchId));
-    }
+    pruneCustomerBatchesByIds(idSet, tx.batchId ? new Set([tx.batchId]) : null);
 
     const total = Number(tx.totalAmount || 0);
     showToast(`Deleted ${tx.items?.length || 0} Jodis (₹${total.toLocaleString('en-IN')})`);
@@ -4597,6 +4731,7 @@ export default function App() {
     deletedIdsRef.current.add(removed.id);
     persistSyncMeta();
     setEntries((prev) => prev.filter((_, i) => i !== targetIndex));
+    pruneCustomerBatchesByIds(new Set([removed.id]));
     showToast(`Undo: Numbers ${removed.number} (₹${removed.amount})`);
   };
 
@@ -18517,15 +18652,13 @@ export default function App() {
             });
           }
 
-          // Build live entries map by batchId for today so deleted slips are never counted in Bill Image
+          // Build live entries map by batchId so deleted/edited slips are never miscounted (even after midnight!)
           const liveEntriesByBatch = new Map();
-          if (dateKey === todayK) {
-            (entries || []).forEach((e) => {
-              if (!e?.batchId) return;
-              if (!liveEntriesByBatch.has(e.batchId)) liveEntriesByBatch.set(e.batchId, []);
-              liveEntriesByBatch.get(e.batchId).push(e);
-            });
-          }
+          (entries || []).forEach((e) => {
+            if (!e?.batchId) return;
+            if (!liveEntriesByBatch.has(e.batchId)) liveEntriesByBatch.set(e.batchId, []);
+            liveEntriesByBatch.get(e.batchId).push(e);
+          });
 
           const billRows = activeCats.map((cat) => {
             const cBatches = (customerBatches || []).filter(
@@ -18535,9 +18668,15 @@ export default function App() {
             let dara = 0;
             const resNum = resMap[cat] || 0;
             cBatches.forEach((b) => {
-              const liveItems = dateKey === todayK ? liveEntriesByBatch.get(b.batchId) : null;
-              const itemsToCount = liveItems && liveItems.length > 0 ? liveItems : (dateKey === todayK ? [] : (b.items || []));
-              if (dateKey === todayK && itemsToCount.length === 0) return;
+              if (b.batchId && deletedIdsRef.current?.has(b.batchId)) return;
+              const liveItems = b.batchId ? liveEntriesByBatch.get(b.batchId) : null;
+              const itemsToCount =
+                liveItems && liveItems.length > 0
+                  ? liveItems
+                  : dateKey === todayK
+                    ? []
+                    : (b.items || []).filter((it) => !it?.id || !deletedIdsRef.current?.has(it.id));
+              if (itemsToCount.length === 0) return;
               sale += itemsToCount.reduce((s, it) => s + (Number(it.amount) || 0), 0);
               if (resNum > 0) {
                 itemsToCount.forEach((it) => {
@@ -18725,6 +18864,62 @@ export default function App() {
                     />
                   </div>
                 </div>
+
+                {(Number(custPaidAmt) > 0 || Number(wePaidAmt) > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const got = Number(custPaidAmt) || 0;
+                      const paid = Number(wePaidAmt) || 0;
+                      if (got <= 0 && paid <= 0) return;
+                      const nowTs = Date.now();
+                      const newPays = [];
+                      if (got > 0) {
+                        newPays.push({
+                          id: `pay-${nowTs}-rec-${Math.random().toString(36).slice(2, 5)}`,
+                          type: 'received',
+                          amount: got,
+                          note: `Bill Slip (${dateKey})`,
+                          dateKey,
+                          createdAt: nowTs,
+                        });
+                      }
+                      if (paid > 0) {
+                        newPays.push({
+                          id: `pay-${nowTs}-paid-${Math.random().toString(36).slice(2, 5)}`,
+                          type: 'paid',
+                          amount: paid,
+                          note: `Bill Slip (${dateKey})`,
+                          dateKey,
+                          createdAt: nowTs,
+                        });
+                      }
+                      const updatedCust = {
+                        ...cust,
+                        payments: [...newPays, ...(cust.payments || [])],
+                        paymentsUpdatedAt: nowTs,
+                        lastActiveAt: Math.max(cust.lastActiveAt || 0, nowTs),
+                      };
+                      setCustomers((prev) => prev.map((c) => (c.id === cust.id ? updatedCust : c)));
+                      pushDeltaSync([], {}, [updatedCust]);
+                      setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
+                      showToast(`✓ Payment Khata में Save हो गई!`);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      background: 'rgba(16,185,129,0.14)',
+                      border: '1px solid rgba(16,185,129,0.45)',
+                      color: '#10b981',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    💾 इस Payment को Customer Khata में भी Save करें
+                  </button>
+                )}
 
                 {imgDataUrl && (
                   <img
