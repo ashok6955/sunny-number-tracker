@@ -62,6 +62,7 @@ const STORAGE_KEYS = {
 function generateCustomerBillDataUrl({
   partyName,
   partyPhone,
+  customerType = 'morning',
   dateKey,
   rangeLabel,
   openingBal = 0,
@@ -134,6 +135,30 @@ function generateCustomerBillDataUrl({
     ctx.fillStyle = '#bae6fd';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
     ctx.fillText(`DIGITAL STATEMENT  •  ${rangeLabel || 'SHIFT REPORT'}`, 56, 93);
+
+    // Customer Type Official Stamp ("मोहर": Hand to Hand Payment vs Morning Hisab)
+    const isH2H = customerType === 'h2h';
+    const stampX = W - 498;
+    const stampY = 39;
+    const stampW = 260;
+    const stampH = 50;
+    rRect(stampX, stampY, stampW, stampH, 10);
+    ctx.fillStyle = isH2H ? 'rgba(16, 185, 129, 0.22)' : 'rgba(56, 189, 248, 0.20)';
+    ctx.fill();
+    ctx.strokeStyle = isH2H ? '#6ee7b7' : '#bae6fd';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    rRect(stampX + 4, stampY + 4, stampW - 8, stampH - 8, 7);
+    ctx.strokeStyle = isH2H ? 'rgba(110, 231, 183, 0.55)' : 'rgba(186, 230, 253, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 14.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(isH2H ? '★ HAND TO HAND PAYMENT ★' : '★ MORNING HISAB ★', stampX + stampW / 2, stampY + 24);
+    ctx.fillStyle = isH2H ? '#a7f3d0' : '#e0f2fe';
+    ctx.font = 'bold 10.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(isH2H ? 'हैंड टू हैंड पेमेंट • OFFICIAL SEAL' : 'मॉर्निंग हिसाब • OFFICIAL SEAL', stampX + stampW / 2, stampY + 40);
 
     // Rate Badge on Top Right (RATE: 950)
     rRect(W - 220, 42, 166, 44, 10);
@@ -18283,7 +18308,7 @@ export default function App() {
 
         {/* Customer SUNNY GROUP Bill Image Generator Modal */}
         {billReportModal && (() => {
-          const { cust, partyName, partyPhone, dateKey, fromCat = 'DB', toCat = 'DS', openingBal, custPaidAmt, wePaidAmt } = billReportModal;
+          const { cust, partyName, partyPhone, customerType = cust?.isCashPunter ? 'h2h' : 'morning', dateKey, fromCat = 'DB', toCat = 'DS', openingBal, custPaidAmt, wePaidAmt } = billReportModal;
           const todayK = getTodayDateKey();
           const custRatePer10 = Number(cust?.ratePer10) || Number(jodiRatePer10) || 950;
           const rateMult = custRatePer10 / 10;
@@ -18356,6 +18381,7 @@ export default function App() {
           const imgDataUrl = generateCustomerBillDataUrl({
             partyName,
             partyPhone,
+            customerType,
             dateKey,
             rangeLabel,
             openingBal,
@@ -18470,6 +18496,35 @@ export default function App() {
                       style={{ width: '100%', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '7px', padding: '6px 8px', fontSize: '11.5px', fontWeight: 800, color: t.textPrimary }}
                     />
                   </div>
+                </div>
+
+                {/* Customer Type Seal Toggle (Morning Hisab vs Hand to Hand Payment) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  {[
+                    { id: 'morning', label: '🌅 मॉर्निंग हिसाब (Morning Hisab)', col: '#2563eb' },
+                    { id: 'h2h', label: '🤝 हैंड टू हैंड पेमेंट (H2H)', col: '#059669' },
+                  ].map((ct) => {
+                    const active = customerType === ct.id;
+                    return (
+                      <button
+                        key={ct.id}
+                        type="button"
+                        onClick={() => setBillReportModal((p) => (p ? { ...p, customerType: ct.id } : null))}
+                        style={{
+                          background: active ? ct.col : t.inputBg,
+                          border: `1.5px solid ${active ? ct.col : t.cardBorder}`,
+                          color: active ? '#ffffff' : t.textPrimary,
+                          borderRadius: '8px',
+                          padding: '6px 8px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {ct.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
