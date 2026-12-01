@@ -3686,7 +3686,7 @@ export default function App() {
     setInputText('');
     if (results.length === 0) {
       const savedCount = recordFailedPatterns(failed, rawText);
-      if (fromBridge) {
+      if (fromBridge || savedCount > 0) {
         setPendingConfirm({
           isError: true,
           results: [],
@@ -3696,15 +3696,11 @@ export default function App() {
           lineBreakdown,
           sourceLabel,
           rawText,
-          fromBridge: true,
+          fromBridge: Boolean(fromBridge),
         });
         return;
       }
-      if (savedCount > 0) {
-        showToast('Pattern not accepted — saved to Failed History (check Menu)');
-      } else {
-        showToast('Enter valid format: e.g. 23 100 or 23=50');
-      }
+      showToast('Enter valid format: e.g. 23 100 or 23=50');
       return;
     }
     const sortedResults = [...results].sort((a, b) => a.number - b.number);
@@ -3857,7 +3853,7 @@ export default function App() {
   // Auto-close FAILED bridge modal after 18 seconds and return to chat
   const [failCountdown, setFailCountdown] = useState(18);
   useEffect(() => {
-    if (!pendingConfirm?.isError) return;
+    if (!pendingConfirm?.isError || aiFixingPending) return;
     setFailCountdown(18);
     const interval = setInterval(() => {
       setFailCountdown((c) => (c > 1 ? c - 1 : 0));
@@ -3869,7 +3865,7 @@ export default function App() {
       clearInterval(interval);
       clearTimeout(timer);
     };
-  }, [pendingConfirm]);
+  }, [pendingConfirm, aiFixingPending]);
 
   const handleConfirmPendingAdd = () => {
     if (!pendingConfirm) return;
@@ -15045,23 +15041,83 @@ export default function App() {
                   >
                     {pendingConfirm.rawText}
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCancelPendingAdd}
-                    style={{
-                      width: '100%',
-                      background: '#e11d48',
-                      border: 'none',
-                      color: '#ffffff',
-                      borderRadius: '10px',
-                      padding: '12px',
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    OK (Return to Chat)
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      disabled={aiFixingPending}
+                      onClick={async () => {
+                        if (aiFixingPending || !pendingConfirm?.rawText) return;
+                        setAiFixingPending(true);
+                        try {
+                          const dt = extractDeclaredTotal(pendingConfirm.rawText);
+                          const { pairs: aiPairs, total: aiTotal, providerName } = await callSunnyRealAI({
+                            rawText: pendingConfirm.rawText,
+                            declaredTotal: dt,
+                            lineBreakdown: pendingConfirm.lineBreakdown,
+                            aiKey: freeAiKey,
+                          });
+                          if (aiPairs.length > 0) {
+                            recordFailedPatterns(
+                              pendingConfirm.failed?.length
+                                ? pendingConfirm.failed
+                                : [{ rawLine: pendingConfirm.rawText.trim(), reason: `Unparsed -> ${providerName}` }],
+                              pendingConfirm.rawText
+                            );
+                            setPendingConfirm((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    isError: false,
+                                    results: aiPairs,
+                                    normalResults: aiPairs,
+                                    specialPreviews: [],
+                                    failed: [],
+                                    viewTab: 'parsed',
+                                  }
+                                : null
+                            );
+                            showToast(`✨ ${providerName}: ${aiPairs.length} जोड़ियाँ (₹${aiTotal.toLocaleString('en-IN')}) सही!`);
+                          } else {
+                            showToast('⚠️ Free AI से नंबर नहीं निकल पाए — Failed History में सेव है');
+                          }
+                        } catch {
+                          showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
+                        } finally {
+                          setAiFixingPending(false);
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        background: aiFixingPending ? '#475569' : '#8b5cf6',
+                        border: 'none',
+                        color: '#ffffff',
+                        borderRadius: '10px',
+                        padding: '12px',
+                        fontSize: '13px',
+                        fontWeight: 900,
+                        cursor: aiFixingPending ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {aiFixingPending ? '⏳ AI...' : '✨ Fix AI (₹0)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelPendingAdd}
+                      style={{
+                        flex: 1,
+                        background: '#e11d48',
+                        border: 'none',
+                        color: '#ffffff',
+                        borderRadius: '10px',
+                        padding: '12px',
+                        fontSize: '13px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      OK (Return to Chat)
+                    </button>
+                  </div>
                 </div>
               </div>
             );
