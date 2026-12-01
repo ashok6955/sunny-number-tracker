@@ -2854,6 +2854,9 @@ export default function App() {
     if (boxViewFilter === 'group') {
       return !cid || cid === '__GROUP__';
     }
+    if (boxViewFilter === 'private') {
+      return Boolean(cid && cid !== '__GROUP__');
+    }
     if (!cid || cid === '__GROUP__') return false;
     const meta = custFilterMetaMap.get(cid);
     if (!meta) return false;
@@ -2882,6 +2885,59 @@ export default function App() {
     for (let i = 1; i <= 100; i++) sum += boxTotals[i];
     return Math.round(sum * 100) / 100;
   }, [boxViewFilter, categoryTotals, activeCategory, boxTotals]);
+
+  const groupVsPrivateTotals = useMemo(() => {
+    let activeGroup = 0;
+    let activePrivate = 0;
+    let allGroup = 0;
+    let allPrivate = 0;
+    const perCat = {};
+    CATEGORIES.forEach((c) => {
+      perCat[c] = { group: 0, private: 0 };
+    });
+    const privCustMap = new Map();
+    const custNameById = new Map((customers || []).map((c) => [c.id, c.name || 'Customer']));
+
+    for (const e of entries) {
+      const amt = Number(e.amount || 0);
+      if (!amt) continue;
+      const cid = batchToCustMap.get(e.batchId);
+      const isGroup = !cid || cid === '__GROUP__';
+      if (isGroup) {
+        allGroup += amt;
+        if (perCat[e.category]) perCat[e.category].group += amt;
+        if (e.category === activeCategory) activeGroup += amt;
+      } else {
+        allPrivate += amt;
+        if (perCat[e.category]) perCat[e.category].private += amt;
+        if (e.category === activeCategory) {
+          activePrivate += amt;
+          const prev = privCustMap.get(cid) || {
+            id: cid,
+            name: custNameById.get(cid) || 'Customer',
+            total: 0,
+            count: 0,
+          };
+          prev.total += amt;
+          prev.count += 1;
+          privCustMap.set(cid, prev);
+        }
+      }
+    }
+
+    const round2 = (v) => Math.round(v * 100) / 100;
+    const activePrivateCustomers = Array.from(privCustMap.values())
+      .map((x) => ({ ...x, total: round2(x.total) }))
+      .sort((a, b) => b.total - a.total);
+    return {
+      activeGroup: round2(activeGroup),
+      activePrivate: round2(activePrivate),
+      allGroup: round2(allGroup),
+      allPrivate: round2(allPrivate),
+      perCat,
+      activePrivateCustomers,
+    };
+  }, [entries, activeCategory, batchToCustMap, customers]);
 
   // Highest to Lowest ranking (Top -> 2nd -> 3rd -> Lowest) in active category
   const { maxAmount, minAmount, highestNumbers, rankedList, tierByAmount } = useMemo(() => {
@@ -4262,6 +4318,7 @@ export default function App() {
     const filterTags = {
       all: '',
       group: ' (Group)',
+      private: ' (Private)',
       new: ' (New)',
       profit: ' (Profit)',
       loss: ' (Loss)',
@@ -4942,6 +4999,7 @@ export default function App() {
               { id: 'all', label: 'All', color: '#0ea5e9' },
               { id: 'fav', label: '⭐ Fav', color: '#c084fc' },
               { id: 'group', label: 'Group', color: '#38bdf8' },
+              { id: 'private', label: 'Private', color: '#a855f7' },
               { id: 'loss', label: 'Loss', color: '#f43f5e' },
               { id: 'bulk40', label: '📦 40+', color: '#f97316' },
               { id: 'new', label: 'New', color: '#8b5cf6' },
@@ -4972,6 +5030,52 @@ export default function App() {
               );
             })}
           </div>
+          {(groupVsPrivateTotals.activeGroup > 0 || groupVsPrivateTotals.activePrivate > 0) && (
+            <div
+              style={{
+                display: 'flex',
+                gap: '5px',
+                marginTop: '4px',
+              }}
+            >
+              {[
+                { id: 'all', label: '🌐 All', val: categoryTotals[activeCategory] || 0, color: '#38bdf8' },
+                { id: 'group', label: '👥 Group', val: groupVsPrivateTotals.activeGroup, color: '#0ea5e9' },
+                {
+                  id: 'private',
+                  label: `👤 Private (${groupVsPrivateTotals.activePrivateCustomers.length})`,
+                  val: groupVsPrivateTotals.activePrivate,
+                  color: '#c084fc',
+                },
+              ].map((pill) => {
+                const isAct = boxViewFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setBoxViewFilter(pill.id)}
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      background: isAct ? 'rgba(139, 92, 246, 0.16)' : t.inputBg,
+                      border: `1px solid ${isAct ? pill.color : t.cardBorder}`,
+                      borderRadius: '8px',
+                      padding: '4px 7px',
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      color: t.textPrimary,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ color: t.textSecondary }}>{pill.label}</span>
+                    <strong style={{ color: pill.color }}>₹{pill.val.toLocaleString('en-IN')}</strong>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Live Tier Summary Strip (Top -> 2nd -> 3rd -> Lowest) */}
@@ -5503,15 +5607,17 @@ export default function App() {
                     (
                     {boxViewFilter === 'group'
                       ? 'Group'
-                      : boxViewFilter === 'new'
-                        ? 'New'
-                        : boxViewFilter === 'profit'
-                          ? 'Profit'
-                          : boxViewFilter === 'fav'
-                            ? '⭐ Fav'
-                            : boxViewFilter === 'bulk40'
-                              ? '📦 40+ जोड़ी'
-                              : 'Loss'}
+                      : boxViewFilter === 'private'
+                        ? '👤 Private Khata'
+                        : boxViewFilter === 'new'
+                          ? 'New'
+                          : boxViewFilter === 'profit'
+                            ? 'Profit'
+                            : boxViewFilter === 'fav'
+                              ? '⭐ Fav'
+                              : boxViewFilter === 'bulk40'
+                                ? '📦 40+ जोड़ी'
+                                : 'Loss'}
                     )
                   </span>
                 )}
@@ -5526,6 +5632,13 @@ export default function App() {
               >
                 ₹{displayedCategoryTotal.toLocaleString('en-IN')}
               </div>
+              {boxViewFilter === 'private' && groupVsPrivateTotals.activePrivateCustomers.length > 0 && (
+                <div style={{ fontSize: '10.5px', color: '#d8b4fe', fontWeight: 700, marginTop: '3px', lineHeight: 1.4 }}>
+                  {groupVsPrivateTotals.activePrivateCustomers
+                    .map((c) => `${c.name}: ₹${c.total.toLocaleString('en-IN')}`)
+                    .join(' • ')}
+                </div>
+              )}
               {boxViewFilter === 'bulk40' && (() => {
                 const todayK = getTodayDateKey();
                 const b40Rows = [];
@@ -6822,6 +6935,7 @@ export default function App() {
                     {CATEGORIES.map((cat) => {
                       const catAmt = categoryTotals[cat] || 0;
                       const catCount = entries.filter((e) => e.category === cat).length;
+                      const catGP = groupVsPrivateTotals.perCat[cat] || { group: 0, private: 0 };
                       return (
                         <div
                           key={cat}
@@ -6840,7 +6954,7 @@ export default function App() {
                               {cat}
                             </div>
                             <div style={{ fontSize: '10px', color: t.textMuted }}>
-                              {catCount} entries
+                              {catCount} entries • 👥 Group: ₹{Math.round(catGP.group).toLocaleString('en-IN')} • 👤 Private: ₹{Math.round(catGP.private).toLocaleString('en-IN')}
                             </div>
                           </div>
                           <span style={{ fontSize: '14px', fontWeight: 800, color: t.accentText }}>
@@ -6849,6 +6963,26 @@ export default function App() {
                         </div>
                       );
                     })}
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        background: 'rgba(139, 92, 246, 0.12)',
+                        border: '1px solid rgba(139, 92, 246, 0.35)',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        fontSize: '11.5px',
+                        fontWeight: 800,
+                      }}
+                    >
+                      <span style={{ color: '#38bdf8' }}>
+                        👥 Total Group: ₹{groupVsPrivateTotals.allGroup.toLocaleString('en-IN')}
+                      </span>
+                      <span style={{ color: '#c084fc' }}>
+                        👤 Total Private: ₹{groupVsPrivateTotals.allPrivate.toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </div>
 
                   <div
