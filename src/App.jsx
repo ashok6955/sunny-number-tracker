@@ -1279,6 +1279,7 @@ export default function App() {
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
+  const [aiFixingPending, setAiFixingPending] = useState(false);
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
   const [copiedSlips, setCopiedSlips] = useState(() => {
@@ -1601,6 +1602,11 @@ export default function App() {
         persistSyncMeta();
       }
       localStorage.setItem('sunny_autoclear_declared_v3_done', '1');
+      if (localStorage.getItem('sunny_clear_failed_v1_done') !== '1') {
+        setFailedPatterns([]);
+        localStorage.setItem('sunny_tracker_failed_patterns_v1', '[]');
+        localStorage.setItem('sunny_clear_failed_v1_done', '1');
+      }
     } catch {}
   }, []);
 
@@ -12730,26 +12736,26 @@ export default function App() {
                               </div>
                             </div>
 
-                            {declaredRows.length > 0 && (
-                              <div style={{ display: 'flex', gap: '6px' }}>
-                                {unsavedDeclaredRows.length > 0 && (
-                                  <button
-                                    onClick={() => saveRowsToHistory(unsavedDeclaredRows)}
-                                    style={{
-                                      flex: 1.4,
-                                      background: '#10b981',
-                                      border: 'none',
-                                      color: '#052e16',
-                                      borderRadius: '9px',
-                                      padding: '8px 10px',
-                                      fontSize: '12px',
-                                      fontWeight: 800,
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    💾 Save ({unsavedDeclaredRows.length} Games)
-                                  </button>
-                                )}
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              {declaredRows.length > 0 && unsavedDeclaredRows.length > 0 && (
+                                <button
+                                  onClick={() => saveRowsToHistory(unsavedDeclaredRows)}
+                                  style={{
+                                    flex: 1.4,
+                                    background: '#10b981',
+                                    border: 'none',
+                                    color: '#052e16',
+                                    borderRadius: '9px',
+                                    padding: '8px 10px',
+                                    fontSize: '12px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  💾 Save ({unsavedDeclaredRows.length} Games)
+                                </button>
+                              )}
+                              {declaredRows.length > 0 && (
                                 <button
                                   onClick={copyTodayHisaab}
                                   style={{
@@ -12766,8 +12772,25 @@ export default function App() {
                                 >
                                   {plCopied ? '✓ Copied!' : '📋 Copy Summary'}
                                 </button>
-                              </div>
-                            )}
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setToolsView('pl_history')}
+                                style={{
+                                  flex: 1,
+                                  background: 'rgba(244, 63, 94, 0.14)',
+                                  border: '1px solid rgba(244, 63, 94, 0.45)',
+                                  color: '#fb7185',
+                                  borderRadius: '9px',
+                                  padding: '8px 10px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                🔍 Loss X-Ray / Hisab
+                              </button>
+                            </div>
                           </div>
 
                           {/* Game-wise Result & Detailed Hisaab Breakdown */}
@@ -14818,26 +14841,79 @@ export default function App() {
                 </div>
 
                 {pendingConfirm.failed.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingConfirm((prev) => (prev ? { ...prev, viewTab: 'failed' } : null))
-                    }
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      color: '#fb7185',
-                      background: 'rgba(225, 29, 72, 0.12)',
-                      border: '1px solid rgba(244, 63, 94, 0.4)',
-                      borderRadius: '8px',
-                      padding: '6px 9px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ⚠️ {pendingConfirm.failed.length} line(s) not recognized — tap to view / copy
-                  </button>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingConfirm((prev) => (prev ? { ...prev, viewTab: 'failed' } : null))
+                      }
+                      style={{
+                        flex: 1,
+                        textAlign: 'left',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: '#fb7185',
+                        background: 'rgba(225, 29, 72, 0.12)',
+                        border: '1px solid rgba(244, 63, 94, 0.4)',
+                        borderRadius: '8px',
+                        padding: '6px 9px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ⚠️ {pendingConfirm.failed.length} line(s) not recognized — view / copy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiFixingPending}
+                      onClick={async () => {
+                        if (aiFixingPending || !pendingConfirm?.failed?.length) return;
+                        setAiFixingPending(true);
+                        try {
+                          const failedText = pendingConfirm.failed.map((f) => f.rawLine).join('\n');
+                          const prompt = `Convert these Indian Satta Matka jodi/haruf lines into strictly "NN=AMOUNT" comma-separated pairs (00 as 00 or 100, haruf expanded to 10 jodis). Output ONLY pairs like 12=50,34=50 with no explanation:\n${failedText}`;
+                          const res = await fetch(`https://text.pollinations.ai/${encodeURIComponent(prompt)}`);
+                          const txt = await res.text();
+                          const aiPairs = [];
+                          const re = /\b(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)\b/g;
+                          let m;
+                          while ((m = re.exec(txt)) !== null) {
+                            const num = normalizeJodiNumber(m[1]);
+                            const amt = parseFloat(m[2]);
+                            if (num !== null && amt > 0) aiPairs.push({ number: num, amount: amt });
+                          }
+                          if (aiPairs.length > 0) {
+                            // Keep original rawText intact for History search/copy; record failed lines for future permanent fix
+                            recordFailedPatterns(pendingConfirm.failed, '');
+                            setPendingConfirm((prev) => {
+                              if (!prev) return null;
+                              const merged = [...(prev.results || []), ...aiPairs];
+                              return { ...prev, results: merged, failed: [], viewTab: 'parsed' };
+                            });
+                            showToast(`✨ Free AI ने ${aiPairs.length} जोड़ियाँ जोड़ दीं (Original Text History में सेव रहेगा)!`);
+                          } else {
+                            showToast('⚠️ Free AI से नंबर नहीं निकल पाए — Copy करके भेजें');
+                          }
+                        } catch {
+                          showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
+                        } finally {
+                          setAiFixingPending(false);
+                        }
+                      }}
+                      style={{
+                        background: aiFixingPending ? '#475569' : '#8b5cf6',
+                        border: 'none',
+                        color: '#ffffff',
+                        borderRadius: '8px',
+                        padding: '6px 10px',
+                        fontSize: '10.5px',
+                        fontWeight: 900,
+                        cursor: aiFixingPending ? 'wait' : 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {aiFixingPending ? '⏳ AI...' : '✨ Free AI Fix (₹0)'}
+                    </button>
+                  </div>
                 )}
 
                 {pendingConfirm.step === 2 ? (
