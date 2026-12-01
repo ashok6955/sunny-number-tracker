@@ -448,11 +448,14 @@ function analyzeWhatsAppText(raw) {
     // Strip trailing/leading total & balance clauses like "टोटल 100", "Total = 200", "210,total=410++...", "*2000--340=1660+++*"
     // Also strip game tags (gb, gali, ds, fd, fb, sg, db, gzb, gaziyabad, फरीदाबाद, दिसावर) anywhere & normalize "in to" -> "into"
     line = line
+      .replace(/={2,}/g, '=')
+      .replace(/,{2,}/g, ',')
       .replace(/\*?\s*\d{3,}\s*--?\s*\d+\s*=\s*\d+\+{2,}\*?/gi, ' ')
       .replace(
-        /[,\s=]*(?<![/=*\d@]\s*)(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
+        /[,\s=]*(?<![/=*\d@]\s*)(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
         ' '
       )
+      .replace(/\s+\bt\s*\d+(?:\.\d+)?\s*$/i, ' ')
       .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
         /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
@@ -482,9 +485,37 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
+      .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
+      .replace(/=(\d+(?:\.\d+)?)\s*into\b/gi, ' into $1')
       .replace(/^[,.\]\s=+/]+/, '')
       .trim();
     if (!line) continue;
+
+    if (/(?<=\binto\s+\d+(?:\.\d+)?(?:\s*jc)?)\s+(?=\d)/i.test(line)) {
+      const segs = line.split(/(?<=\binto\s+\d+(?:\.\d+)?(?:\s*jc)?)\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
+      if (segs.length > 1) {
+        lines.splice(i, 1, ...segs);
+        i--;
+        continue;
+      }
+    }
+
+    const jcMatch = line.match(/^(\d{3,6})\s*(?:into|=)\s*(\d+(?:\.\d+)?)\s*jc\s*$/i);
+    if (jcMatch) {
+      const digits = [...new Set(jcMatch[1].split(''))];
+      const amt = parseFloat(jcMatch[2]);
+      if (digits.length >= 2 && amt > 0) {
+        const items = [];
+        for (const d1 of digits) {
+          for (const d2 of digits) {
+            if (d1 === d2) continue;
+            items.push(parseInt(`${d1}${d2}`, 10));
+          }
+        }
+        pushEntries(items, amt, 0);
+        continue;
+      }
+    }
 
     if (/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i.test(line)) {
       const segs = line.split(/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
@@ -1260,12 +1291,12 @@ function detectGameCategoriesFromText(rawText) {
 
   const found = [];
   const rules = [
-    ['DS', /(?:^|[\s,/.\d])(?:ds|dss|d\.s|d\/s|d-s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha)(?=$|[\s,/.=\d])|दिसावर|दीसावर|देसावर|दसावर|मॉर्निंग|सुबह/i],
-    ['DB', /(?:^|[\s,/.\d])(?:db|d\.?l|delhi\s*baza+r)(?=$|[\s,/.=\d])|दिल्ली\s*बाजार/i],
-    ['SG', /(?:^|[\s,/.\d])(?:sg|shree?\s*ganes[h]?|siri\s*ganesh)(?=$|[\s,/.=\d])|श्री\s*गणेश/i],
-    ['FD', /(?:^|[\s,/.\d])(?:fd|fbd|fddd|fb|faridabad)(?=$|[\s,/.=\d])|फरीदाबाद/i],
-    ['GB', /(?:^|[\s,/.\d])(?:gb|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=$|[\s,/.=\d])|गाजियाबाद/i],
-    ['GL', /(?:^|[\s,/.\d])(?:gl|gli|galli|gali)(?=$|[\s,/.=\d])|गली/i],
+    ['DS', /(?:^|[\s,/])(?:ds|dss|d\.s|d\/s|d-s|disawar|diswar|disaver|desawar|deswar|dsawar|disawer|dishawar|morning|subah|subha)(?=$|[\s,/.)=:])|(?<=\d)(?:ds|disawar|desawar)(?=$|[\s.,])|दिसावर|दीसावर|देसावर|दसावर|मॉर्निंग|सुबह/i],
+    ['DB', /(?:^|[\s,/])(?:db|d\.?l|delhi\s*baza+r)(?=$|[\s,/.)=:])|(?<=\d)(?:db|dl|delhi\s*baza+r)(?=$|[\s.,])|दिल्ली\s*बाजार/i],
+    ['SG', /(?:^|[\s,/])(?:sg|shree?\s*ganes[h]?|siri\s*ganesh)(?=$|[\s,/.)=:])|(?<=\d)(?:sg|shree?\s*ganes[h]?)(?=$|[\s.,])|श्री\s*गणेश/i],
+    ['FD', /(?:^|[\s,/])(?:fd|fbd|fddd|fb|faridabad)(?=$|[\s,/.)=:])|(?<=\d)(?:fd|fbd|fb|faridabad)(?=$|[\s.,])|फरीदाबाद/i],
+    ['GB', /(?:^|[\s,/])(?:gb|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=$|[\s,/.)=:])|(?<=\d)(?:gb|gzb|ghaziabad)(?=$|[\s.,])|गाजियाबाद/i],
+    ['GL', /(?:^|[\s,/])(?:gl|gli|galli|gali)(?=$|[\s,/.)=:])|(?<=\d)(?:gl|gli|galli|gali)(?=$|[\s.,])|गली/i],
   ];
   for (const [cat, re] of rules) {
     if (re.test(body)) found.push(cat);
