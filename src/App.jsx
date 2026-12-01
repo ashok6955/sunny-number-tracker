@@ -89,53 +89,54 @@ function generateCustomerBillDataUrl({
       ctx.closePath();
     };
 
-    // Crisp Ivory / Pure White Executive Background
-    ctx.fillStyle = '#f1f5f9';
+    // Crisp Ice-White & Royal Sapphire Executive Background
+    ctx.fillStyle = '#eff6ff';
     ctx.fillRect(0, 0, W, H);
 
     // Main Elevated White Sheet
     rRect(24, 20, W - 48, H - 40, 18);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#bfdbfe';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Top Royal Navy Executive Banner
+    // Top Royal Sapphire & Ocean Teal Executive Banner (Zero Black, Zero Yellow)
     ctx.save();
     rRect(24, 20, W - 48, 92, 18);
     ctx.clip();
     const navGrad = ctx.createLinearGradient(24, 20, W - 24, 112);
-    navGrad.addColorStop(0, '#0f172a');
-    navGrad.addColorStop(1, '#1e293b');
+    navGrad.addColorStop(0, '#1e3a8a');
+    navGrad.addColorStop(0.55, '#1d4ed8');
+    navGrad.addColorStop(1, '#0369a1');
     ctx.fillStyle = navGrad;
     ctx.fillRect(24, 20, W - 48, 92);
-    // Champagne Gold bottom accent bar
-    ctx.fillStyle = '#d97706';
+    // Crisp Cyan-Teal bottom accent bar
+    ctx.fillStyle = '#38bdf8';
     ctx.fillRect(24, 107, W - 48, 5);
     ctx.restore();
 
     // Brand Title & Rate Pill
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = '#ffffff';
     ctx.font = '900 32px system-ui, -apple-system, sans-serif';
-    ctx.fillText('👑 SUNNY GROUP', 54, 68);
+    ctx.fillText('SUNNY GROUP', 54, 67);
 
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#bae6fd';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`DIGITAL STATEMENT  •  ${rangeLabel || 'SHIFT REPORT'}`, 56, 94);
+    ctx.fillText(`DIGITAL STATEMENT  •  ${rangeLabel || 'SHIFT REPORT'}`, 56, 93);
 
-    // Rate Badge on Top Right (95/10 only, no commission)
-    rRect(W - 250, 42, 196, 44, 10);
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+    // Rate Badge on Top Right (RATE: 950)
+    rRect(W - 220, 42, 166, 44, 10);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.fill();
-    ctx.strokeStyle = '#fbbf24';
+    ctx.strokeStyle = '#bae6fd';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '900 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`RATE: ₹${Math.round((Number(ratePer10) || 950) / 10)} / ₹10`, W - 152, 70);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 18px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`RATE: ${Math.round(Number(ratePer10) || 950)}`, W - 137, 70);
 
     // Party Info Strip
     const [yy, mm, dd] = String(dateKey || '').split('-');
@@ -152,7 +153,7 @@ function generateCustomerBillDataUrl({
     rRect(46, 128, W - 92, 74, 12);
     ctx.fillStyle = '#f8fafc';
     ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -160,7 +161,7 @@ function generateCustomerBillDataUrl({
     ctx.fillStyle = '#64748b';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText('PARTY NAME', 68, 152);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#1e3a8a';
     ctx.font = '900 22px system-ui, -apple-system, sans-serif';
     ctx.fillText(String(partyName || 'Customer').toUpperCase(), 68, 183);
 
@@ -168,7 +169,7 @@ function generateCustomerBillDataUrl({
     ctx.fillStyle = '#64748b';
     ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
     ctx.fillText('USER NUMBER / ID', W / 2, 152);
-    ctx.fillStyle = '#b45309';
+    ctx.fillStyle = '#0369a1';
     ctx.font = '900 21px system-ui, -apple-system, sans-serif';
     ctx.fillText(String(partyPhone || '-'), W / 2, 183);
 
@@ -193,8 +194,8 @@ function generateCustomerBillDataUrl({
       { label: 'NET HISAB (₹)', w: 185, align: 'right' },
     ];
 
-    // Table Header
-    ctx.fillStyle = '#0f172a';
+    // Table Header (Royal Blue)
+    ctx.fillStyle = '#1e40af';
     ctx.fillRect(tX, y, tW, tableHeaderH);
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
@@ -243,10 +244,10 @@ function generateCustomerBillDataUrl({
           ctx.fillStyle = r.finalAmt >= 0 ? '#047857' : '#be123c';
           ctx.font = '900 18px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 1) {
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = '#1e293b';
           ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 3 && r.dara > 0) {
-          ctx.fillStyle = '#b45309';
+          ctx.fillStyle = '#1d4ed8';
           ctx.font = '900 17px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 4 && r.winAmt > 0) {
           ctx.fillStyle = '#be123c';
@@ -261,10 +262,10 @@ function generateCustomerBillDataUrl({
       y += rowH;
     });
 
-    // TOTAL HISAB ROW (Soft Champagne Gold)
-    ctx.fillStyle = '#fef3c7';
+    // TOTAL HISAB ROW (Soft Ice-Blue Tint)
+    ctx.fillStyle = '#dbeafe';
     ctx.fillRect(tX, y, tW, totalRowH);
-    ctx.strokeStyle = '#d97706';
+    ctx.strokeStyle = '#3b82f6';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(tX, y, tW, totalRowH);
     const totVals = [
@@ -280,7 +281,7 @@ function generateCustomerBillDataUrl({
       const col = cols[vIdx];
       ctx.textAlign = col.align;
       const px = col.align === 'left' ? tx + 16 : col.align === 'right' ? tx + col.w - 16 : tx + col.w / 2;
-      ctx.fillStyle = vIdx === 5 ? (totFinal >= 0 ? '#047857' : '#be123c') : '#0f172a';
+      ctx.fillStyle = vIdx === 5 ? (totFinal >= 0 ? '#047857' : '#be123c') : '#1e3a8a';
       ctx.font = '900 18px system-ui, -apple-system, sans-serif';
       ctx.fillText(val, px, y + 34);
       tx += col.w;
@@ -308,7 +309,7 @@ function generateCustomerBillDataUrl({
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#1e40af';
     ctx.font = '900 13px system-ui, -apple-system, sans-serif';
     ctx.fillText('PAYMENT & HISAB BREAKDOWN', tX + 20, y + 26);
 
@@ -357,20 +358,20 @@ function generateCustomerBillDataUrl({
       );
     }
 
-    // Right Card: Final Closing Balance Hero Box
+    // Right Card: Final Closing Balance Hero Box (Royal Blue / Emerald / Rose - No Black/Yellow)
     rRect(rightX, y, rightW, cardH, 14);
-    ctx.fillStyle = closingBal === 0 ? '#ecfdf5' : closingBal > 0 ? '#0f172a' : '#fff1f2';
+    ctx.fillStyle = closingBal === 0 ? '#ecfdf5' : closingBal > 0 ? '#eff6ff' : '#fff1f2';
     ctx.fill();
-    ctx.strokeStyle = closingBal === 0 ? '#10b981' : closingBal > 0 ? '#d97706' : '#f43f5e';
+    ctx.strokeStyle = closingBal === 0 ? '#10b981' : closingBal > 0 ? '#2563eb' : '#f43f5e';
     ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = closingBal > 0 ? '#fbbf24' : '#64748b';
+    ctx.fillStyle = closingBal === 0 ? '#047857' : closingBal > 0 ? '#1d4ed8' : '#be123c';
     ctx.font = '900 14px system-ui, -apple-system, sans-serif';
     ctx.fillText('FINAL CLOSING BALANCE', rightX + rightW / 2, y + 34);
 
-    ctx.fillStyle = closingBal === 0 ? '#047857' : closingBal > 0 ? '#ffffff' : '#be123c';
+    ctx.fillStyle = closingBal === 0 ? '#047857' : closingBal > 0 ? '#1e3a8a' : '#be123c';
     ctx.font = '900 38px system-ui, -apple-system, sans-serif';
     ctx.fillText(`₹${Math.abs(closingBal).toLocaleString('en-IN')}`, rightX + rightW / 2, y + 84);
 
@@ -381,9 +382,9 @@ function generateCustomerBillDataUrl({
           ? 'लेना है (TO RECEIVE)'
           : 'देना है (TO PAY)';
     rRect(rightX + 44, y + 102, rightW - 88, 32, 8);
-    ctx.fillStyle = closingBal === 0 ? '#10b981' : closingBal > 0 ? '#fbbf24' : '#be123c';
+    ctx.fillStyle = closingBal === 0 ? '#059669' : closingBal > 0 ? '#1d4ed8' : '#be123c';
     ctx.fill();
-    ctx.fillStyle = closingBal > 0 ? '#0f172a' : '#ffffff';
+    ctx.fillStyle = '#ffffff';
     ctx.font = '900 15px system-ui, -apple-system, sans-serif';
     ctx.fillText(balTag, rightX + rightW / 2, y + 123);
 
@@ -10728,33 +10729,83 @@ export default function App() {
                     const disp = getCustDisplay(cust);
                     const joinedStr = formatShortDate(cust.firstSeenAt);
                     const lastStr = formatShortDate(cust.lastActiveAt);
+                    const avatarChar = (cust.name || cust.phone || 'C').trim().charAt(0).toUpperCase();
                     return (
                       <>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {/* Executive Customer Profile Header Card */}
+                        <div
+                          style={{
+                            background: themeMode === 'light'
+                              ? 'linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%)'
+                              : 'linear-gradient(135deg, rgba(29,78,216,0.22) 0%, rgba(3,105,161,0.16) 100%)',
+                            border: '1.5px solid rgba(56, 189, 248, 0.35)',
+                            borderRadius: '16px',
+                            padding: '12px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '10px',
+                            boxShadow: '0 4px 14px rgba(15, 23, 42, 0.12)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                             <button
                               onClick={() => setSelectedCustomerId(null)}
                               style={{
-                                background: t.inputBg,
+                                background: themeMode === 'light' ? '#ffffff' : 'rgba(15,23,42,0.55)',
                                 border: `1px solid ${t.cardBorder}`,
                                 color: t.textPrimary,
-                                borderRadius: '8px',
-                                padding: '5px 7px',
+                                borderRadius: '10px',
+                                padding: '7px 8px',
                                 cursor: 'pointer',
                                 display: 'flex',
                                 alignItems: 'center',
+                                flexShrink: 0,
                               }}
                             >
-                              <ArrowLeft size={15} />
+                              <ArrowLeft size={16} />
                             </button>
-                            <div>
-                              <h2 style={{ fontSize: '15px', fontWeight: 800, color: t.textPrimary }}>
-                                {disp.primary}
-                              </h2>
+                            <div
+                              style={{
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '12px',
+                                background: 'linear-gradient(135deg, #1d4ed8, #0284c7)',
+                                color: '#ffffff',
+                                fontWeight: 900,
+                                fontSize: '17px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                                boxShadow: '0 3px 10px rgba(29, 78, 216, 0.35)',
+                              }}
+                            >
+                              {avatarChar}
+                            </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <h2 style={{ fontSize: '15.5px', fontWeight: 900, color: t.textPrimary, margin: 0 }}>
+                                  {disp.primary}
+                                </h2>
+                                <span
+                                  style={{
+                                    fontSize: '9.5px',
+                                    fontWeight: 800,
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    background: 'rgba(37, 99, 235, 0.18)',
+                                    color: themeMode === 'light' ? '#1d4ed8' : '#60a5fa',
+                                    border: '1px solid rgba(59, 130, 246, 0.35)',
+                                  }}
+                                >
+                                  {tierLabel}
+                                </span>
+                              </div>
                               {(disp.subPhone || cust.phone) && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
                                   {disp.subPhone && (
-                                    <span style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700 }}>
+                                    <span style={{ fontSize: '11.5px', color: themeMode === 'light' ? '#0369a1' : '#38bdf8', fontWeight: 800 }}>
                                       📞 {disp.subPhone}
                                     </span>
                                   )}
@@ -10771,30 +10822,37 @@ export default function App() {
                                       gap: '3px',
                                       fontSize: '10px',
                                       fontWeight: 800,
-                                      color: '#38bdf8',
+                                      color: themeMode === 'light' ? '#0369a1' : '#38bdf8',
                                       background: 'rgba(56, 189, 248, 0.14)',
-                                      border: '1px solid rgba(56, 189, 248, 0.45)',
-                                      borderRadius: '6px',
-                                      padding: '2px 7px',
+                                      border: '1px solid rgba(56, 189, 248, 0.4)',
+                                      borderRadius: '999px',
+                                      padding: '2px 8px',
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    <Copy size={11} /> Copy
+                                    <Copy size={10} /> Copy
                                   </button>
                                 </div>
                               )}
-                              <p style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
-                                {tierLabel} • {(cust.activeDays || []).length} Days • {batches.length} Slips
-                              </p>
-                              <p style={{ fontSize: '10px', color: '#a78bfa', fontWeight: 700, marginTop: '1px' }}>
-                                Joined: {joinedStr} to {lastStr}
+                              <p style={{ fontSize: '10px', color: t.textSecondary, marginTop: '3px', fontWeight: 600 }}>
+                                {(cust.activeDays || []).length} Days • {batches.length} Slips • {joinedStr} → {lastStr}
                               </p>
                             </div>
                           </div>
                         </div>
 
                         {/* Manual Category Move */}
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '4px',
+                            flexWrap: 'wrap',
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '12px',
+                            padding: '4px',
+                          }}
+                        >
                           {[
                             { k: null, label: 'Auto' },
                             { k: 'daily', label: 'Daily' },
@@ -10808,7 +10866,7 @@ export default function App() {
                                 ? '#059669'
                                 : opt.k === 'loss'
                                   ? '#e11d48'
-                                  : '#7c3aed';
+                                  : '#2563eb';
                             return (
                               <button
                                 key={String(opt.k)}
@@ -10828,14 +10886,15 @@ export default function App() {
                                 }
                                 style={{
                                   flex: '1 1 auto',
-                                  background: active ? activeColor : t.inputBg,
-                                  border: `1px solid ${active ? activeColor : t.cardBorder}`,
-                                  color: active ? '#ffffff' : t.textPrimary,
+                                  background: active ? activeColor : 'transparent',
+                                  border: 'none',
+                                  color: active ? '#ffffff' : t.textSecondary,
                                   borderRadius: '8px',
-                                  padding: '5px 7px',
+                                  padding: '6px 8px',
                                   fontSize: '10.5px',
-                                  fontWeight: 700,
+                                  fontWeight: 800,
                                   cursor: 'pointer',
+                                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.18)' : 'none',
                                 }}
                               >
                                 {opt.label}
@@ -10845,10 +10904,23 @@ export default function App() {
                         </div>
 
                         {/* Risk Shield Control (Auto / Always Pass / Keep Safe) */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '10px', fontWeight: 800, color: '#fbbf24' }}>🛡️ Risk Shield:</span>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            flexWrap: 'wrap',
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '12px',
+                            padding: '7px 8px',
+                          }}
+                        >
+                          <span style={{ fontSize: '10px', fontWeight: 800, color: themeMode === 'light' ? '#1d4ed8' : '#60a5fa' }}>
+                            🛡️ Risk Shield:
+                          </span>
                           {[
-                            { mode: 'auto', label: 'Auto (Loss/15d+)', active: !cust.forcePass && !cust.forceSafe, col: '#f59e0b' },
+                            { mode: 'auto', label: 'Auto (Loss/15d+)', active: !cust.forcePass && !cust.forceSafe, col: '#2563eb' },
                             { mode: 'pass', label: 'Always Aage Pass', active: Boolean(cust.forcePass), col: '#e11d48' },
                             { mode: 'safe', label: 'Keep Safe', active: Boolean(cust.forceSafe), col: '#059669' },
                           ].map((rm) => (
@@ -10871,13 +10943,13 @@ export default function App() {
                               }}
                               style={{
                                 flex: '1 1 auto',
-                                background: rm.active ? rm.col : t.inputBg,
+                                background: rm.active ? rm.col : t.cardBg,
                                 border: `1px solid ${rm.active ? rm.col : t.cardBorder}`,
                                 color: rm.active ? '#ffffff' : t.textPrimary,
-                                borderRadius: '7px',
-                                padding: '4px 7px',
+                                borderRadius: '8px',
+                                padding: '5px 8px',
                                 fontSize: '10px',
-                                fontWeight: 700,
+                                fontWeight: 800,
                                 cursor: 'pointer',
                               }}
                             >
@@ -10908,11 +10980,11 @@ export default function App() {
                             }}
                             style={{
                               flex: '1 1 auto',
-                              background: cust.isCashPunter ? '#d97706' : t.inputBg,
-                              border: `1px solid ${cust.isCashPunter ? '#f59e0b' : t.cardBorder}`,
-                              color: cust.isCashPunter ? '#ffffff' : '#fbbf24',
-                              borderRadius: '7px',
-                              padding: '4px 7px',
+                              background: cust.isCashPunter ? '#0284c7' : t.cardBg,
+                              border: `1px solid ${cust.isCashPunter ? '#0284c7' : t.cardBorder}`,
+                              color: cust.isCashPunter ? '#ffffff' : (themeMode === 'light' ? '#0369a1' : '#38bdf8'),
+                              borderRadius: '8px',
+                              padding: '5px 8px',
                               fontSize: '10px',
                               fontWeight: 800,
                               cursor: 'pointer',
@@ -10941,15 +11013,16 @@ export default function App() {
                             }}
                             style={{
                               flex: '1 1 100%',
-                              marginTop: '3px',
-                              background: 'linear-gradient(135deg, #0f172a, #1e293b)',
-                              border: '1.5px solid #f59e0b',
-                              color: '#fbbf24',
-                              borderRadius: '8px',
-                              padding: '7px 10px',
-                              fontSize: '11.5px',
+                              marginTop: '4px',
+                              background: 'linear-gradient(135deg, #1d4ed8, #0284c7)',
+                              border: 'none',
+                              color: '#ffffff',
+                              borderRadius: '10px',
+                              padding: '9px 12px',
+                              fontSize: '12px',
                               fontWeight: 900,
                               cursor: 'pointer',
+                              boxShadow: '0 4px 12px rgba(29, 78, 216, 0.35)',
                             }}
                           >
                             🧾 Bill Image (SUNNY GROUP Report) भेजें
@@ -11750,16 +11823,30 @@ export default function App() {
 
                   return (
                     <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {/* Executive Khata Book Header Banner */}
+                      <div
+                        style={{
+                          background: themeMode === 'light'
+                            ? 'linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%)'
+                            : 'linear-gradient(135deg, rgba(29,78,216,0.24) 0%, rgba(3,105,161,0.18) 100%)',
+                          border: '1.5px solid rgba(56, 189, 248, 0.35)',
+                          borderRadius: '14px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
                           <button
                             onClick={() => setToolsView('menu')}
                             style={{
-                              background: t.inputBg,
+                              background: themeMode === 'light' ? '#ffffff' : 'rgba(15,23,42,0.5)',
                               border: `1px solid ${t.cardBorder}`,
                               color: t.textPrimary,
-                              borderRadius: '8px',
-                              padding: '5px 7px',
+                              borderRadius: '9px',
+                              padding: '6px 8px',
                               cursor: 'pointer',
                               display: 'flex',
                               alignItems: 'center',
@@ -11767,57 +11854,57 @@ export default function App() {
                           >
                             <ArrowLeft size={15} />
                           </button>
-                            <div>
-                              <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#a78bfa' }}>
-                                Customers ({customers.length})
-                              </h2>
-                              <p style={{ fontSize: '10px', color: t.textSecondary }}>
-                                Permanent Data • Safe on Clear
-                              </p>
-                            </div>
+                          <div>
+                            <h2 style={{ fontSize: '15.5px', fontWeight: 900, color: themeMode === 'light' ? '#1e3a8a' : '#60a5fa', margin: 0 }}>
+                              📒 Customer Khata ({customers.length})
+                            </h2>
+                            <p style={{ fontSize: '10px', color: t.textSecondary, margin: '2px 0 0', fontWeight: 600 }}>
+                              Permanent Ledger • Auto-Synced & Safe
+                            </p>
                           </div>
+                        </div>
 
-                          <div style={{ display: 'flex', gap: '5px' }}>
-                            <button
-                              onClick={exportKhataBackup}
-                              style={{
-                                background: 'rgba(16, 185, 129, 0.16)',
-                                border: '1px solid rgba(16, 185, 129, 0.45)',
-                                color: '#34d399',
-                                borderRadius: '7px',
-                                padding: '5px 8px',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Backup
-                            </button>
-                            <button
-                              onClick={() => khataImportRef.current?.click()}
-                              style={{
-                                background: 'rgba(56, 189, 248, 0.16)',
-                                border: '1px solid rgba(56, 189, 248, 0.45)',
-                                color: '#38bdf8',
-                                borderRadius: '7px',
-                                padding: '5px 8px',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Restore
-                            </button>
-                            <button
-                              onClick={() => setKhataShowOptions((v) => !v)}
-                              title="Backup & Auto-Move Settings"
-                              style={{
-                                background: khataShowOptions ? '#7c3aed' : t.inputBg,
-                                border: `1px solid ${khataShowOptions ? '#7c3aed' : t.cardBorder}`,
-                                color: khataShowOptions ? '#ffffff' : t.textPrimary,
-                                borderRadius: '7px',
-                                padding: '5px 7px',
-                                fontSize: '10px',
+                        <div style={{ display: 'flex', gap: '5px' }}>
+                          <button
+                            onClick={exportKhataBackup}
+                            style={{
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              border: '1px solid rgba(16, 185, 129, 0.45)',
+                              color: themeMode === 'light' ? '#047857' : '#34d399',
+                              borderRadius: '8px',
+                              padding: '5px 9px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Backup
+                          </button>
+                          <button
+                            onClick={() => khataImportRef.current?.click()}
+                            style={{
+                              background: 'rgba(37, 99, 235, 0.16)',
+                              border: '1px solid rgba(59, 130, 246, 0.45)',
+                              color: themeMode === 'light' ? '#1d4ed8' : '#60a5fa',
+                              borderRadius: '8px',
+                              padding: '5px 9px',
+                              fontSize: '10px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Restore
+                          </button>
+                          <button
+                            onClick={() => setKhataShowOptions((v) => !v)}
+                            title="Backup & Auto-Move Settings"
+                            style={{
+                              background: khataShowOptions ? '#2563eb' : (themeMode === 'light' ? '#ffffff' : 'rgba(15,23,42,0.5)'),
+                              border: `1px solid ${khataShowOptions ? '#2563eb' : t.cardBorder}`,
+                              color: khataShowOptions ? '#ffffff' : t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 8px',
+                              fontSize: '10px',
                                 fontWeight: 800,
                                 cursor: 'pointer',
                               }}
@@ -13035,6 +13122,12 @@ export default function App() {
                                 }
                               });
                               const isBulkPlayer = maxBulkJodis > 0;
+                              const cAvatar = (s.cust.name || s.cust.phone || 'C').trim().charAt(0).toUpperCase();
+                              const avatarGrad = hasDeclaredForView
+                                ? isP
+                                  ? 'linear-gradient(135deg, #059669, #10b981)'
+                                  : 'linear-gradient(135deg, #e11d48, #f43f5e)'
+                                : 'linear-gradient(135deg, #1d4ed8, #0284c7)';
                               return (
                                 <button
                                   key={s.cust.id}
@@ -13043,75 +13136,105 @@ export default function App() {
                                     flexShrink: 0,
                                     width: '100%',
                                     textAlign: 'left',
-                                    background: t.inputBg,
-                                    border: `1px solid ${hasDeclaredForView ? (isP ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.5)') : 'rgba(245, 158, 11, 0.4)'}`,
-                                  borderRadius: '11px',
-                                  padding: '10px 12px',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: '8px',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                    <span style={{ fontSize: '13.5px', fontWeight: 800, color: t.textPrimary }}>
-                                      {disp.primary}
-                                    </span>
-                                    {gInfo && (
-                                      <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#38bdf8', background: 'rgba(56,189,248,0.14)', borderRadius: '5px', padding: '1px 5px' }}>
-                                        {khataPnlGame}: ₹{dispSale.toLocaleString('en-IN')}
+                                    background: t.cardBg,
+                                    border: `1.5px solid ${hasDeclaredForView ? (isP ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.38)') : 'rgba(56, 189, 248, 0.35)'}`,
+                                    borderRadius: '14px',
+                                    padding: '11px 12px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: '38px',
+                                      height: '38px',
+                                      borderRadius: '11px',
+                                      background: avatarGrad,
+                                      color: '#ffffff',
+                                      fontWeight: 900,
+                                      fontSize: '15px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {cAvatar}
+                                  </div>
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                      <span style={{ fontSize: '13.5px', fontWeight: 900, color: t.textPrimary }}>
+                                        {disp.primary}
                                       </span>
-                                    )}
-                                    {isBulkPlayer && (
-                                      <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#fb923c', background: 'rgba(249,115,22,0.16)', borderRadius: '5px', padding: '1px 5px' }}>
-                                        📦 {maxBulkJodis} नंबर खेले
-                                      </span>
-                                    )}
+                                      {gInfo && (
+                                        <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#0284c7', background: 'rgba(56,189,248,0.14)', borderRadius: '999px', padding: '2px 6px' }}>
+                                          {khataPnlGame}: ₹{dispSale.toLocaleString('en-IN')}
+                                        </span>
+                                      )}
+                                      {isBulkPlayer && (
+                                        <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#ea580c', background: 'rgba(249,115,22,0.14)', borderRadius: '999px', padding: '2px 6px' }}>
+                                          📦 {maxBulkJodis}
+                                        </span>
+                                      )}
                                       <span
                                         style={{
-                                          fontSize: '9.5px',
-                                          fontWeight: 700,
-                                          padding: '1px 6px',
-                                          borderRadius: '5px',
-                                          background: 'rgba(167, 139, 250, 0.16)',
-                                          color: '#a78bfa',
+                                          fontSize: '9px',
+                                          fontWeight: 800,
+                                          padding: '2px 7px',
+                                          borderRadius: '999px',
+                                          background: 'rgba(37, 99, 235, 0.14)',
+                                          color: themeMode === 'light' ? '#1d4ed8' : '#60a5fa',
                                         }}
                                       >
                                         {tierTag}
                                       </span>
                                     </div>
                                     {disp.subPhone && (
-                                      <div style={{ fontSize: '10.5px', color: '#38bdf8', fontWeight: 700, marginTop: '1px' }}>
+                                      <div style={{ fontSize: '10.5px', color: themeMode === 'light' ? '#0369a1' : '#38bdf8', fontWeight: 700, marginTop: '2px' }}>
                                         📞 {disp.subPhone}
                                       </div>
                                     )}
-                                    <div style={{ fontSize: '10.5px', color: t.textSecondary, marginTop: '3px' }}>
-                                      {joinedStr} to {lastStr} • {(s.cust.activeDays || []).length} Days • {s.batches.length} Slips
+                                    <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '2px' }}>
+                                      {joinedStr} → {lastStr} • {(s.cust.activeDays || []).length}d • {s.batches.length} Slips
                                       {s.lossDaysCount > 0 ? ` • Loss ${s.lossDaysCount}d` : ''}
-                                      {s.maxGapDays >= 2 ? ` • Max Gap ${s.maxGapDays}d` : ''}
+                                      {s.maxGapDays >= 2 ? ` • Gap ${s.maxGapDays}d` : ''}
                                     </div>
-                                    <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 700, marginTop: '2px' }}>
+                                    <div style={{ fontSize: '11px', color: t.textPrimary, fontWeight: 800, marginTop: '2px' }}>
                                       Sale: ₹{s.totalSale.toLocaleString('en-IN')}
                                       {s.totalPayout > 0 ? ` • Hit: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
                                     </div>
                                     {todayLiveStr && (
-                                      <div style={{ fontSize: '10px', color: '#fbbf24', fontWeight: 800, marginTop: '2px' }}>
+                                      <div style={{ fontSize: '10px', color: '#0284c7', fontWeight: 800, marginTop: '2px' }}>
                                         ⏳ Live Today: {todayLiveStr}
                                       </div>
                                     )}
                                   </div>
-                                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                  <div
+                                    style={{
+                                      textAlign: 'right',
+                                      flexShrink: 0,
+                                      padding: '6px 9px',
+                                      borderRadius: '10px',
+                                      background: hasDeclaredForView
+                                        ? isP
+                                          ? 'rgba(16, 185, 129, 0.14)'
+                                          : 'rgba(244, 63, 94, 0.14)'
+                                        : 'rgba(2, 132, 199, 0.14)',
+                                    }}
+                                  >
                                     {hasDeclaredForView ? (
-                                      <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#34d399' : '#fb7185' }}>
+                                      <div style={{ fontSize: '13px', fontWeight: 900, color: isP ? '#059669' : '#e11d48' }}>
                                         {isP ? '+₹' : '-₹'}
                                         {Math.abs(dispNet).toLocaleString('en-IN')}
-                                        <div style={{ fontSize: '9px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
+                                        <div style={{ fontSize: '8.5px', letterSpacing: '0.4px' }}>{isP ? 'PROFIT' : 'LOSS'}</div>
                                       </div>
                                     ) : (
-                                      <div style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 900 }}>
-                                        ⏳ Pending
+                                      <div style={{ fontSize: '11px', color: '#0284c7', fontWeight: 900 }}>
+                                        ⏳ Live
                                       </div>
                                     )}
                                   </div>
@@ -18761,7 +18884,7 @@ export default function App() {
                   maxHeight: '90vh',
                   overflowY: 'auto',
                   background: t.cardBg,
-                  border: '2px solid #f59e0b',
+                  border: '2px solid #2563eb',
                   borderRadius: '18px',
                   padding: '14px',
                   display: 'flex',
@@ -18770,7 +18893,7 @@ export default function App() {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '14px', fontWeight: 900, color: '#fbbf24' }}>
+                  <h3 style={{ fontSize: '14.5px', fontWeight: 900, color: themeMode === 'light' ? '#1d4ed8' : '#60a5fa' }}>
                     🧾 SUNNY GROUP — Customer Bill Image
                   </h3>
                   <button
