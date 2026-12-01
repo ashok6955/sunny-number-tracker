@@ -365,6 +365,17 @@ function analyzeWhatsAppText(raw) {
       i++;
     }
 
+    // Split pipe-separated bet segments (e.g. "*FB=08,31 Into 20* | *FB=17,... Into 15*")
+    if (/\|/.test(line) && !/total\s*\|/i.test(line)) {
+      const pipeParts = line.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
+      if (pipeParts.length >= 2 && pipeParts.every((p) => /(?:into|intu|ento|in|rs|@|=|\()/i.test(p))) {
+        line = pipeParts[0];
+        for (let pi = pipeParts.length - 1; pi >= 1; pi--) {
+          lines.splice(i + 1, 0, pipeParts[pi]);
+        }
+      }
+    }
+
     // 1. Strip WhatsApp copy-paste & export timestamp + sender prefix:
     //    - "[22/11, 4:07 am] tg 3: 72.78.79.70.... into25"
     //    - "03/11/26, 4:01 am - Sunny: 00=50"
@@ -404,7 +415,7 @@ function analyzeWhatsAppText(raw) {
       }
     }
     if (
-      /^(?:total|totel|totl|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
+      /^(?:total|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
         line
       ) ||
       (/^\*?\(?\d+\s*₹?\]?\)*\s*[+\-*/=]*$/.test(line) &&
@@ -424,21 +435,25 @@ function analyzeWhatsAppText(raw) {
     line = line
       .replace(/\*?\s*\d{3,}\s*--?\s*\d+\s*=\s*\d+\+{2,}\*?/gi, ' ')
       .replace(
-        /[,\s=]*(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
+        /[,\s=]*(?<![/=*\d@]\s*)(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
         ' '
       )
       .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
-        /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
+        /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
         ' '
       )
       .replace(/\bin\s+to\b/gi, 'into')
+      .replace(/\bint\b/gi, 'into')
+      .replace(/~+/g, ' ')
+      .replace(/(?<=\d)\s*\|\s*(?=\d)/g, ' ')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
       .replace(
-        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
+      .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
         /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
         ' '
@@ -675,10 +690,13 @@ function analyzeWhatsAppText(raw) {
         if (/(?:into|intu|ento|in|rs|r|@|=|\(|\*|\/)\s*\d+/i.test(beforePalat)) {
           separatePalatAmt = parseFloat(sepPalatMatch[1]);
           line = beforePalat.trim();
-        } else if (!/\d/.test(beforePalat) && pendingNumbers.length === 0 && lastBatchNums.length > 0) {
+        } else if (!/\d/.test(beforePalat) && pendingNumbers.length === 0 && results.length > 0) {
           const pAmt = parseFloat(sepPalatMatch[1]);
-          if (pAmt > 0) {
-            for (const n of lastBatchNums) {
+          const targetNums = /\ball\b/i.test(beforePalat)
+            ? results.map((r) => r.number)
+            : lastBatchNums;
+          if (pAmt > 0 && targetNums.length > 0) {
+            for (const n of targetNums) {
               const rev = getPalatNumber(n);
               if (rev !== null) results.push({ number: rev, amount: pAmt });
             }
@@ -873,6 +891,7 @@ function analyzeWhatsAppText(raw) {
     const parenGroups = [...cleaned.matchAll(/([\d\s.,:/_+\-\\*!&=]+?)\(\s*@?\s*\.?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|nitu|in|rs|r)\s*)*(?:\)|$)/gi)];
     if (parenGroups.length > 0) {
       let addedHere = false;
+      let lastEnd = 0;
       for (const grp of parenGroups) {
         const nums = extractJodiList(grp[1]);
         const amt = parseFloat(grp[2]);
@@ -883,8 +902,17 @@ function analyzeWhatsAppText(raw) {
           pushEntries(combined, amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
           addedHere = true;
         }
+        lastEnd = (grp.index || 0) + grp[0].length;
       }
-      if (!addedHere && /\d/.test(line)) {
+      const trailingParenRest = cleaned.slice(lastEnd).trim();
+      if (trailingParenRest && /^[\d\s.,]+$/.test(trailingParenRest)) {
+        const trailingNums = extractJodiList(trailingParenRest);
+        if (trailingNums.length > 0) {
+          pendingNumbers.push(...trailingNums);
+          pendingRawLines.push(originalLine);
+        }
+      }
+      if (!addedHere && /\d/.test(line) && pendingNumbers.length === 0) {
         failed.push({ rawLine: originalLine, reason: 'Could not extract jodi or amount from bracket group' });
       }
       continue;
@@ -921,7 +949,7 @@ function analyzeWhatsAppText(raw) {
           const nxt = lines[k].trim();
           if (!nxt) continue;
           if (/^(?:total|tot|tol|ttl|tt|t|gt|टोटल|कुल)\b/i.test(nxt)) break;
-          if (/(?:into|intu|ento|intoo|nitu|in|rs|r)\s*[.=*:\s,(]*\d+|\d+\s*(?:into|intu|ento|intoo|nitu)|#\s*\d+|\(\s*@?\s*\d+\s*(?:into|in|rs)?\s*(?:\)|$)/i.test(nxt)) {
+          if (/(?:into|intu|ento|intoo|nitu|int|in|rs|r)\s*[.=*:\s,(]*\d+|\d+\s*(?:into|intu|ento|intoo|nitu|int)|#\s*\d+|\(\s*@?\s*\d+\s*(?:into|in|rs)?\s*(?:\)|$)/i.test(nxt)) {
             deferToBuffer = true;
             break;
           }
@@ -931,8 +959,11 @@ function analyzeWhatsAppText(raw) {
     }
 
     // 5. Separator match (never treat ".NN" in a pure 2-digit dot list as a decimal rupee amount)
-    const sepMatch = !deferToBuffer && cleaned.match(
-      /^([\d\s.,/_+\-\\*=*#]+?)\s*(?:=\/+|=+|\*\*|\*|\/\/|\.\s*\/\s*\+|\/\+|\/|#|:|---|--|-|\+|,{2,}|\.+|@|×|x)\s*(\d+(?:\.\d+)?)$/i
+    const sepMatch = !deferToBuffer && (
+      cleaned.match(
+        /^([\d\s.,/_+\-\\*=*#]+?)\s*(?:=\/+|=+|\*\*|\*|\/\/|\.\s*\/\s*\+|\/\+|\/|#|:|---|--|-|\+|,{2,}|\.+|@|×|x)\s*(\d+(?:\.\d+)?)$/i
+      ) ||
+      cleaned.match(/^([\d.,\s]+?)\s{3,}(\d+(?:\.\d+)?)$/)
     );
     if (sepMatch) {
       const nums = extractJodiList(sepMatch[1]);
@@ -1339,6 +1370,7 @@ export default function App() {
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [plBoxFilter, setPlBoxFilter] = useState('all');
+  const [failedFilterTab, setFailedFilterTab] = useState('all'); // 'all' | 'pending' | 'fixed'
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
@@ -5368,13 +5400,6 @@ export default function App() {
               >
                 ₹{displayedCategoryTotal.toLocaleString('en-IN')}
               </div>
-              {boxViewFilter === 'private' && groupVsPrivateTotals.activePrivateCustomers.length > 0 && (
-                <div style={{ fontSize: '10.5px', color: '#d8b4fe', fontWeight: 700, marginTop: '3px', lineHeight: 1.4 }}>
-                  {groupVsPrivateTotals.activePrivateCustomers
-                    .map((c) => `${c.name}: ₹${c.total.toLocaleString('en-IN')}`)
-                    .join(' • ')}
-                </div>
-              )}
               {boxViewFilter === 'bulk40' && (() => {
                 const todayK = getTodayDateKey();
                 const b40Rows = [];
@@ -5421,6 +5446,82 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {boxViewFilter === 'private' && groupVsPrivateTotals.activePrivateCustomers.length > 0 && (
+            <div
+              style={{
+                background: t.inputBg,
+                border: '1px solid rgba(168, 85, 247, 0.4)',
+                borderRadius: '12px',
+                padding: '9px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#d8b4fe' }}>
+                  👤 Private Khata Breakdown ({groupVsPrivateTotals.activePrivateCustomers.length} Customers)
+                </span>
+                <span style={{ fontSize: '11px', fontWeight: 900, color: '#c084fc' }}>
+                  ₹{groupVsPrivateTotals.activePrivate.toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '5px',
+                  maxHeight: '150px',
+                  overflowY: 'auto',
+                }}
+              >
+                {groupVsPrivateTotals.activePrivateCustomers.map((pc) => (
+                  <button
+                    key={`pv-${pc.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomerId(pc.id);
+                      setToolsView('customer_khata');
+                    }}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: t.cardBg,
+                      border: `1px solid ${t.cardBorder}`,
+                      borderRadius: '8px',
+                      padding: '6px 8px',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          color: t.textPrimary,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {pc.name}
+                      </div>
+                      <div style={{ fontSize: '9.5px', color: t.textSecondary }}>
+                        {pc.count} entries
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '12px', fontWeight: 900, color: '#c084fc', flexShrink: 0 }}>
+                      ₹{pc.total.toLocaleString('en-IN')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {displayedCategoryTotal === 0 && (() => {
             const todayK = getTodayDateKey();
@@ -13908,46 +14009,134 @@ export default function App() {
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '6px',
-                      maxHeight: '320px',
+                      maxHeight: '360px',
                     }}
                   >
-                    {failedPatterns.length === 0 ? (
-                      <p
-                        style={{
-                          fontSize: '13px',
-                          color: t.textMuted,
-                          textAlign: 'center',
-                          padding: '24px 0',
-                        }}
-                      >
-                        No Failed Patterns yet ✓
-                      </p>
-                    ) : (
-                      failedPatterns.map((fp) => (
-                        <div
-                          key={fp.id}
-                          style={{
-                            background: t.inputBg,
-                            border: '1px solid rgba(244, 63, 94, 0.4)',
-                            borderRadius: '10px',
-                            padding: '8px 10px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              fontSize: '10px',
-                              color: t.textMuted,
-                              marginBottom: '4px',
-                            }}
-                          >
-                            <span>
-                              {fp.category} • {fp.time}
-                            </span>
-                            <span style={{ color: '#fb7185', fontWeight: 700 }}>{fp.reason}</span>
-                          </div>
-                          <div
+                    {(() => {
+                      const evaluated = failedPatterns.map((fp) => {
+                        const parsed = analyzeWhatsAppText(fp.rawLine || '');
+                        const tot = Math.round(parsed.results.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+                        const decl = extractDeclaredTotal(fp.rawLine || '');
+                        const isFixed =
+                          parsed.results.length > 0 &&
+                          parsed.failed.length === 0 &&
+                          (decl === null || Math.abs(tot - decl) < 0.01);
+                        return { fp, isFixed, parsedCount: parsed.results.length, parsedTotal: tot };
+                      });
+                      const fixedCount = evaluated.filter((x) => x.isFixed).length;
+                      const pendingCount = evaluated.length - fixedCount;
+                      const visible = evaluated.filter((x) =>
+                        failedFilterTab === 'fixed' ? x.isFixed : failedFilterTab === 'pending' ? !x.isFixed : true
+                      );
+                      return (
+                        <>
+                          {evaluated.length > 0 && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', gap: '4px' }}>
+                                {[
+                                  { id: 'all', label: `All (${evaluated.length})`, col: '#38bdf8' },
+                                  { id: 'pending', label: `⚠️ Wrong/Fail (${pendingCount})`, col: '#fb7185' },
+                                  { id: 'fixed', label: `✅ Fixed (${fixedCount})`, col: '#10b981' },
+                                ].map((tb) => {
+                                  const act = failedFilterTab === tb.id;
+                                  return (
+                                    <button
+                                      key={tb.id}
+                                      type="button"
+                                      onClick={() => setFailedFilterTab(tb.id)}
+                                      style={{
+                                        background: act ? tb.col : t.inputBg,
+                                        border: `1px solid ${act ? tb.col : t.cardBorder}`,
+                                        color: act ? '#ffffff' : t.textSecondary,
+                                        borderRadius: '7px',
+                                        padding: '4px 8px',
+                                        fontSize: '10.5px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      {tb.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {fixedCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const fixedIds = new Set(evaluated.filter((x) => x.isFixed).map((x) => x.fp.id));
+                                    setFailedPatterns((prev) => prev.filter((p) => !fixedIds.has(p.id)));
+                                    showToast(`✅ ${fixedCount} Fixed पैटर्न लिस्ट से हटा दिए गए`);
+                                  }}
+                                  style={{
+                                    background: 'rgba(16, 185, 129, 0.14)',
+                                    border: '1px solid #10b981',
+                                    color: '#34d399',
+                                    borderRadius: '7px',
+                                    padding: '4px 8px',
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  🧹 Clear Fixed
+                                </button>
+                              )}
+                            </div>
+                          )}
+                          {visible.length === 0 ? (
+                            <p
+                              style={{
+                                fontSize: '13px',
+                                color: t.textMuted,
+                                textAlign: 'center',
+                                padding: '24px 0',
+                              }}
+                            >
+                              {evaluated.length === 0 ? 'No Failed Patterns yet ✓' : 'इस टैब में कोई पैटर्न नहीं है'}
+                            </p>
+                          ) : (
+                            visible.map(({ fp, isFixed, parsedCount, parsedTotal }) => (
+                              <div
+                                key={fp.id}
+                                style={{
+                                  background: isFixed ? 'rgba(16, 185, 129, 0.08)' : t.inputBg,
+                                  border: `1px solid ${isFixed ? 'rgba(16, 185, 129, 0.5)' : 'rgba(244, 63, 94, 0.4)'}`,
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    fontSize: '10px',
+                                    color: t.textMuted,
+                                    marginBottom: '4px',
+                                    gap: '6px',
+                                  }}
+                                >
+                                  <span>
+                                    {fp.category} • {fp.time}
+                                  </span>
+                                  {isFixed ? (
+                                    <span
+                                      style={{
+                                        background: 'rgba(16, 185, 129, 0.2)',
+                                        color: '#34d399',
+                                        borderRadius: '5px',
+                                        padding: '2px 6px',
+                                        fontWeight: 900,
+                                      }}
+                                    >
+                                      ✅ FIXED ({parsedCount} nos • ₹{parsedTotal.toLocaleString('en-IN')})
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: '#fb7185', fontWeight: 700 }}>{fp.reason}</span>
+                                  )}
+                                </div>
+                                <div
                             style={{
                               fontSize: '12px',
                               fontWeight: 700,
@@ -13961,6 +14150,9 @@ export default function App() {
                         </div>
                       ))
                     )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {failedPatterns.length > 0 && (
