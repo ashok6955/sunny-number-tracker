@@ -5140,6 +5140,28 @@ export default function App() {
               >
                 ₹{displayedCategoryTotal.toLocaleString('en-IN')}
               </div>
+              {boxViewFilter === 'bulk40' && (() => {
+                const todayK = getTodayDateKey();
+                const b40Rows = [];
+                const seen = new Set();
+                (customerBatches || []).forEach((b) => {
+                  if (b.dateKey !== todayK || b.category !== activeCategory) return;
+                  const jCnt = b.uniqueJodiCount || new Set((b.items || []).map((x) => Number(x.number))).size;
+                  if (jCnt > 40 || b.isBulk40) {
+                    const key = `${b.customerId || b.customerName}_${jCnt}`;
+                    if (!seen.has(key)) {
+                      seen.add(key);
+                      b40Rows.push(`${b.customerName || 'Group'}: ${jCnt} नंबर`);
+                    }
+                  }
+                });
+                if (b40Rows.length === 0) return null;
+                return (
+                  <div style={{ fontSize: '10px', fontWeight: 800, color: '#fb923c', marginTop: '2px' }}>
+                    📦 {b40Rows.join(' • ')}
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ textAlign: 'right' }}>
@@ -10778,9 +10800,14 @@ export default function App() {
                               const todayLiveStr = Object.entries(todayLiveByCat)
                                 .map(([c, amt]) => `${c} ₹${amt.toLocaleString('en-IN')}`)
                                 .join(', ');
-                              const isBulkPlayer = s.batches.some(
-                                (b) => b.isBulk40 || new Set((b.items || []).map((x) => Number(x.number))).size > 40
-                              );
+                              let maxBulkJodis = 0;
+                              s.batches.forEach((b) => {
+                                const jCnt = b.uniqueJodiCount || new Set((b.items || []).map((x) => Number(x.number))).size;
+                                if ((b.isBulk40 || jCnt > 40) && jCnt > maxBulkJodis) {
+                                  maxBulkJodis = jCnt;
+                                }
+                              });
+                              const isBulkPlayer = maxBulkJodis > 0;
                               return (
                                 <button
                                   key={s.cust.id}
@@ -10812,7 +10839,7 @@ export default function App() {
                                     )}
                                     {isBulkPlayer && (
                                       <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#fb923c', background: 'rgba(249,115,22,0.16)', borderRadius: '5px', padding: '1px 5px' }}>
-                                        📦 40+
+                                        📦 {maxBulkJodis} नंबर खेले
                                       </span>
                                     )}
                                       <span
