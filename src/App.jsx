@@ -452,9 +452,11 @@ function analyzeWhatsAppText(raw) {
       .replace(/,{2,}/g, ',')
       .replace(/\*?\s*\d{3,}\s*--?\s*\d+\s*=\s*\d+\+{2,}\*?/gi, ' ')
       .replace(
-        /[,\s=]*(?<![/=*\d@]\s*)(?:\b\d+[,\s]*)?(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
+        /[,\s=]+(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|tolla|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
         ' '
       )
+      .replace(/[,\s=]+(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|tolla)\s*$/gi, ' ')
+      .replace(/^\s*(?:https?:\/\/\S+|t\d+(?:gl|gb|ds|fd|sg|db)|\*?total\s*rs\s*=\s*\d+\*?|\d+\s*tt)\s*$/i, '')
       .replace(/\s+\bt\s*\d+(?:\.\d+)?\s*$/i, ' ')
       .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
@@ -470,17 +472,17 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
-        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
+        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
-        /(?<=\d)(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
+        /(?<=\d)(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
         ' '
       )
       .replace(/^[,.\]\s=+/]+/, '')
       .replace(
-        /^(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/["'!]/g, ' ')
@@ -497,6 +499,16 @@ function analyzeWhatsAppText(raw) {
         lines.splice(i, 1, ...segs);
         i--;
         continue;
+      }
+    }
+
+    const crossOnlyMatch = line.match(/^(\d{3,6})\s*(?:crossing|crocing|cross|crosing)\s*$/i);
+    if (crossOnlyMatch && i + 1 < lines.length) {
+      const nextLn = lines[i + 1].replace(/\bin\s+to\b/gi, 'into').trim();
+      const nextCrossAmt = nextLn.match(/^(\d+(?:\.\d+)?)\s*(?:into|in)\s*(jc)?\s*$/i);
+      if (nextCrossAmt) {
+        line = `${crossOnlyMatch[1]} into ${nextCrossAmt[1]}${nextCrossAmt[2] ? ' jc' : ''}`;
+        i++;
       }
     }
 
@@ -829,6 +841,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\(\s*$/g, '($1)')
       // Strip trailing "(Total 200)" / "(ttl 500)"
       .replace(/\s*\(\s*(?:total|tot|tol|ttl|tt|gt|टोटल|कुल)\s*[:=\s-]*(?:rs\.?|₹)?\s*\d+(?:\.\d+)?\s*\)\s*$/i, '')
+      .replace(/^(\d+)\s*[-=]\s*(\d+(?:\.\d+)?)\)\s*$/g, '$1 into $2')
       // Fix "68)20)" typo -> "68(20)"
       .replace(/(\d+)\s*\)\s*(\d+(?:\.\d+)?)\s*\)/g, '$1($2)')
       // Strip trailing "=lineTotal" or "Rs=340"
@@ -1042,7 +1055,7 @@ function analyzeWhatsAppText(raw) {
     const nextIsAmountOnly =
       /^(?:into|intu|ento|intoo|int|in|rs|r|@|×|x)\s*[.=*:\s]*\d+/i.test(nextLine) ||
       /^\(\s*@?\s*(?:into|intu|ento|in|rs)?\s*\d+(?:\.\d+)?\s*(?:into|in|rs)?\s*\)$/i.test(nextLine);
-    const singleSpaceMatch = !deferToBuffer && !nextIsAmountOnly && cleaned.match(/^(\d{1,3})\s+(\d+(?:\.\d+)?)$/);
+    const singleSpaceMatch = (!deferToBuffer || pendingNumbers.length > 0) && !nextIsAmountOnly && cleaned.match(/^(\d{1,3})\s+(\d+(?:\.\d+)?)$/);
     if (singleSpaceMatch) {
       const num = normalizeJodiNumber(singleSpaceMatch[1]);
       const amt = parseFloat(singleSpaceMatch[2]);
