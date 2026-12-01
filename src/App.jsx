@@ -4929,8 +4929,11 @@ export default function App() {
       return;
     }
     const filterTag = motiMinAmount > 0 ? ` (₹${motiMinAmount}+)` : '';
+    const filteredTotal = Math.round(
+      filteredRankedList.reduce((s, item) => s + (Number(item.amount) || 0), 0) * 100
+    ) / 100;
     const lines = [
-      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${mainCategoryTotals[activeCategory].toLocaleString('en-IN')})*`,
+      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${filteredTotal.toLocaleString('en-IN')})*`,
       ...filteredRankedList.map(
         (item) => `${String(item.number).padStart(2, '0')} = ${item.amount}`
       ),
