@@ -14818,7 +14818,60 @@ export default function App() {
                       }}
                     >
                       <span>Customer Total: ₹{declaredTotal.toLocaleString('en-IN')}</span>
-                      <span>{totalMatches ? '✓ Total Matched' : '⚠️ Total Mismatch'}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span>{totalMatches ? '✓ Total Matched' : '⚠️ Total Mismatch'}</span>
+                        {!totalMatches && (
+                          <button
+                            type="button"
+                            disabled={aiFixingPending}
+                            onClick={async () => {
+                              if (aiFixingPending || !pendingConfirm?.rawText) return;
+                              setAiFixingPending(true);
+                              try {
+                                const prompt = `Convert this entire Indian Satta Matka slip (with Customer Total = ${declaredTotal}) into strictly "NN=AMOUNT" comma-separated pairs (00 as 00 or 100, expand palat/haruf/crossing accurately so sum = ${declaredTotal}). Output ONLY pairs like 12=50,34=50 with no explanation:\n${pendingConfirm.rawText}`;
+                                const res = await fetch(`https://text.pollinations.ai/${encodeURIComponent(prompt)}`);
+                                const txt = await res.text();
+                                const aiPairs = [];
+                                const re = /\b(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)\b/g;
+                                let m;
+                                while ((m = re.exec(txt)) !== null) {
+                                  const num = normalizeJodiNumber(m[1]);
+                                  const amt = parseFloat(m[2]);
+                                  if (num !== null && amt > 0) aiPairs.push({ number: num, amount: amt });
+                                }
+                                if (aiPairs.length > 0) {
+                                  recordFailedPatterns(
+                                    [{ rawLine: pendingConfirm.rawText.trim(), reason: `Total Mismatch (Cust ₹${declaredTotal}) -> AI Fixed` }],
+                                    pendingConfirm.rawText
+                                  );
+                                  setPendingConfirm((prev) =>
+                                    prev ? { ...prev, results: aiPairs, failed: [], viewTab: 'parsed' } : null
+                                  );
+                                  showToast(`✨ Free AI ने पूरी पर्ची (${aiPairs.length} जोड़ियाँ) सही कर दी!`);
+                                } else {
+                                  showToast('⚠️ Free AI से नंबर नहीं निकल पाए — ⚠️ Wrong दबाकर सेव करें');
+                                }
+                              } catch {
+                                showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
+                              } finally {
+                                setAiFixingPending(false);
+                              }
+                            }}
+                            style={{
+                              background: aiFixingPending ? '#475569' : '#8b5cf6',
+                              border: 'none',
+                              color: '#ffffff',
+                              borderRadius: '6px',
+                              padding: '3px 8px',
+                              fontSize: '10px',
+                              fontWeight: 900,
+                              cursor: aiFixingPending ? 'wait' : 'pointer',
+                            }}
+                          >
+                            {aiFixingPending ? '⏳ AI...' : '✨ Free AI Fix (₹0)'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                   <div
