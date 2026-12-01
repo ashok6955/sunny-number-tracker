@@ -104,7 +104,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     /(?:\b|(?<=\d))(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
   const hasABToken =
-    /(?:^|[\s.,(/)]|\d)(?:AB|BA|A\s*[./,]\s*B|B\s*[./,]\s*A)(?:$|[\s.,)/=(])/i.test(line);
+    /(?:^|[\s.,(/)]|\d)(?:AB|BA|A\s*[./,\s]\s*B|B\s*[./,\s]\s*A)(?:$|[\s.,)/=(])/i.test(line);
   const hasAttachedSide =
     /(?:^|[\s.,])(?:[AB][\s.,]*\d|\d[\s.,]*[AB])(?:$|[\s.,(/\d])/i.test(line) ||
     /(\d)\1{2,}\s*[AB]\s*\d+/i.test(line);
@@ -114,7 +114,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!hasHarufWord && !hasABToken && !hasAttachedSide && !hasRepeatedHarufDigits && !isSingleDigitHaruf) return null;
 
   const hasAB =
-    /(?:^|[\s.,(/)]|\d)(?:ab|ba|a\s*[./,]\s*b|b\s*[./,]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
+    /(?:^|[\s.,(/)]|\d)(?:ab|ba|a\s*[./,\s]\s*b|b\s*[./,\s]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
     /(?:^|[\s.,])(?:ab|ba)[\s.,]*\d/i.test(line) ||
     (/\b(?:andar|ander)\b/i.test(line) && /\b(?:bahar|bahr)\b/i.test(line)) ||
     (/(?:अंदर|अन्दर)/.test(line) && /बाहर/.test(line));
@@ -465,19 +465,19 @@ function analyzeWhatsAppText(raw) {
       .replace(/~+/g, ' ')
       .replace(/(?<=\d)\s*\|\s*(?=\d)/g, ' ')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
-      .replace(/(?:फरीदाबाद|दिसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार)/g, ' ')
+      .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
-        /\b(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
+        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
-        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
+        /(?<=\d)(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
         ' '
       )
       .replace(/^[,.\]\s=+/]+/, '')
       .replace(
-        /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/["'!]/g, ' ')
@@ -1245,6 +1245,32 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
   const matchedCustomer = findMatchingCustomer(existingCustomers, detectedName, detectedPhone);
 
   return { matchedCustomer, detectedName, detectedPhone };
+}
+
+function detectGameCategoriesFromText(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const body = rawText
+    .split(/\r?\n/)
+    .map((ln) =>
+      ln
+        .replace(/^\[?\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\]?\s*[-–]?\s*[^:]{1,45}:\s*/i, '')
+        .replace(/^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\s*-\s*[^:]{1,45}:\s*/i, '')
+    )
+    .join('\n');
+
+  const found = [];
+  const rules = [
+    ['DS', /(?:^|[\s,/.\d])(?:ds|dss|d\.s|d\/s|d-s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha)(?=$|[\s,/.=\d])|दिसावर|दीसावर|देसावर|दसावर|मॉर्निंग|सुबह/i],
+    ['DB', /(?:^|[\s,/.\d])(?:db|d\.?l|delhi\s*baza+r)(?=$|[\s,/.=\d])|दिल्ली\s*बाजार/i],
+    ['SG', /(?:^|[\s,/.\d])(?:sg|shree?\s*ganes[h]?|siri\s*ganesh)(?=$|[\s,/.=\d])|श्री\s*गणेश/i],
+    ['FD', /(?:^|[\s,/.\d])(?:fd|fbd|fddd|fb|faridabad)(?=$|[\s,/.=\d])|फरीदाबाद/i],
+    ['GB', /(?:^|[\s,/.\d])(?:gb|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=$|[\s,/.=\d])|गाजियाबाद/i],
+    ['GL', /(?:^|[\s,/.\d])(?:gl|gli|galli|gali)(?=$|[\s,/.=\d])|गली/i],
+  ];
+  for (const [cat, re] of rules) {
+    if (re.test(body)) found.push(cat);
+  }
+  return found;
 }
 
 function getCustomerTier(customer, inactiveDaysLimit = 3) {
@@ -3481,7 +3507,7 @@ export default function App() {
         return next;
       });
       if (hasH2HCode) {
-        setTimeout(() => showToast(`💵 ${finalCustNameResolved} -> Cash Punter (H2H/S2H) Saved!`), 80);
+        setTimeout(() => showToast(`💵 ${finalCustNameResolved} -> Cash Punter लिस्ट में सेव! आगे से ऑटो-सेलेक्ट होगा`), 80);
       } else if (hasM2HCode) {
         setTimeout(() => showToast(`🌅 ${finalCustNameResolved} -> Morning Khata (M2H) Saved!`), 80);
       } else if (codeTier === 'profit') {
@@ -3863,8 +3889,8 @@ export default function App() {
       if (!fromBridge) showToast('Paste or type WhatsApp text first');
       return;
     }
-    // Ignore pure word text (e.g. "Sunny") with no digits at all, or standalone 10-digit phone numbers
-    if (!/\d/.test(rawText) || /^\s*\+?\d{10,12}\s*$/.test(rawText)) {
+    // Ignore pure word text (e.g. "Sunny") with no digits at all, standalone 10-digit phone numbers, or standalone #SFK 976 codes
+    if (!/\d/.test(rawText) || /^\s*\+?\d{10,12}\s*$/.test(rawText) || /^\s*#[A-Z]{2,6}\s*\d+\s*$/i.test(rawText)) {
       if (!fromBridge) {
         showToast('Enter numbers with amount (e.g. 23 100 or 23=50)');
       }
@@ -3893,6 +3919,14 @@ export default function App() {
       showToast('Enter valid format: e.g. 23 100 or 23=50');
       return;
     }
+    const detectedCats = detectGameCategoriesFromText(rawText);
+    const effectiveCat = detectedCats.length > 0 ? detectedCats[0] : activeCategory;
+    const effectiveTargets = detectedCats.length > 0 ? detectedCats : [activeCategory];
+    if (detectedCats.length > 0 && detectedCats[0] !== activeCategory) {
+      setActiveCategory(detectedCats[0]);
+      setTimeout(() => showToast(`🎯 Auto-Selected: ${detectedCats.join(' + ')}`), 60);
+    }
+
     const sortedResults = [...results].sort((a, b) => a.number - b.number);
     const sortedNormal = [...normalResults].sort((a, b) => a.number - b.number);
     const trimmedIncoming = rawText.trim();
@@ -3906,7 +3940,7 @@ export default function App() {
       if (matchingBatchIds.size > 0) {
         const prevItems = entries.filter((e) => matchingBatchIds.has(e.batchId));
         if (prevItems.length > 0) {
-          const sameCatItems = prevItems.filter((e) => e.category === activeCategory);
+          const sameCatItems = prevItems.filter((e) => e.category === effectiveCat);
           if (sameCatItems.length > 0) {
             const refBid = sameCatItems[sameCatItems.length - 1].batchId;
             const refBatchItems = sameCatItems.filter((e) => e.batchId === refBid);
@@ -3928,7 +3962,7 @@ export default function App() {
       (s) =>
         s &&
         !s.batchId &&
-        s.category === activeCategory &&
+        s.category === effectiveCat &&
         (s.rawText || '').trim() === trimmedIncoming &&
         copyNow - (s.createdAt || 0) < 15000
     );
@@ -3942,7 +3976,7 @@ export default function App() {
       const copySlipObj = {
         id: copySlipId,
         batchId: null,
-        category: activeCategory,
+        category: effectiveCat,
         dateKey: getTodayDateKey(),
         time: copyTimeStr,
         rawText: trimmedIncoming,
@@ -3957,7 +3991,7 @@ export default function App() {
         const isRecentDup = prev.some(
           (s) =>
             s.id === copySlipId ||
-            (s.category === activeCategory &&
+            (s.category === effectiveCat &&
               (s.rawText || '').trim() === trimmedIncoming &&
               copyNow - (s.createdAt || 0) < 15000)
         );
@@ -3971,7 +4005,7 @@ export default function App() {
       isError: false,
       step: 1,
       viewTab: 'numbers',
-      targetCategories: [activeCategory],
+      targetCategories: effectiveTargets,
       copySlipId,
       duplicateMatch,
       customerId: detectedCust.matchedCustomer?.id || null,
@@ -14330,6 +14364,8 @@ export default function App() {
                       </div>
 
                       {plTab === 'cash' ? (() => {
+                        const activeDateKey = activePlDateKey;
+                        const allDateKeys = plAllDateKeys;
                         const cashBatchesForDate = (customerBatches || []).filter(
                           (b) => b?.dateKey === activeDateKey && b?.customerId && cashCustIdSet.has(b.customerId)
                         );
@@ -16854,13 +16890,13 @@ export default function App() {
           return (
             <div
               style={{
-                position: 'absolute',
+                position: 'fixed',
                 inset: 0,
                 background: 'rgba(2, 6, 23, 0.94)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '14px',
+                padding: '10px',
                 zIndex: 60,
               }}
               onClick={handleCancelPendingAdd}
@@ -16869,18 +16905,19 @@ export default function App() {
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   width: '100%',
+                  maxWidth: '440px',
                   background: t.cardBg,
                   border: `2.5px solid ${modeColor}`,
-                  borderRadius: '20px',
-                  padding: '16px',
-                  maxHeight: '88vh',
+                  borderRadius: '18px',
+                  padding: '12px',
+                  maxHeight: '86vh',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '10px',
+                  gap: '8px',
                   boxShadow: '0 20px 50px rgba(0, 0, 0, 0.7)',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
                   <h2 style={{ fontSize: '15px', fontWeight: 800, color: t.textPrimary }}>
                     {pendingConfirm.step === 2
                       ? `✅ ${activeCategory} — Review Generated Jodis`
@@ -16900,7 +16937,7 @@ export default function App() {
                 </div>
 
                 {/* 1-Tap Bucket Switcher: Cash Punter / Morning / Group */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', flexShrink: 0 }}>
                   {[
                     { id: 'cash', label: '💵 Cash Punter', col: '#f59e0b', textCol: '#451a03' },
                     { id: 'morning', label: '🌅 Morning', col: '#10b981', textCol: '#022c22' },
@@ -16931,6 +16968,7 @@ export default function App() {
                   })}
                 </div>
 
+                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '2px' }}>
                 {/* Live Cash Punter / Morning Khata / Hit & Run / Group Alert Banner */}
                 {(() => {
                   const pCust = pCustCheck;
@@ -17113,8 +17151,8 @@ export default function App() {
                       style={{
                         width: '125px',
                         flexShrink: 0,
-                        background: 'rgba(15, 23, 42, 0.55)',
-                        border: `1px solid ${t.cardBorder}`,
+                        background: t.cardBg,
+                        border: `1.5px solid ${resolvedMode === 'cash' && !pendingConfirm.customerName ? '#f59e0b' : t.cardBorder}`,
                         color: t.textPrimary,
                         borderRadius: '7px',
                         padding: '5px 8px',
@@ -17123,7 +17161,10 @@ export default function App() {
                         outline: 'none',
                       }}
                     />
-                    {customers.slice(0, 8).map((c) => {
+                    {[...customers]
+                      .sort((a, b) => (resolvedMode === 'cash' ? (b.isCashPunter ? 1 : 0) - (a.isCashPunter ? 1 : 0) : 0))
+                      .slice(0, 8)
+                      .map((c) => {
                       const active =
                         pendingConfirm.customerId === c.id ||
                         (pendingConfirm.customerName || '').trim().toLowerCase() ===
@@ -17141,14 +17182,15 @@ export default function App() {
                                     customerName: c.name,
                                     customerPhone: c.phone || '',
                                     customerAutoDetected: false,
+                                    overrideMode: prev.overrideMode === 'cash' ? 'cash' : (c.isCashPunter ? 'cash' : 'morning'),
                                   }
                                 : null
                             )
                           }
                           style={{
                             flexShrink: 0,
-                            background: active ? '#10b981' : t.cardBg,
-                            border: `1px solid ${active ? '#10b981' : t.cardBorder}`,
+                            background: active ? (c.isCashPunter || resolvedMode === 'cash' ? '#f59e0b' : '#10b981') : t.cardBg,
+                            border: `1px solid ${active ? (c.isCashPunter || resolvedMode === 'cash' ? '#f59e0b' : '#10b981') : t.cardBorder}`,
                             color: active ? '#052e16' : t.textPrimary,
                             borderRadius: '999px',
                             padding: '4px 9px',
@@ -17158,11 +17200,18 @@ export default function App() {
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {c.name}
+                          {c.isCashPunter ? '💵 ' : ''}{c.name}
                         </button>
                       );
                     })}
                   </div>
+                  {resolvedMode === 'cash' && (
+                    <div style={{ fontSize: '10px', fontWeight: 800, color: '#f59e0b' }}>
+                      {pendingConfirm.customerName
+                        ? `✅ "${pendingConfirm.customerName}" Cash Punter लिस्ट में जुड़ जाएगा (आगे से ऑटो-सेलेक्ट होगा)`
+                        : '💡 ऊपर नाम लिखें या चुनें — Confirm करते ही Cash Punter लिस्ट में सेव हो जाएगा'}
+                    </div>
+                  )}
                 </div>
 
                 {/* Big Total Match & Game Total Card */}
@@ -17867,8 +17916,9 @@ export default function App() {
                     </div>
                   );
                 })()}
+                </div>
 
-                <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                <div style={{ display: 'flex', gap: '8px', marginTop: '2px', flexShrink: 0 }}>
                   <button
                     type="button"
                     onClick={() => {
