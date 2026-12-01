@@ -10849,6 +10849,7 @@ export default function App() {
                               </option>
                             ))}
                           </select>
+                          </div>
                         </div>
 
                       {khataTab === 'group' ? (
