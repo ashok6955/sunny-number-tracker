@@ -3950,7 +3950,7 @@ export default function App() {
       showToast('Enter valid format: e.g. 23 100 or 23=50');
       return;
     }
-    const detectedCats = detectGameCategoriesFromText(rawText);
+    const detectedCats = activeCategory === 'DS' ? [] : detectGameCategoriesFromText(rawText);
     const effectiveCat = detectedCats.length > 0 ? detectedCats[0] : activeCategory;
     const effectiveTargets = detectedCats.length > 0 ? detectedCats : [activeCategory];
     if (detectedCats.length > 0 && detectedCats[0] !== activeCategory) {
