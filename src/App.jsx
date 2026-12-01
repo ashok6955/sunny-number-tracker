@@ -1327,6 +1327,7 @@ export default function App() {
   const [khataDetailGameFilter, setKhataDetailGameFilter] = useState('ALL');
   const [dailyReportDateKey, setDailyReportDateKey] = useState('');
   const [expandedPlId, setExpandedPlId] = useState(null);
+  const [plBoxFilter, setPlBoxFilter] = useState('all');
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
@@ -5409,6 +5410,37 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {displayedCategoryTotal === 0 && (() => {
+            const todayK = getTodayDateKey();
+            const todayPl = (plHistory || []).find((h) => h.dateKey === todayK && h.category === activeCategory);
+            if (!todayPl) return null;
+            const rk = String(todayPl.resultNum).padStart(2, '0');
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setExpandedPlId(todayPl.id);
+                  setPlBoxFilter('all');
+                  setToolsView('profit_loss');
+                }}
+                style={{
+                  width: '100%',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fbbf24',
+                  borderRadius: '10px',
+                  padding: '8px 10px',
+                  fontSize: '11.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  textAlign: 'center',
+                }}
+              >
+                📊 {activeCategory} [{rk}] रिजल्ट खुल चुका (₹{Math.round(todayPl.betOnResult || 0).toLocaleString('en-IN')} लगा) — पूरा बॉक्स व ⭐ Fav हिस्ट्री देखें →
+              </button>
+            );
+          })()}
 
           {/* Action Buttons: Undo, Copy, Clear {activeCategory} */}
           <div style={{ display: 'flex', gap: '6px' }}>
@@ -12027,11 +12059,12 @@ export default function App() {
                       month: 'short',
                       year: 'numeric',
                     });
+                    const newPlId = `${activeDateKey}_${cat}_${Date.now()}`;
                     setPlHistory((prev) => {
                       const filtered = prev.filter((h) => !(h.dateKey === activeDateKey && h.category === cat));
                       return [
                         {
-                          id: `${activeDateKey}_${cat}_${Date.now()}`,
+                          id: newPlId,
                           dateKey: activeDateKey,
                           dateLabel: dLabel,
                           category: cat,
@@ -12048,6 +12081,8 @@ export default function App() {
                         ...filtered,
                       ];
                     });
+                    setExpandedPlId(newPlId);
+                    setPlBoxFilter('all');
                     // Auto-clear today's entries & active result box for this category once moved to Hisab
                     if (activeDateKey === todayKey) {
                       categoryClearAtRef.current[cat] = Date.now();
@@ -12091,12 +12126,33 @@ export default function App() {
                             </p>
                           </div>
                         </div>
-                        <button
-                          onClick={() => setToolsView(null)}
-                          style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
-                        >
-                          <X size={20} />
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPlBoxFilter('all');
+                              setToolsView('profit_loss');
+                            }}
+                            style={{
+                              background: 'rgba(56, 189, 248, 0.16)',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              color: '#38bdf8',
+                              borderRadius: '8px',
+                              padding: '5px 8px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            📊 Box History
+                          </button>
+                          <button
+                            onClick={() => setToolsView(null)}
+                            style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                          >
+                            <X size={20} />
+                          </button>
+                        </div>
                       </div>
 
                       <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
@@ -13251,7 +13307,10 @@ export default function App() {
                                   .map(([number, amount]) => ({ number, amount }))
                                   .sort((a, b) => Number(a.number) - Number(b.number));
 
-                                // Aggregate customer hits/totals for this game
+                                // Aggregate customer hits/totals for this game + Fav/Group/Private hit totals
+                                let favHitTotal = 0;
+                                let groupHitTotal = 0;
+                                let privateHitTotal = 0;
                                 const custBreakdown = new Map();
                                 hBatches.forEach((b) => {
                                   const cid = b.customerId || b.customerName || 'Group';
@@ -13260,6 +13319,7 @@ export default function App() {
                                       name: b.customerName || 'Group',
                                       sale: 0,
                                       hitAmt: 0,
+                                      favHitAmt: 0,
                                       winAmt: 0,
                                     });
                                   }
@@ -13267,14 +13327,59 @@ export default function App() {
                                   rec.sale += Number(b.total) || 0;
                                   const custObj = customers.find((c) => c.id === b.customerId);
                                   const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : hMult;
-                                  const hit = (b.items || []).reduce(
-                                    (s, it) => (String(it.number).padStart(2, '0') === resKey ? s + (Number(it.amount) || 0) : s),
-                                    0
-                                  );
+                                  const favSet = new Set((b.favNumbers || []).map((x) => Number(x)));
+                                  const isGroupBatch = !b.customerId || b.customerId === '__GROUP__' || b.isGroup;
+                                  let hit = 0;
+                                  let fHit = 0;
+                                  (b.items || []).forEach((it) => {
+                                    if (String(it.number).padStart(2, '0') === resKey) {
+                                      const a = Number(it.amount) || 0;
+                                      hit += a;
+                                      if (favSet.has(Number(it.number))) fHit += a;
+                                    }
+                                  });
                                   rec.hitAmt += hit;
+                                  rec.favHitAmt += fHit;
                                   rec.winAmt += Math.round(hit * cMult);
+                                  favHitTotal += fHit;
+                                  if (isGroupBatch) groupHitTotal += hit;
+                                  else privateHitTotal += hit;
                                 });
                                 const custRows = [...custBreakdown.values()].sort((a, b) => b.winAmt - a.winAmt || b.sale - a.sale);
+
+                                // Filter-aware Jantri Box (All / Fav / Group / Private / Loss / 40+ / New / Profit)
+                                const filteredBoxMap = new Map();
+                                if (plBoxFilter === 'all' && jList.length > 0 && hBatches.length === 0) {
+                                  jList.forEach((ji) => filteredBoxMap.set(ji.number, ji.amount));
+                                } else if (plBoxFilter === 'all' && jList.length > 0) {
+                                  jList.forEach((ji) => filteredBoxMap.set(ji.number, ji.amount));
+                                } else {
+                                  hBatches.forEach((b) => {
+                                    const custObj = customers.find((c) => c.id === b.customerId);
+                                    const isGroupBatch = !b.customerId || b.customerId === '__GROUP__' || b.isGroup;
+                                    const jCnt = b.uniqueJodiCount || new Set((b.items || []).map((x) => Number(x.number))).size;
+                                    const meta = b.customerId ? custFilterMetaMap.get(b.customerId) : null;
+                                    if (plBoxFilter === 'group' && !isGroupBatch) return;
+                                    if (plBoxFilter === 'private' && isGroupBatch) return;
+                                    if (plBoxFilter === 'bulk40' && !(b.isBulk40 || jCnt > 40)) return;
+                                    if (plBoxFilter === 'loss' && !(meta?.isLoss || custObj?.forcePass || custObj?.manualTier === 'loss')) return;
+                                    if (plBoxFilter === 'profit' && !(meta?.isProfit || custObj?.forceSafe || custObj?.manualTier === 'profit')) return;
+                                    if (plBoxFilter === 'new' && meta?.tier !== 'new') return;
+                                    const favSet = new Set((b.favNumbers || []).map((x) => Number(x)));
+                                    (b.items || []).forEach((it) => {
+                                      const amt = Number(it.amount) || 0;
+                                      if (amt <= 0) return;
+                                      if (plBoxFilter === 'fav' && !favSet.has(Number(it.number))) return;
+                                      const nk = String(it.number).padStart(2, '0');
+                                      filteredBoxMap.set(nk, (filteredBoxMap.get(nk) || 0) + amt);
+                                    });
+                                  });
+                                }
+                                const filteredJList = [...filteredBoxMap.entries()]
+                                  .map(([number, amount]) => ({ number, amount: Math.round(amount * 100) / 100 }))
+                                  .sort((a, b) => Number(a.number) - Number(b.number));
+                                const filteredBoxTotal = Math.round(filteredJList.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+                                const filteredResHit = filteredBoxMap.get(resKey) || 0;
 
                                 const handleUpdateHistoryResult = () => {
                                   const clean = String(editPlResultVal || '').replace(/\D/g, '').slice(0, 2);
@@ -13579,7 +13684,7 @@ export default function App() {
                                                 }}
                                               >
                                                 <div>
-                                                  <span style={{ fontWeight: 800, color: t.textPrimary }}>{cr.name}</span>
+                                                  <span style={{ fontWeight: 800, color: t.textPrimary }}>{cr.name}</span>{cr.favHitAmt > 0 && (<span style={{ marginLeft: '5px', background: 'rgba(192, 132, 252, 0.2)', color: '#d8b4fe', borderRadius: '4px', padding: '1px 5px', fontSize: '9px', fontWeight: 900 }}>⭐ Fav ₹{cr.favHitAmt}</span>)}
                                                   <span style={{ color: t.textSecondary }}> • काम: ₹{cr.sale.toLocaleString('en-IN')}</span>
                                                 </div>
                                                 <div style={{ fontWeight: 900, color: cr.winAmt > 0 ? '#fbbf24' : t.textMuted }}>
@@ -13590,32 +13695,85 @@ export default function App() {
                                           </div>
                                         )}
 
-                                        {/* Full Jantri Grid */}
-                                        {jList.length > 0 && (
-                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                            <div style={{ fontSize: '10.5px', fontWeight: 800, color: t.textSecondary }}>
-                                              📒 पूरी जंत्री ({jList.length} जोड़ियाँ):
+                                        {/* Full Jantri Grid with All / Fav / Group / Private Filters */}
+                                        {(jList.length > 0 || hBatches.length > 0) && (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                                            <div
+                                              style={{
+                                                background: 'rgba(245, 158, 11, 0.12)',
+                                                border: '1px solid rgba(245, 158, 11, 0.35)',
+                                                borderRadius: '7px',
+                                                padding: '5px 8px',
+                                                fontSize: '10.5px',
+                                                fontWeight: 800,
+                                                color: '#fbbf24',
+                                                lineHeight: 1.4,
+                                              }}
+                                            >
+                                              🎯 [{resKey}] खुला: All ₹{Math.round(h.betOnResult || 0).toLocaleString('en-IN')} • ⭐ Fav ₹{Math.round(favHitTotal).toLocaleString('en-IN')} • 👥 Group ₹{Math.round(groupHitTotal).toLocaleString('en-IN')} • 👤 Private ₹{Math.round(privateHitTotal).toLocaleString('en-IN')}
                                             </div>
-                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
-                                              {jList.map((ji) => {
-                                                const isHit = ji.number === resKey;
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                              {[
+                                                { id: 'all', label: 'All' },
+                                                { id: 'fav', label: '⭐ Fav' },
+                                                { id: 'group', label: 'Group' },
+                                                { id: 'private', label: 'Private' },
+                                                { id: 'loss', label: 'Loss' },
+                                                { id: 'bulk40', label: '📦 40+' },
+                                                { id: 'new', label: 'New' },
+                                                { id: 'profit', label: 'Profit' },
+                                              ].map((fp) => {
+                                                const act = plBoxFilter === fp.id;
                                                 return (
-                                                  <div
-                                                    key={`hj-${ji.number}`}
+                                                  <button
+                                                    key={`plf-${fp.id}`}
+                                                    type="button"
+                                                    onClick={() => setPlBoxFilter(fp.id)}
                                                     style={{
-                                                      background: isHit ? 'rgba(245, 158, 11, 0.22)' : t.cardBg,
-                                                      border: `1px solid ${isHit ? '#f59e0b' : t.cardBorder}`,
+                                                      background: act ? '#8b5cf6' : t.cardBg,
+                                                      border: `1px solid ${act ? '#8b5cf6' : t.cardBorder}`,
+                                                      color: act ? '#ffffff' : t.textSecondary,
                                                       borderRadius: '6px',
-                                                      padding: '4px',
-                                                      textAlign: 'center',
+                                                      padding: '3px 7px',
+                                                      fontSize: '10px',
+                                                      fontWeight: 800,
+                                                      cursor: 'pointer',
                                                     }}
                                                   >
-                                                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: isHit ? '#fbbf24' : t.textPrimary }}>{ji.number}</div>
-                                                    <div style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary }}>₹{ji.amount}</div>
-                                                  </div>
+                                                    {fp.label}
+                                                  </button>
                                                 );
                                               })}
                                             </div>
+                                            <div style={{ fontSize: '10.5px', fontWeight: 800, color: t.textSecondary }}>
+                                              📒 बॉक्स ({filteredJList.length} जोड़ियाँ • टोटल ₹{filteredBoxTotal.toLocaleString('en-IN')} • [{resKey}] लगा ₹{filteredResHit.toLocaleString('en-IN')}):
+                                            </div>
+                                            {filteredJList.length === 0 ? (
+                                              <div style={{ fontSize: '10.5px', color: t.textMuted, padding: '6px 0' }}>
+                                                इस फ़िल्टर में कोई नंबर नहीं मिला
+                                              </div>
+                                            ) : (
+                                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+                                                {filteredJList.map((ji) => {
+                                                  const isHit = ji.number === resKey;
+                                                  return (
+                                                    <div
+                                                      key={`hj-${ji.number}`}
+                                                      style={{
+                                                        background: isHit ? 'rgba(245, 158, 11, 0.25)' : t.cardBg,
+                                                        border: `1.5px solid ${isHit ? '#f59e0b' : t.cardBorder}`,
+                                                        borderRadius: '6px',
+                                                        padding: '4px',
+                                                        textAlign: 'center',
+                                                      }}
+                                                    >
+                                                      <div style={{ fontSize: '11.5px', fontWeight: 900, color: isHit ? '#fbbf24' : t.textPrimary }}>{ji.number}</div>
+                                                      <div style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary }}>₹{ji.amount}</div>
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
                                           </div>
                                         )}
                                       </div>
