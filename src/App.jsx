@@ -27,6 +27,14 @@ import {
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
+const CATEGORY_NAMES = {
+  DB: 'Delhi Bazar',
+  SG: 'Shree Ganesh',
+  FD: 'Faridabad',
+  GB: 'Ghaziabad',
+  GL: 'Gali',
+  DS: 'Disawar',
+};
 const PARSER_VERSION = 'v10';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
@@ -142,9 +150,9 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   const intoAmt =
     line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|#|×|x|\*|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i) ||
     line.match(/(?:-|:)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
-  const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))?\s*$/i);
+  const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))*\s*$/i);
   const sideEndAmt = line.match(/(?:ab|ba|a|b)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए)?\s*$/i);
-  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)(?!\.\d)(?:\s*(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b|rs\.?|₹))?\s*$/i);
+  const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)(?!\.\d)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b|rs\.?|₹))*\s*$/i);
 
   if (parenAmt) {
     amt = parseFloat(parenAmt[1]);
@@ -452,6 +460,8 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/\bin\s+to\b/gi, 'into')
       .replace(/\bint\b/gi, 'into')
+      .replace(/\binto\s*(\d+(?:\.\d+)?)\s*(?:plt|pl|palt|palat)\s*(\d+(?:\.\d+)?)\b/gi, 'into $1 plt $2')
+      .replace(/\(\s*(\d+(?:\.\d+)?)\s*\)\s*(?:plt|pl|palt|palat)\s*\(\s*(\d+(?:\.\d+)?)\s*\)/gi, ' into $1 plt $2')
       .replace(/~+/g, ' ')
       .replace(/(?<=\d)\s*\|\s*(?=\d)/g, ' ')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
@@ -462,17 +472,28 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
-        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b/gi,
+        /(?<=\d)(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
         ' '
       )
+      .replace(/^[,.\]\s=+/]+/, '')
       .replace(
         /^(?:gb|gl|galli|gali|dss|ds|disawar|diswar|disaver|desawar|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*baza+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
-      .replace(/["']/g, ' ')
-      .replace(/^[,.\]\s=+]+/, '')
+      .replace(/["'!]/g, ' ')
+      .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
+      .replace(/^[,.\]\s=+/]+/, '')
       .trim();
     if (!line) continue;
+
+    if (/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i.test(line)) {
+      const segs = line.split(/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
+      if (segs.length > 1) {
+        lines.splice(i, 1, ...segs);
+        i--;
+        continue;
+      }
+    }
 
     // Split multi-segment "nums...5 into 30/69/67...10 into" on the same line
     const multiIntoSplit = line.match(
@@ -766,8 +787,9 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|h2h|s2h|m2h)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|h2h|s2h|s2s|m2h)\b/gi, ' ')
       .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
+      .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)\s*$/g, ' into $1')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
@@ -1130,6 +1152,41 @@ const THEMES = {
   },
 };
 
+const KHATA_H2H_REGEX = /\b(?:h2h|s2h|s2s)\b/i;
+const KHATA_M2H_REGEX = /\bm2h\b/i;
+const KHATA_MODE_STRIP_REGEX = /\b(?:h2h|s2h|s2s|m2h)\b/gi;
+
+function stripKhataModeCodes(text) {
+  return String(text || '').replace(KHATA_MODE_STRIP_REGEX, '').replace(/\s+/g, ' ').trim();
+}
+
+function findMatchingCustomer(existingCustomers, rawName, rawPhone = '') {
+  if (!Array.isArray(existingCustomers) || existingCustomers.length === 0) return null;
+  const cleanPhone = String(rawPhone || '').replace(/\D/g, '').slice(-10);
+  const normRaw = String(rawName || '').trim().toLowerCase();
+  const normClean = stripKhataModeCodes(rawName).toLowerCase();
+  return (
+    existingCustomers.find((c) => {
+      if (cleanPhone && c.phone && c.phone === cleanPhone) return true;
+      const cNameRaw = (c.name || '').trim().toLowerCase();
+      const cNameClean = stripKhataModeCodes(c.name || '').toLowerCase();
+      if (normRaw && (cNameRaw === normRaw || cNameClean === normRaw)) return true;
+      if (normClean && (cNameRaw === normClean || cNameClean === normClean)) return true;
+      if (Array.isArray(c.aliases)) {
+        return c.aliases.some((a) => {
+          const aRaw = String(a || '').trim().toLowerCase();
+          const aClean = stripKhataModeCodes(a).toLowerCase();
+          return (
+            (normRaw && (aRaw === normRaw || aClean === normRaw)) ||
+            (normClean && (aRaw === normClean || aClean === normClean))
+          );
+        });
+      }
+      return false;
+    }) || null
+  );
+}
+
 function extractCustomerFromText(rawText, existingCustomers = []) {
   if (!rawText || typeof rawText !== 'string') {
     return { matchedCustomer: null, detectedName: '', detectedPhone: '' };
@@ -1164,6 +1221,19 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
     }
   }
 
+  if (!detectedName) {
+    for (const rawLine of lines) {
+      const ln = rawLine.trim().replace(/:$/, '').trim();
+      if (!ln || ln.length > 45) continue;
+      if (/\d/.test(stripKhataModeCodes(ln))) continue;
+      const matchedLineCust = findMatchingCustomer(existingCustomers, ln, '');
+      if (matchedLineCust || KHATA_H2H_REGEX.test(ln) || KHATA_M2H_REGEX.test(ln)) {
+        detectedName = ln;
+        break;
+      }
+    }
+  }
+
   if (!detectedPhone) {
     const phoneMatch = rawText.match(/(?:^|\n)\s*(?:\+91[\s-]?)?([6-9]\d{9})\s*(?:\n|$)/);
     if (phoneMatch) {
@@ -1172,14 +1242,7 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
     }
   }
 
-  const normName = detectedName.trim().toLowerCase();
-  const matchedCustomer =
-    existingCustomers.find((c) => {
-      if (detectedPhone && c.phone && c.phone === detectedPhone) return true;
-      if (!normName) return false;
-      if ((c.name || '').trim().toLowerCase() === normName) return true;
-      return Array.isArray(c.aliases) && c.aliases.some((a) => a.toLowerCase() === normName);
-    }) || null;
+  const matchedCustomer = findMatchingCustomer(existingCustomers, detectedName, detectedPhone);
 
   return { matchedCustomer, detectedName, detectedPhone };
 }
@@ -1382,9 +1445,9 @@ export default function App() {
   const [khataDetailDateKey, setKhataDetailDateKey] = useState(() => getTodayDateKey()); // 'ALL' | 'YYYY-MM-DD'
   const [khataDayViewType, setKhataDayViewType] = useState('hisab'); // 'hisab' | 'slips'
   const [cashCutoffTimes, setCashCutoffTimes] = useState(() => {
-    const defaults = { DB: '14:45', SG: '16:15', FD: '17:45', GB: '20:10', GL: '23:10', DS: '04:30' };
+    const defaults = { DB: '14:40', SG: '16:20', FD: '17:40', GB: '21:20', GL: '23:20', DS: '03:00' };
     try {
-      const raw = localStorage.getItem('sunny_cash_cutoff_times_v1');
+      const raw = localStorage.getItem('sunny_cash_cutoff_times_v2');
       return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
     } catch {
       return defaults;
@@ -1393,12 +1456,74 @@ export default function App() {
   const [cashUpperRate, setCashUpperRate] = useState(() => localStorage.getItem('sunny_cash_upper_rate_v1') || '90');
   const [cashCommPct, setCashCommPct] = useState(() => localStorage.getItem('sunny_cash_comm_pct_v1') || '10');
   const [cashHissaPct, setCashHissaPct] = useState(() => localStorage.getItem('sunny_cash_hissa_pct_v1') || '50');
-  const [cashAlertDismissed, setCashAlertDismissed] = useState({});
+  const [cashAlertDismissed, setCashAlertDismissed] = useState(() => {
+    try {
+      const raw = localStorage.getItem('sunny_cash_alert_dismissed_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [cashHubPage, setCashHubPage] = useState('home'); // 'home' | 'timing' | 'rates' | 'send_ahead'
+  const [previewCashCutoffPopup, setPreviewCashCutoffPopup] = useState(false);
   const [nowClockTick, setNowClockTick] = useState(() => Date.now());
   useEffect(() => {
-    const iv = setInterval(() => setNowClockTick(Date.now()), 20000);
+    const iv = setInterval(() => setNowClockTick(Date.now()), 60000);
     return () => clearInterval(iv);
   }, []);
+  const markCashAlertConfirmed = (dateKey, cat) => {
+    setCashAlertDismissed((prev) => {
+      const next = { ...prev, [`${dateKey}_${cat}`]: true };
+      try {
+        localStorage.setItem('sunny_cash_alert_dismissed_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+  const formatTime12h = (hhmm) => {
+    if (!/^\d{2}:\d{2}$/.test(hhmm || '')) return hhmm || '--:--';
+    const [hRaw, mRaw] = hhmm.split(':').map(Number);
+    const ampm = hRaw >= 12 ? 'PM' : 'AM';
+    const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+    return `${String(h12).padStart(2, '0')}:${String(mRaw).padStart(2, '0')} ${ampm}`;
+  };
+  const isPastCashCutoff = (cat, cutoffMap, ts = Date.now(), strictAfterMinute = false) => {
+    const cut = cutoffMap?.[cat] || '';
+    if (!/^\d{2}:\d{2}$/.test(cut)) return false;
+    const nowD = new Date(ts);
+    const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+    const [cH, cM] = cut.split(':').map(Number);
+    const cutMin = cH * 60 + cM;
+    if (cat === 'DS' && cutMin < 360 && nowMin >= 720) return false;
+    return strictAfterMinute ? nowMin > cutMin : nowMin >= cutMin;
+  };
+  const playCashAlertBeep = () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([250, 120, 250]);
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [0, 0.22].forEach((offset, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = i === 0 ? 880 : 1174;
+        gain.gain.setValueAtTime(0.18, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.19);
+      });
+      setTimeout(() => {
+        try {
+          ctx.close();
+        } catch {}
+      }, 500);
+    } catch {}
+  };
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
@@ -2646,25 +2771,47 @@ export default function App() {
     return s;
   }, [customers]);
 
+  const mainCategoryTotals = useMemo(() => {
+    const map = {};
+    for (const c of CATEGORIES) map[c] = 0;
+    for (const e of entries) {
+      const cid = batchToCustMap.get(e.batchId);
+      if (cid && cid !== '__GROUP__' && cashCustIdSet.has(cid)) continue;
+      if (map[e.category] !== undefined) {
+        map[e.category] += Number(e.amount || 0);
+      }
+    }
+    for (const c of CATEGORIES) {
+      map[c] = Math.round(map[c] * 100) / 100;
+    }
+    return map;
+  }, [entries, batchToCustMap, cashCustIdSet]);
+
+  const mainGrandTotal = useMemo(
+    () => Math.round(Object.values(mainCategoryTotals).reduce((a, b) => a + b, 0) * 100) / 100,
+    [mainCategoryTotals]
+  );
+
   const entryMatchesBoxFilter = (e) => {
-    if (boxViewFilter === 'all') return true;
+    const cid = batchToCustMap.get(e.batchId);
+    const isCashEntry = Boolean(cid && cid !== '__GROUP__' && cashCustIdSet.has(cid));
+    if (boxViewFilter === 'all') return !isCashEntry;
     if (boxViewFilter === 'fav') {
-      return Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
+      return !isCashEntry && Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
     }
     if (boxViewFilter === 'bulk40') {
-      return Boolean(e.batchId && batchBulk40Set.has(e.batchId));
+      return !isCashEntry && Boolean(e.batchId && batchBulk40Set.has(e.batchId));
     }
-    const cid = batchToCustMap.get(e.batchId);
     if (boxViewFilter === 'group') {
       return !cid || cid === '__GROUP__';
     }
     if (boxViewFilter === 'cash') {
-      return Boolean(cid && cid !== '__GROUP__' && cashCustIdSet.has(cid));
+      return isCashEntry;
     }
     if (boxViewFilter === 'private') {
       return Boolean(cid && cid !== '__GROUP__' && !cashCustIdSet.has(cid));
     }
-    if (!cid || cid === '__GROUP__') return false;
+    if (!cid || cid === '__GROUP__' || isCashEntry) return false;
     const meta = custFilterMetaMap.get(cid);
     if (!meta) return false;
     if (boxViewFilter === 'new') return meta.tier === 'new';
@@ -2687,11 +2834,10 @@ export default function App() {
   }, [entries, activeCategory, boxViewFilter, batchToCustMap, custFilterMetaMap, batchFavNumMap, batchBulk40Set, cashCustIdSet]);
 
   const displayedCategoryTotal = useMemo(() => {
-    if (boxViewFilter === 'all') return categoryTotals[activeCategory] || 0;
     let sum = 0;
     for (let i = 1; i <= 100; i++) sum += boxTotals[i];
     return Math.round(sum * 100) / 100;
-  }, [boxViewFilter, categoryTotals, activeCategory, boxTotals]);
+  }, [boxTotals]);
 
   const groupVsPrivateTotals = useMemo(() => {
     let activeGroup = 0;
@@ -2770,6 +2916,28 @@ export default function App() {
       activeCashCustomers,
     };
   }, [entries, activeCategory, batchToCustMap, customers, cashCustIdSet]);
+
+  const dueCashAlertCat = useMemo(() => {
+    const todayK = getTodayDateKey();
+    return (
+      CATEGORIES.find((c) => {
+        if (Number(gameResults?.[c] || 0) > 0) return false;
+        const cVal = groupVsPrivateTotals.perCat?.[c]?.cash || 0;
+        if (cVal <= 0) return false;
+        if (cashAlertDismissed[`${todayK}_${c}`]) return false;
+        return isPastCashCutoff(c, cashCutoffTimes, nowClockTick, false);
+      }) || null
+    );
+  }, [groupVsPrivateTotals, cashAlertDismissed, cashCutoffTimes, nowClockTick, gameResults]);
+
+  useEffect(() => {
+    if (!dueCashAlertCat) return;
+    playCashAlertBeep();
+    const iv = setInterval(() => {
+      playCashAlertBeep();
+    }, 8000);
+    return () => clearInterval(iv);
+  }, [dueCashAlertCat]);
 
   // Morning Hit & Run Detector: counts days a Morning customer won on an earlier game (DB..GL) and stopped playing later games that day
   const hitAndRunMap = useMemo(() => {
@@ -2878,16 +3046,19 @@ export default function App() {
     }
   };
 
+  const lastLiveSummaryRef = useRef('');
   // Keep 24/7 live notification + Heliboard MQTT stats updated with Locked Game, Highest Jodi & Total
   useEffect(() => {
     try {
-      const catTot = categoryTotals[activeCategory] || 0;
+      const catTot = mainCategoryTotals[activeCategory] || 0;
       const top = rankedList[0];
       const topText = top
         ? `👑 ${String(top.number).padStart(2, '0')} (₹${top.amount.toLocaleString('en-IN')})`
         : '👑 —';
       const lockIcon = isLocked ? '🔒' : '🔓';
       const summary = `${lockIcon} ${activeCategory}: ₹${catTot.toLocaleString('en-IN')} • ${topText}`;
+      if (summary === lastLiveSummaryRef.current) return;
+      lastLiveSummaryRef.current = summary;
       window.SunnyNativeBridge?.updateLiveNotificationStats?.(summary);
       if (syncEnabled && cleanSyncTopic && mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(
@@ -2899,7 +3070,7 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, [activeCategory, isLocked, categoryTotals, rankedList, syncEnabled, cleanSyncTopic]);
+  }, [activeCategory, isLocked, mainCategoryTotals, rankedList, syncEnabled, cleanSyncTopic]);
 
   const categoryEntries = useMemo(() => {
     return entries
@@ -3229,27 +3400,23 @@ export default function App() {
     }
 
     // Record into Permanent Customer Khata if a customer name/id is attached
-    const selName = (customerSel?.customerName || '').trim();
-    const selPhone = (customerSel?.customerPhone || '').trim();
-    const selId = customerSel?.customerId || null;
+    const overrideMode = customerSel?.overrideMode || null;
+    const isForcedGroup = overrideMode === 'group';
+    const selName = isForcedGroup ? '' : (customerSel?.customerName || '').trim() || (overrideMode === 'cash' ? 'Cash Punter' : overrideMode === 'morning' ? 'Morning Customer' : '');
+    const selPhone = isForcedGroup ? '' : (customerSel?.customerPhone || '').trim();
+    const selId = isForcedGroup ? null : customerSel?.customerId || null;
     if (selName || selId) {
       const existingCust =
         (selId && customers.find((c) => c.id === selId)) ||
-        (selName &&
-          customers.find(
-            (c) =>
-              (c.name || '').toLowerCase() === selName.toLowerCase() ||
-              (selPhone && c.phone === selPhone) ||
-              (Array.isArray(c.aliases) && c.aliases.some((a) => a.toLowerCase() === selName.toLowerCase()))
-          )) ||
+        (selName || selPhone ? findMatchingCustomer(customers, selName, selPhone) : null) ||
         null;
       const finalCustId =
         existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const finalCustName = existingCust?.name || selName || selPhone;
 
-      const hasH2HCode = /\b(?:h2h|s2h)\b/i.test(cleanSrc) || /\b(?:h2h|s2h)\b/i.test(selName);
-      const hasM2HCode = /\bm2h\b/i.test(cleanSrc) || /\bm2h\b/i.test(selName);
-      const cleanCustName = selName.replace(/\b(?:h2h|s2h|m2h)\b/gi, '').trim() || selName;
+      const hasH2HCode = overrideMode === 'cash' || (overrideMode !== 'morning' && (KHATA_H2H_REGEX.test(cleanSrc) || KHATA_H2H_REGEX.test(selName)));
+      const hasM2HCode = overrideMode === 'morning' || (overrideMode !== 'cash' && (KHATA_M2H_REGEX.test(cleanSrc) || KHATA_M2H_REGEX.test(selName)));
+      const cleanCustName = stripKhataModeCodes(selName) || selName;
       const finalCustNameResolved = existingCust?.name || cleanCustName || selPhone;
       const effIsCashPunter = hasH2HCode ? true : hasM2HCode ? false : Boolean(existingCust?.isCashPunter);
 
@@ -3910,12 +4077,14 @@ export default function App() {
       customerName,
       customerPhone,
       copySlipId,
+      overrideMode,
     } = pendingConfirm;
     commitParsedEntries(results, sourceLabel, rawText, targetCategories, {
       customerId,
       customerName,
       customerPhone,
       copySlipId,
+      overrideMode,
     });
     if (failed.length > 0) {
       const savedCount = recordFailedPatterns(failed, '');
@@ -4253,7 +4422,7 @@ export default function App() {
     }
     const filterTag = motiMinAmount > 0 ? ` (₹${motiMinAmount}+)` : '';
     const lines = [
-      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${categoryTotals[activeCategory].toLocaleString('en-IN')})*`,
+      `*${activeCategory} Big Jodis${filterTag} (Total: ₹${mainCategoryTotals[activeCategory].toLocaleString('en-IN')})*`,
       ...filteredRankedList.map(
         (item) => `${String(item.number).padStart(2, '0')} = ${item.amount}`
       ),
@@ -4398,7 +4567,7 @@ export default function App() {
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 34px sans-serif';
     ctx.fillText(
-      `Total: ₹${categoryTotals[activeCategory].toLocaleString('en-IN')}`,
+      `Total: ₹${mainCategoryTotals[activeCategory].toLocaleString('en-IN')}`,
       W - 46,
       footY + 54
     );
@@ -4582,7 +4751,7 @@ export default function App() {
             const rawActiveRes = String(gameResults?.[activeCategory] ?? '').replace(/\D/g, '').slice(0, 2);
             const hasActiveRes = rawActiveRes.length === 2;
             const activeResNum = hasActiveRes ? normalizeJodiNumber(rawActiveRes) : '';
-            const activeSale = Number(categoryTotals?.[activeCategory]) || 0;
+            const activeSale = Number(mainCategoryTotals?.[activeCategory]) || 0;
             const activeBet = hasActiveRes
               ? entries.reduce(
                   (sum, e) =>
@@ -4611,7 +4780,7 @@ export default function App() {
               const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
               if (r.length !== 2) return s;
               const rn = normalizeJodiNumber(r);
-              const sc = Number(categoryTotals?.[cat]) || 0;
+              const sc = Number(mainCategoryTotals?.[cat]) || 0;
               const bc = entries.reduce(
                 (sum, e) => (e.category === cat && e.number === rn ? sum + (Number(e.amount) || 0) : sum),
                 0
@@ -4724,7 +4893,7 @@ export default function App() {
                       color: isActive ? '#e0f2fe' : t.textMuted,
                     }}
                   >
-                    ₹{Number(categoryTotals[cat] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    ₹{Number(mainCategoryTotals[cat] || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </span>
                 </button>
               );
@@ -4967,7 +5136,7 @@ export default function App() {
               }}
             >
               {[
-                { id: 'all', label: 'All', val: categoryTotals[activeCategory] || 0, color: '#38bdf8' },
+                { id: 'all', label: 'All', val: mainCategoryTotals[activeCategory] || 0, color: '#38bdf8' },
                 { id: 'group', label: 'Group', val: groupVsPrivateTotals.activeGroup, color: '#0ea5e9' },
                 { id: 'private', label: `Priv(${groupVsPrivateTotals.activePrivateCustomers.length})`, val: groupVsPrivateTotals.activePrivate, color: '#c084fc' },
                 { id: 'cash', label: `💵Cash(${groupVsPrivateTotals.activeCashCustomers.length})`, val: groupVsPrivateTotals.activeCash, color: '#fbbf24' },
@@ -5004,6 +5173,7 @@ export default function App() {
             const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
             const todayK = getTodayDateKey();
             const dueCat = CATEGORIES.find((c) => {
+              if (Number(gameResults?.[c] || 0) > 0) return false;
               const cVal = groupVsPrivateTotals.perCat?.[c]?.cash || 0;
               if (cVal <= 0) return false;
               if (cashAlertDismissed[`${todayK}_${c}`]) return false;
@@ -5055,7 +5225,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCashAlertDismissed((p) => ({ ...p, [`${todayK}_${dueCat}`]: true }))}
+                    onClick={() => markCashAlertConfirmed(todayK, dueCat)}
                     style={{
                       background: 'transparent',
                       border: 'none',
@@ -5687,7 +5857,7 @@ export default function App() {
             const hitAmt = resNum > 0 ? boxTotals[resNum] || 0 : 0;
             const upperPayout = Math.round(hitAmt * uRate);
             const custPayout = Math.round(hitAmt * myRate);
-            const rateDiff = upperPayout - custPayout; // negative if 90 < 95
+            const rateDiff = upperPayout - custPayout;
             const rawGameProfit = cashSale - upperPayout;
             const hissaAmt = Math.round((rawGameProfit * hissaPct) / 100);
             const netCashProfit = commEarn + hissaAmt + rateDiff;
@@ -5705,137 +5875,57 @@ export default function App() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '11.5px', fontWeight: 900, color: '#fbbf24' }}>
-                    💵 Cash Box • Cut-off: {cashCutoffTimes[activeCategory] || '--:--'}
+                    💵 Cash Box • Cut-off: {formatTime12h(cashCutoffTimes[activeCategory] || '')}
                   </span>
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlTab('cash');
-                        setToolsView('profit_loss');
-                      }}
-                      style={{
-                        background: 'rgba(16, 185, 129, 0.2)',
-                        border: '1px solid #10b981',
-                        color: '#34d399',
-                        borderRadius: '7px',
-                        padding: '4px 8px',
-                        fontSize: '10px',
-                        fontWeight: 900,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      📊 पूरा Cash हिसाब
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCopySummary}
-                      style={{
-                        background: '#f59e0b',
-                        border: 'none',
-                        color: '#451a03',
-                        borderRadius: '7px',
-                        padding: '4px 9px',
-                        fontSize: '10.5px',
-                        fontWeight: 900,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      📋 Copy आगे भेजें
-                    </button>
-                  </div>
+                  <span style={{ fontSize: '11px', fontWeight: 900, color: netCashProfit >= 0 ? '#34d399' : '#fb7185' }}>
+                    नेट: {netCashProfit >= 0 ? `+₹${netCashProfit.toLocaleString('en-IN')}` : `-₹${Math.abs(netCashProfit).toLocaleString('en-IN')}`}
+                  </span>
                 </div>
 
-                {/* Smart Commission, 90 vs 95 Rate, and Hissa Calculator */}
-                <div
-                  style={{
-                    background: 'rgba(15, 23, 42, 0.38)',
-                    borderRadius: '9px',
-                    padding: '7px 8px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '5px',
-                  }}
-                >
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
-                    <div>
-                      <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700 }}>आगे रेट (90/95)</div>
-                      <input
-                        type="number"
-                        value={cashUpperRate}
-                        onChange={(e) => {
-                          setCashUpperRate(e.target.value);
-                          localStorage.setItem('sunny_cash_upper_rate_v1', e.target.value);
-                        }}
-                        style={{
-                          width: '100%',
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '6px',
-                          padding: '3px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: t.textPrimary,
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700 }}>कमीशन (%)</div>
-                      <input
-                        type="number"
-                        value={cashCommPct}
-                        onChange={(e) => {
-                          setCashCommPct(e.target.value);
-                          localStorage.setItem('sunny_cash_comm_pct_v1', e.target.value);
-                        }}
-                        style={{
-                          width: '100%',
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '6px',
-                          padding: '3px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: t.textPrimary,
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700 }}>हिस्सा (%)</div>
-                      <input
-                        type="number"
-                        value={cashHissaPct}
-                        onChange={(e) => {
-                          setCashHissaPct(e.target.value);
-                          localStorage.setItem('sunny_cash_hissa_pct_v1', e.target.value);
-                        }}
-                        style={{
-                          width: '100%',
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '6px',
-                          padding: '3px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: t.textPrimary,
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '10.5px', color: '#e2e8f0', lineHeight: 1.45 }}>
-                    • कमीशन ({commPct}%): <strong style={{ color: '#34d399' }}>+₹{commEarn.toLocaleString('en-IN')}</strong>
-                    {' • '}हिस्सा ({hissaPct}%): <strong style={{ color: hissaAmt >= 0 ? '#34d399' : '#fb7185' }}>{hissaAmt >= 0 ? `+₹${hissaAmt.toLocaleString('en-IN')}` : `-₹${Math.abs(hissaAmt).toLocaleString('en-IN')}`}</strong>
-                    {hitAmt > 0 && (
-                      <>
-                        <br />• [{String(resNum).padStart(2, '0')}] पर आगे से ({uRate}x): <strong>₹{upperPayout.toLocaleString('en-IN')}</strong> vs कस्टमर ({myRate}x): <strong>₹{custPayout.toLocaleString('en-IN')}</strong> (फर्क: <strong style={{ color: rateDiff >= 0 ? '#34d399' : '#fb7185' }}>{rateDiff >= 0 ? `+₹${rateDiff}` : `-₹${Math.abs(rateDiff)}`}</strong>)
-                      </>
-                    )}
-                    <br />• <strong>नेट Cash प्रॉफिट:</strong> <strong style={{ color: netCashProfit >= 0 ? '#34d399' : '#fb7185' }}>{netCashProfit >= 0 ? `+₹${netCashProfit.toLocaleString('en-IN')}` : `-₹${Math.abs(netCashProfit).toLocaleString('en-IN')}`}</strong>
-                  </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCashHubPage('home');
+                      setToolsView('cash_hub');
+                    }}
+                    style={{
+                      flex: 1,
+                      background: 'rgba(245, 158, 11, 0.16)',
+                      border: '1px solid #f59e0b',
+                      color: '#fbbf24',
+                      borderRadius: '8px',
+                      padding: '7px 8px',
+                      fontSize: '11px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ⚙️ Cash Punter (Timing / रेट / हिसाब)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCashHubPage('send_ahead');
+                      setToolsView('cash_hub');
+                    }}
+                    style={{
+                      background: '#f59e0b',
+                      border: 'none',
+                      color: '#451a03',
+                      borderRadius: '8px',
+                      padding: '7px 12px',
+                      fontSize: '11px',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    📤 आगे भेजें
+                  </button>
                 </div>
 
                 {groupVsPrivateTotals.activeCashCustomers.length > 0 && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '5px', maxHeight: '110px', overflowY: 'auto' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '5px', maxHeight: '100px', overflowY: 'auto' }}>
                     {groupVsPrivateTotals.activeCashCustomers.map((cc) => (
                       <button
                         key={`cs-${cc.id}`}
@@ -6088,7 +6178,7 @@ export default function App() {
               <p style={{ fontSize: '13px', color: t.textSecondary, lineHeight: 1.45 }}>
                 All data in {activeCategory} (
                 <strong style={{ color: t.textPrimary }}>
-                  ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} • {rankedList.length} Jodis
+                  ₹{mainCategoryTotals[activeCategory].toLocaleString('en-IN')} • {rankedList.length} Jodis
                 </strong>
                 ) will be permanently deleted. Other categories will remain safe.
               </p>
@@ -6241,6 +6331,53 @@ export default function App() {
                         border: '1px solid #e5e7eb',
                       }}
                     >
+                      <button
+                        onClick={() => {
+                          setCashHubPage('home');
+                          setToolsView('cash_hub');
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#ffffff',
+                          border: 'none',
+                          borderBottom: '1px solid #f1f5f9',
+                          padding: '13px 14px',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '9px',
+                              background: '#d97706',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '17px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            💵
+                          </div>
+                          <div>
+                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                              Cash Punter Hub
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '1px' }}>
+                              Timing सेट • रेट/हिस्सा • पूरा हिसाब • आगे भेजें
+                            </div>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
+                      </button>
                       <button
                         onClick={() => {
                           setSelectedCustomerId(null);
@@ -6798,7 +6935,7 @@ export default function App() {
                               borderRadius: '999px',
                             }}
                           >
-                            ₹{grandTotal.toLocaleString('en-IN')}
+                            ₹{mainGrandTotal.toLocaleString('en-IN')}
                           </span>
                           <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
                         </div>
@@ -7113,6 +7250,444 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+              ) : toolsView === 'cash_hub' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => (cashHubPage === 'home' ? setToolsView('menu') : setCashHubPage('home'))}
+                        style={{
+                          background: t.inputBg,
+                          border: `1px solid ${t.cardBorder}`,
+                          color: t.textPrimary,
+                          borderRadius: '8px',
+                          padding: '6px 10px',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ← वापस
+                      </button>
+                      <div>
+                        <h3 style={{ fontSize: '15px', fontWeight: 900, color: '#fbbf24' }}>
+                          {cashHubPage === 'timing'
+                            ? '⏰ Cash Punter Timing सेट'
+                            : cashHubPage === 'rates'
+                              ? '💹 Cash रेट / कमीशन / हिस्सा'
+                              : cashHubPage === 'send_ahead'
+                                ? '📤 Cash काम आगे भेजें'
+                                : '💵 Cash Punter Hub'}
+                        </h3>
+                        <p style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                          {cashHubPage === 'home'
+                            ? 'हर सेक्शन का अलग पेज • साफ़ और आसान कंट्रोल'
+                            : `${CATEGORY_NAMES[activeCategory] || activeCategory} (${activeCategory}) Active`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setToolsView(null)}
+                      style={{
+                        background: t.inputBg,
+                        border: 'none',
+                        color: t.textPrimary,
+                        borderRadius: '8px',
+                        padding: '6px 8px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  {cashHubPage === 'home' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setCashHubPage('timing')}
+                        style={{
+                          width: '100%',
+                          background: t.cardBg,
+                          border: '1.5px solid rgba(245, 158, 11, 0.5)',
+                          borderRadius: '14px',
+                          padding: '15px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#fbbf24' }}>⏰ टाइमिंग सेट (DB, SG, FD, GB, GL, DS)</div>
+                          <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '3px' }}>
+                            हर गेम का कट-ऑफ टाइम सेट करें • अलर्ट व टाइम-ओवर पॉपअप यहीं से कंट्रोल होगा
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#fbbf24', fontWeight: 900 }}>›</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCashHubPage('rates')}
+                        style={{
+                          width: '100%',
+                          background: t.cardBg,
+                          border: `1.5px solid ${t.cardBorder}`,
+                          borderRadius: '14px',
+                          padding: '15px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: t.textPrimary }}>💹 रेट / कमीशन / हिस्सा सेट</div>
+                          <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '3px' }}>
+                            आगे रेट: {cashUpperRate}x • कमीशन: {cashCommPct}% • हिस्सा: {cashHissaPct}%
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: t.textSecondary, fontWeight: 900 }}>›</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlTab('cash');
+                          setToolsView('profit_loss');
+                        }}
+                        style={{
+                          width: '100%',
+                          background: t.cardBg,
+                          border: '1.5px solid rgba(16, 185, 129, 0.45)',
+                          borderRadius: '14px',
+                          padding: '15px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#34d399' }}>📊 पूरा हिसाब (Cash Punter P&L)</div>
+                          <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '3px' }}>
+                            आज का कुल Cash काम: ₹{Math.round(groupVsPrivateTotals.allCash || 0).toLocaleString('en-IN')} • नेट प्रॉफिट/लॉस देखें
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#34d399', fontWeight: 900 }}>›</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCashHubPage('send_ahead')}
+                        style={{
+                          width: '100%',
+                          background: 'linear-gradient(135deg, rgba(245,158,11,0.22), rgba(217,119,6,0.12))',
+                          border: '1.5px solid #f59e0b',
+                          borderRadius: '14px',
+                          padding: '15px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#fde68a' }}>📤 आगे भेजें (Copy & Send Ahead)</div>
+                          <div style={{ fontSize: '11px', color: '#cbd5e1', marginTop: '3px' }}>
+                            {activeCategory} Cash काम (₹{Math.round(groupVsPrivateTotals.activeCash || 0).toLocaleString('en-IN')}) कॉपी करके आगे भेजें
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '18px', color: '#fbbf24', fontWeight: 900 }}>›</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {cashHubPage === 'timing' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div
+                        style={{
+                          background: t.cardBg,
+                          border: '1px solid rgba(245, 158, 11, 0.4)',
+                          borderRadius: '14px',
+                          padding: '12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#fbbf24' }}>
+                          हर गेम का समय सेट करें — इसी समय पर आपको "काम आगे भेजो" का अलर्ट आएगा और उसके बाद कस्टमर की एंट्री लॉक हो जाएगी।
+                        </div>
+                        {CATEGORIES.map((c) => (
+                          <div
+                            key={`hub-cut-${c}`}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              borderRadius: '10px',
+                              padding: '10px 12px',
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 900, color: t.textPrimary }}>
+                                {CATEGORY_NAMES[c]} ({c})
+                              </div>
+                              <div style={{ fontSize: '10.5px', color: '#fbbf24', fontWeight: 700 }}>
+                                Cut-off: {formatTime12h(cashCutoffTimes[c] || '')}
+                              </div>
+                            </div>
+                            <input
+                              type="time"
+                              value={cashCutoffTimes[c] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCashCutoffTimes((prev) => {
+                                  const next = { ...prev, [c]: val };
+                                  try {
+                                    localStorage.setItem('sunny_cash_cutoff_times_v2', JSON.stringify(next));
+                                  } catch {}
+                                  return next;
+                                });
+                              }}
+                              style={{
+                                background: t.cardBg,
+                                border: '1.5px solid #f59e0b',
+                                borderRadius: '8px',
+                                padding: '6px 10px',
+                                fontSize: '13px',
+                                fontWeight: 900,
+                                color: t.textPrimary,
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setPreviewCashCutoffPopup(true)}
+                        style={{
+                          width: '100%',
+                          background: '#be123c',
+                          border: 'none',
+                          color: '#ffffff',
+                          borderRadius: '12px',
+                          padding: '12px',
+                          fontSize: '12.5px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        👁️ कस्टमर टाइम-ओवर पॉपअप डेमो देखें
+                      </button>
+                    </div>
+                  )}
+
+                  {cashHubPage === 'rates' && (
+                    <div
+                      style={{
+                        background: t.cardBg,
+                        border: `1px solid ${t.cardBorder}`,
+                        borderRadius: '14px',
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: t.textSecondary, marginBottom: '4px' }}>
+                          आगे का रेट (Upper Rate — जैसे 90 या 95)
+                        </div>
+                        <input
+                          type="number"
+                          value={cashUpperRate}
+                          onChange={(e) => {
+                            setCashUpperRate(e.target.value);
+                            localStorage.setItem('sunny_cash_upper_rate_v1', e.target.value);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '10px',
+                            padding: '10px 12px',
+                            fontSize: '14px',
+                            fontWeight: 900,
+                            color: t.textPrimary,
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: t.textSecondary, marginBottom: '4px' }}>
+                          कमीशन (%)
+                        </div>
+                        <input
+                          type="number"
+                          value={cashCommPct}
+                          onChange={(e) => {
+                            setCashCommPct(e.target.value);
+                            localStorage.setItem('sunny_cash_comm_pct_v1', e.target.value);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '10px',
+                            padding: '10px 12px',
+                            fontSize: '14px',
+                            fontWeight: 900,
+                            color: t.textPrimary,
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: t.textSecondary, marginBottom: '4px' }}>
+                          हिस्सा (%)
+                        </div>
+                        <input
+                          type="number"
+                          value={cashHissaPct}
+                          onChange={(e) => {
+                            setCashHissaPct(e.target.value);
+                            localStorage.setItem('sunny_cash_hissa_pct_v1', e.target.value);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: t.inputBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            borderRadius: '10px',
+                            padding: '10px 12px',
+                            fontSize: '14px',
+                            fontWeight: 900,
+                            color: t.textPrimary,
+                          }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          showToast('✅ Cash रेट व हिस्सा सेव हो गया!');
+                          setCashHubPage('home');
+                        }}
+                        style={{
+                          width: '100%',
+                          background: '#16a34a',
+                          border: 'none',
+                          color: '#ffffff',
+                          borderRadius: '10px',
+                          padding: '12px',
+                          fontSize: '13px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ✅ सेव करें
+                      </button>
+                    </div>
+                  )}
+
+                  {cashHubPage === 'send_ahead' && (() => {
+                    const cat = activeCategory;
+                    const cashAmt = Math.round(groupVsPrivateTotals.perCat?.[cat]?.cash || 0);
+                    return (
+                      <div
+                        style={{
+                          background: t.cardBg,
+                          border: '1.5px solid #f59e0b',
+                          borderRadius: '14px',
+                          padding: '14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '12px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                          {CATEGORIES.map((c) => (
+                            <button
+                              key={`send-cat-${c}`}
+                              type="button"
+                              onClick={() => setActiveCategory(c)}
+                              style={{
+                                flex: 1,
+                                minWidth: '46px',
+                                background: activeCategory === c ? '#f59e0b' : t.inputBg,
+                                color: activeCategory === c ? '#451a03' : t.textPrimary,
+                                border: `1px solid ${activeCategory === c ? '#f59e0b' : t.cardBorder}`,
+                                borderRadius: '8px',
+                                padding: '7px 4px',
+                                fontSize: '11px',
+                                fontWeight: 900,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ textAlign: 'center', padding: '10px', background: t.inputBg, borderRadius: '10px' }}>
+                          <div style={{ fontSize: '11.5px', color: t.textSecondary, fontWeight: 800 }}>
+                            {CATEGORY_NAMES[cat]} ({cat}) • Cut-off: {formatTime12h(cashCutoffTimes[cat] || '')}
+                          </div>
+                          <div style={{ fontSize: '26px', fontWeight: 900, color: '#fbbf24', marginTop: '4px' }}>
+                            ₹{cashAmt.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBoxViewFilter('cash');
+                            setTimeout(() => handleCopySummary(), 80);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: '#f59e0b',
+                            border: 'none',
+                            color: '#451a03',
+                            borderRadius: '11px',
+                            padding: '13px',
+                            fontSize: '13.5px',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          📋 {cat} Cash काम Copy करें & आगे भेजें
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markCashAlertConfirmed(getTodayDateKey(), cat);
+                            showToast(`✅ ${cat} का काम आगे भेजने के लिए Confirm हो गया!`);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: '#16a34a',
+                            border: 'none',
+                            color: '#ffffff',
+                            borderRadius: '11px',
+                            padding: '12px',
+                            fontSize: '12.5px',
+                            fontWeight: 900,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ✅ काम आगे भेज दिया (Alert बंद करें)
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
               ) : toolsView === 'all_sales' ? (
                 <>
                   <div
@@ -7163,7 +7738,7 @@ export default function App() {
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     {CATEGORIES.map((cat) => {
-                      const catAmt = categoryTotals[cat] || 0;
+                      const catAmt = mainCategoryTotals[cat] || 0;
                       const catCount = entries.filter((e) => e.category === cat).length;
                       const catGP = groupVsPrivateTotals.perCat[cat] || { group: 0, private: 0 };
                       return (
@@ -7230,7 +7805,7 @@ export default function App() {
                       Final Total Sale (All 6)
                     </span>
                     <span style={{ fontSize: '18px', fontWeight: 900, color: t.accentText }}>
-                      ₹{grandTotal.toLocaleString('en-IN')}
+                      ₹{mainGrandTotal.toLocaleString('en-IN')}
                     </span>
                   </div>
 
@@ -7240,9 +7815,9 @@ export default function App() {
                       const lines = [
                         '*All Games Total Sale*',
                         ...CATEGORIES.map(
-                          (cat) => `${cat}: ₹${(categoryTotals[cat] || 0).toLocaleString('en-IN')}`
+                          (cat) => `${cat}: ₹${(mainCategoryTotals[cat] || 0).toLocaleString('en-IN')}`
                         ),
-                        `*Final Total: ₹${grandTotal.toLocaleString('en-IN')}*`,
+                        `*Final Total: ₹${mainGrandTotal.toLocaleString('en-IN')}*`,
                       ].join('\n');
                       try {
                         await navigator.clipboard.writeText(lines);
@@ -7303,7 +7878,7 @@ export default function App() {
                           🔥 {activeCategory} — Top Jodis
                         </h2>
                         <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          Total: ₹{categoryTotals[activeCategory].toLocaleString('en-IN')} ({filteredRankedList.length}
+                          Total: ₹{mainCategoryTotals[activeCategory].toLocaleString('en-IN')} ({filteredRankedList.length}
                           {motiMinAmount > 0 ? ` / ${rankedList.length}` : ''} Jodis)
                         </p>
                       </div>
@@ -7600,7 +8175,7 @@ export default function App() {
                             ? item.amount - motiMinAmount
                             : item.amount;
                         const tier = tierByAmount[item.amount];
-                        const catTotal = categoryTotals[activeCategory] || 1;
+                        const catTotal = mainCategoryTotals[activeCategory] || 1;
                         const pct = ((item.amount / catTotal) * 100).toFixed(1);
                         const isRowCopied = copiedKey === item.number;
                         const isChecked = motiSelectedNums.includes(item.number);
@@ -9649,25 +10224,51 @@ export default function App() {
                   const addManualCustomer = (asCash = false) => {
                     const nm = khataNewNameInput.trim();
                     if (!nm) return;
-                    const exists = customers.some(
-                      (c) => (c.name || '').trim().toLowerCase() === nm.toLowerCase()
-                    );
-                    if (exists) {
-                      showToast('Customer already exists');
+                    const hasH2HCode = KHATA_H2H_REGEX.test(nm);
+                    const hasM2HCode = KHATA_M2H_REGEX.test(nm);
+                    const cleanNm = stripKhataModeCodes(nm) || nm;
+                    const finalAsCash = hasH2HCode ? true : hasM2HCode ? false : Boolean(asCash);
+                    const digitsOnly = cleanNm.replace(/\D/g, '');
+                    const existingCust = findMatchingCustomer(customers, cleanNm, digitsOnly);
+                    if (existingCust) {
+                      if (Boolean(existingCust.isCashPunter) === finalAsCash) {
+                        showToast('Customer already exists');
+                        return;
+                      }
+                      setCustomers((prev) =>
+                        prev.map((c) => {
+                          if (c.id !== existingCust.id) return c;
+                          const aliases = Array.isArray(c.aliases) ? [...c.aliases] : [];
+                          if (cleanNm && !aliases.some((a) => a.toLowerCase() === cleanNm.toLowerCase())) {
+                            aliases.push(cleanNm);
+                          }
+                          if (nm && !aliases.some((a) => a.toLowerCase() === nm.toLowerCase())) {
+                            aliases.push(nm);
+                          }
+                          return {
+                            ...c,
+                            aliases,
+                            isCashPunter: finalAsCash,
+                            forcePass: finalAsCash,
+                          };
+                        })
+                      );
+                      setKhataNewNameInput('');
+                      showToast(finalAsCash ? `💵 ${existingCust.name} -> Cash Punter (H2H/S2S) ✓` : `🌅 ${existingCust.name} -> Morning Khata ✓`);
                       return;
                     }
                     const nowTs = Date.now();
-                    const digitsOnly = nm.replace(/\D/g, '');
+                    const initialAliases = cleanNm.toLowerCase() === nm.toLowerCase() ? [cleanNm] : [cleanNm, nm];
                     setCustomers((prev) => [
                       {
                         id: `cust-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
-                        name: nm,
-                        aliases: [nm],
+                        name: cleanNm,
+                        aliases: initialAliases,
                         phone: digitsOnly.length === 10 ? digitsOnly : '',
                         ratePer10: null,
                         manualTier: null,
-                        isCashPunter: Boolean(asCash),
-                        forcePass: Boolean(asCash),
+                        isCashPunter: finalAsCash,
+                        forcePass: finalAsCash,
                         forceSafe: false,
                         firstSeenAt: nowTs,
                         lastActiveAt: nowTs,
@@ -9678,7 +10279,7 @@ export default function App() {
                       ...prev,
                     ]);
                     setKhataNewNameInput('');
-                    showToast(asCash ? `💵 Cash Punter ${nm} added ✓` : `🌅 Morning Customer ${nm} added ✓`);
+                    showToast(finalAsCash ? `💵 Cash Punter ${cleanNm} added ✓` : `🌅 Morning Customer ${cleanNm} added ✓`);
                   };
 
                   if (selectedStats) {
@@ -11019,7 +11620,7 @@ export default function App() {
                                         setCashCutoffTimes((prev) => {
                                           const next = { ...prev, [c]: val };
                                           try {
-                                            localStorage.setItem('sunny_cash_cutoff_times_v1', JSON.stringify(next));
+                                            localStorage.setItem('sunny_cash_cutoff_times_v2', JSON.stringify(next));
                                           } catch {}
                                           return next;
                                         });
@@ -12888,7 +13489,7 @@ export default function App() {
                     const resNum = normalizeJodiNumber(clean);
                     const gBatches = customerBatches.filter((b) => b.dateKey === activeDateKey && b.category === cat);
                     const batchSale = gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
-                    const liveSale = activeDateKey === todayKey ? (Number(categoryTotals?.[cat]) || 0) : 0;
+                    const liveSale = activeDateKey === todayKey ? (Number(mainCategoryTotals?.[cat]) || 0) : 0;
                     const finalSale = Math.max(batchSale, liveSale);
                     let gPayout = 0;
                     let gBet = 0;
@@ -13363,7 +13964,7 @@ export default function App() {
                       (b) => b.dateKey === activePlDateKey && b.category === cat
                     );
                     const batchSale = dayCatBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
-                    const liveSale = isPlToday ? (Number(categoryTotals?.[cat]) || 0) : batchSale;
+                    const liveSale = isPlToday ? (Number(mainCategoryTotals?.[cat]) || 0) : batchSale;
                     const liveBetOnRes = hasLiveResult
                       ? entries.reduce(
                           (sum, e) =>
@@ -16077,9 +16678,178 @@ export default function App() {
 
           const msgTotal = pendingConfirm.results.reduce((s, x) => s + x.amount, 0);
           const declaredTotal = extractDeclaredTotal(pendingConfirm.rawText);
-          const currentCatTotal = categoryTotals[activeCategory] || 0;
+          const currentCatTotal = mainCategoryTotals[activeCategory] || 0;
           const nextCatTotal = currentCatTotal + msgTotal;
           const totalMatches = declaredTotal !== null && Math.abs(declaredTotal - msgTotal) < 0.01;
+
+          const pRawCheck = pendingConfirm.rawText || '';
+          const pNameCheck = (pendingConfirm.customerName || '').trim();
+          const cleanPNameCheck = stripKhataModeCodes(pNameCheck);
+          const pCustCheck =
+            (pendingConfirm.customerId && customers.find((c) => c.id === pendingConfirm.customerId)) ||
+            (pNameCheck || pendingConfirm.customerPhone
+              ? findMatchingCustomer(customers, pNameCheck, pendingConfirm.customerPhone)
+              : null);
+          const hasH2HCheck = KHATA_H2H_REGEX.test(pRawCheck) || KHATA_H2H_REGEX.test(pNameCheck);
+          const hasM2HCheck = KHATA_M2H_REGEX.test(pRawCheck) || KHATA_M2H_REGEX.test(pNameCheck);
+          const autoCashPunter = hasH2HCheck || (!hasM2HCheck && Boolean(pCustCheck?.isCashPunter));
+          const autoGroupWork = !pendingConfirm.customerId && !cleanPNameCheck && !hasH2HCheck && !hasM2HCheck;
+          const resolvedMode =
+            pendingConfirm.overrideMode ||
+            (autoCashPunter ? 'cash' : autoGroupWork ? 'group' : 'morning');
+          const isCashPunterPending = resolvedMode === 'cash';
+          const cutoffStrCheck = cashCutoffTimes?.[activeCategory] || '';
+          const isCashOverPopup =
+            isCashPunterPending && isPastCashCutoff(activeCategory, cashCutoffTimes, Date.now(), true);
+
+          if (isCashOverPopup) {
+            const nowStr12 = new Date().toLocaleTimeString('en-IN', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            });
+            const custDispName = pCustCheck?.name || cleanPNameCheck || 'Cash Punter';
+            const gameTitle = CATEGORY_NAMES[activeCategory] || activeCategory;
+            return (
+              <div
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  background: '#050811',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '16px',
+                  gap: '12px',
+                  zIndex: 9998,
+                }}
+                onClick={handleCancelPendingAdd}
+              >
+                {/* Official Head Office / Central Exchange Server Closed Card (Screenshot-Ready) */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    background: 'linear-gradient(165deg, #0b1120 0%, #1a0b12 58%, #090d16 100%)',
+                    border: '2px solid #ef4444',
+                    borderRadius: '18px',
+                    padding: '15px',
+                    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(248, 113, 113, 0.25)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(248, 113, 113, 0.28)', paddingBottom: '8px' }}>
+                    <span style={{ fontSize: '9.5px', fontWeight: 900, letterSpacing: '1px', color: '#94a3b8' }}>
+                      🌐 CENTRAL EXCHANGE GATEWAY
+                    </span>
+                    <span style={{ fontSize: '9.5px', fontWeight: 900, color: '#fda4af', background: 'rgba(225, 29, 72, 0.25)', border: '1px solid #f43f5e', borderRadius: '999px', padding: '2px 8px' }}>
+                      🔴 PORTAL LOCKED
+                    </span>
+                  </div>
+
+                  <div style={{ textAlign: 'center', padding: '2px 0' }}>
+                    <div style={{ fontSize: '15px', fontWeight: 900, color: '#ffffff', letterSpacing: '0.4px' }}>
+                      HEAD OFFICE — BOOKING CLOSED
+                    </div>
+                    <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#fbbf24', marginTop: '3px' }}>
+                      🔒 GAME WINDOW EXPIRED • UPSTREAM SERVER LOCKED
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '7px',
+                      background: 'rgba(15, 23, 42, 0.78)',
+                      border: '1px solid rgba(148, 163, 184, 0.2)',
+                      borderRadius: '12px',
+                      padding: '10px',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>GAME / MARKET</div>
+                      <div style={{ fontSize: '12.5px', color: '#fbbf24', fontWeight: 900 }}>
+                        {gameTitle} ({activeCategory})
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>SLIP STATUS</div>
+                      <div style={{ fontSize: '12px', color: '#fb7185', fontWeight: 900 }}>❌ REJECTED (LATE)</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>COMPANY CUT-OFF</div>
+                      <div style={{ fontSize: '12px', color: '#34d399', fontWeight: 900 }}>
+                        {formatTime12h(cutoffStrCheck)}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>SERVER TIME</div>
+                      <div style={{ fontSize: '12px', color: '#fda4af', fontWeight: 900 }}>{nowStr12}</div>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      background: 'rgba(225, 29, 72, 0.14)',
+                      border: '1.5px solid rgba(244, 63, 94, 0.5)',
+                      borderRadius: '12px',
+                      padding: '10px 12px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#fda4af', marginBottom: '4px' }}>
+                      {custDispName} • पर्चा राशि: ₹{msgTotal.toLocaleString('en-IN')} ({pendingConfirm.results.length} जोड़ियाँ)
+                    </div>
+                    <div style={{ fontSize: '11.5px', lineHeight: 1.5, color: '#f8fafc', fontWeight: 700 }}>
+                      ⚠️ UPSTREAM SERVER NOTICE: हेड ऑफिस / मेन कंपनी सर्वर द्वारा इस गेम की बुकिंग विंडो निर्धारित समय ({formatTime12h(cutoffStrCheck)}) पर स्वतः बंद कर दी गई है। आगे की पासिंग लाइन लॉक होने के कारण यह पर्चा सिस्टम द्वारा स्वीकार नहीं किया जा सका।
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      textAlign: 'center',
+                      fontSize: '9.5px',
+                      fontWeight: 900,
+                      letterSpacing: '1px',
+                      color: '#fca5a5',
+                      background: 'rgba(239, 68, 68, 0.1)',
+                      border: '1px dashed rgba(248, 113, 113, 0.45)',
+                      borderRadius: '8px',
+                      padding: '6px',
+                    }}
+                  >
+                    ERR_EXCHANGE_WINDOW_CLOSED_503 • AUTO-SYNC LOCKED
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCancelPendingAdd}
+                  style={{
+                    width: '100%',
+                    maxWidth: '400px',
+                    background: '#1e293b',
+                    border: '1px solid #334155',
+                    color: '#e2e8f0',
+                    borderRadius: '10px',
+                    padding: '11px',
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕ Close
+                </button>
+              </div>
+            );
+          }
+
+          const modeColor =
+            resolvedMode === 'cash' ? '#f59e0b' : resolvedMode === 'group' ? '#0ea5e9' : '#10b981';
 
           return (
             <div
@@ -16100,7 +16870,7 @@ export default function App() {
                 style={{
                   width: '100%',
                   background: t.cardBg,
-                  border: `2px solid ${t.accent}`,
+                  border: `2.5px solid ${modeColor}`,
                   borderRadius: '20px',
                   padding: '16px',
                   maxHeight: '88vh',
@@ -16129,20 +16899,44 @@ export default function App() {
                   </button>
                 </div>
 
+                {/* 1-Tap Bucket Switcher: Cash Punter / Morning / Group */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                  {[
+                    { id: 'cash', label: '💵 Cash Punter', col: '#f59e0b', textCol: '#451a03' },
+                    { id: 'morning', label: '🌅 Morning', col: '#10b981', textCol: '#022c22' },
+                    { id: 'group', label: '👥 Group', col: '#0ea5e9', textCol: '#082f49' },
+                  ].map((opt) => {
+                    const active = resolvedMode === opt.id;
+                    return (
+                      <button
+                        key={`mode-sw-${opt.id}`}
+                        type="button"
+                        onClick={() =>
+                          setPendingConfirm((prev) => (prev ? { ...prev, overrideMode: opt.id } : null))
+                        }
+                        style={{
+                          background: active ? opt.col : t.inputBg,
+                          border: `1.5px solid ${active ? opt.col : t.cardBorder}`,
+                          color: active ? opt.textCol : t.textSecondary,
+                          borderRadius: '9px',
+                          padding: '7px 4px',
+                          fontSize: '11px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Live Cash Punter / Morning Khata / Hit & Run / Group Alert Banner */}
                 {(() => {
-                  const pRaw = pendingConfirm.rawText || '';
-                  const pName = (pendingConfirm.customerName || '').trim();
-                  const cleanPName = pName.replace(/\b(?:h2h|s2h|m2h)\b/gi, '').trim();
-                  const pCust = pendingConfirm.customerId
-                    ? customers.find((c) => c.id === pendingConfirm.customerId)
-                    : cleanPName
-                      ? customers.find((c) => (c.name || '').toLowerCase() === cleanPName.toLowerCase())
-                      : null;
-                  const hasH2H = /\b(?:h2h|s2h)\b/i.test(pRaw) || /\b(?:h2h|s2h)\b/i.test(pName);
-                  const hasM2H = /\bm2h\b/i.test(pRaw) || /\bm2h\b/i.test(pName);
-                  const isCashPunterCust = hasH2H || (!hasM2H && Boolean(pCust?.isCashPunter));
-                  const isGroupWork = !pendingConfirm.customerId && !cleanPName && !hasH2H && !hasM2H;
+                  const pCust = pCustCheck;
+                  const cleanPName = cleanPNameCheck;
+                  const isCashPunterCust = resolvedMode === 'cash';
+                  const isGroupWork = resolvedMode === 'group';
                   const hrCount = pCust ? hitAndRunMap.get(pCust.id) || 0 : 0;
                   const cutoffStr = cashCutoffTimes?.[activeCategory] || '';
                   let isCashOver = false;
@@ -17116,11 +17910,11 @@ export default function App() {
                     ⚠️ Wrong
                   </button>
                   {(() => {
-                    const pCust = pendingConfirm.customerId
-                      ? customers.find((c) => c.id === pendingConfirm.customerId)
-                      : pendingConfirm.customerName
-                        ? customers.find((c) => (c.name || '').toLowerCase() === pendingConfirm.customerName.toLowerCase())
-                        : null;
+                    const pCust =
+                      (pendingConfirm.customerId && customers.find((c) => c.id === pendingConfirm.customerId)) ||
+                      (pendingConfirm.customerName || pendingConfirm.customerPhone
+                        ? findMatchingCustomer(customers, pendingConfirm.customerName, pendingConfirm.customerPhone)
+                        : null);
                     const cutoffStr = cashCutoffTimes?.[activeCategory] || '';
                     let isCashOver = false;
                     if (pCust?.isCashPunter && /^\d{2}:\d{2}$/.test(cutoffStr)) {
@@ -17168,13 +17962,13 @@ export default function App() {
                         onClick={handleConfirmPendingAdd}
                         style={{
                           flex: 1.7,
-                          background: t.accent,
+                          background: modeColor,
                           border: 'none',
-                          color: '#ffffff',
+                          color: resolvedMode === 'cash' ? '#451a03' : '#ffffff',
                           borderRadius: '10px',
                           padding: '12px 8px',
                           fontSize: '12px',
-                          fontWeight: 800,
+                          fontWeight: 900,
                           cursor: 'pointer',
                         }}
                       >
@@ -17185,9 +17979,15 @@ export default function App() {
                               ? pendingConfirm.targetCategories
                               : [activeCategory];
                           const grandTot = msgTotal * targets.length;
+                          const modeTag =
+                            resolvedMode === 'cash'
+                              ? '💵 Cash में Confirm'
+                              : resolvedMode === 'group'
+                                ? '👥 Group में Confirm'
+                                : '🌅 Morning में Confirm';
                           return targets.length > 1
-                            ? `Confirm ${targets.join('+')} (₹${grandTot.toLocaleString('en-IN')})`
-                            : `Confirm (₹${msgTotal.toLocaleString('en-IN')})`;
+                            ? `${modeTag} ${targets.join('+')} (₹${grandTot.toLocaleString('en-IN')})`
+                            : `${modeTag} (₹${msgTotal.toLocaleString('en-IN')})`;
                         })()}
                       </button>
                     );
@@ -17197,6 +17997,262 @@ export default function App() {
             </div>
           );
         })()}
+        {/* Preview Modal for Customer Head-Office Time-Over Popup */}
+        {previewCashCutoffPopup && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: '#050811',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              gap: '12px',
+              zIndex: 9998,
+            }}
+            onClick={() => setPreviewCashCutoffPopup(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '400px',
+                background: 'linear-gradient(165deg, #0b1120 0%, #1a0b12 58%, #090d16 100%)',
+                border: '2px solid #ef4444',
+                borderRadius: '18px',
+                padding: '15px',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(248, 113, 113, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(248, 113, 113, 0.28)', paddingBottom: '8px' }}>
+                <span style={{ fontSize: '9.5px', fontWeight: 900, letterSpacing: '1px', color: '#94a3b8' }}>
+                  🌐 CENTRAL EXCHANGE GATEWAY
+                </span>
+                <span style={{ fontSize: '9.5px', fontWeight: 900, color: '#fda4af', background: 'rgba(225, 29, 72, 0.25)', border: '1px solid #f43f5e', borderRadius: '999px', padding: '2px 8px' }}>
+                  🔴 PORTAL LOCKED
+                </span>
+              </div>
+
+              <div style={{ textAlign: 'center', padding: '2px 0' }}>
+                <div style={{ fontSize: '15px', fontWeight: 900, color: '#ffffff', letterSpacing: '0.4px' }}>
+                  HEAD OFFICE — BOOKING CLOSED
+                </div>
+                <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#fbbf24', marginTop: '3px' }}>
+                  🔒 GAME WINDOW EXPIRED • UPSTREAM SERVER LOCKED
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '7px',
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  border: '1px solid rgba(148, 163, 184, 0.2)',
+                  borderRadius: '12px',
+                  padding: '10px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>GAME / MARKET</div>
+                  <div style={{ fontSize: '12.5px', color: '#fbbf24', fontWeight: 900 }}>
+                    {CATEGORY_NAMES[activeCategory] || activeCategory} ({activeCategory})
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>SLIP STATUS</div>
+                  <div style={{ fontSize: '12px', color: '#fb7185', fontWeight: 900 }}>❌ REJECTED (LATE)</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>COMPANY CUT-OFF</div>
+                  <div style={{ fontSize: '12px', color: '#34d399', fontWeight: 900 }}>
+                    {formatTime12h(cashCutoffTimes[activeCategory] || '17:45')}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '9px', color: '#94a3b8', fontWeight: 700 }}>SERVER TIME</div>
+                  <div style={{ fontSize: '12px', color: '#fda4af', fontWeight: 900 }}>
+                    {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'rgba(225, 29, 72, 0.14)',
+                  border: '1.5px solid rgba(244, 63, 94, 0.5)',
+                  borderRadius: '12px',
+                  padding: '10px 12px',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#fda4af', marginBottom: '4px' }}>
+                  Demo Customer • पर्चा राशि: ₹2,400 (12 जोड़ियाँ)
+                </div>
+                <div style={{ fontSize: '11.5px', lineHeight: 1.5, color: '#f8fafc', fontWeight: 700 }}>
+                  ⚠️ UPSTREAM SERVER NOTICE: हेड ऑफिस / मेन कंपनी सर्वर द्वारा इस गेम की बुकिंग विंडो निर्धारित समय ({formatTime12h(cashCutoffTimes[activeCategory] || '17:45')}) पर स्वतः बंद कर दी गई है। आगे की पासिंग लाइन लॉक होने के कारण यह पर्चा सिस्टम द्वारा स्वीकार नहीं किया जा सका।
+                </div>
+              </div>
+
+              <div
+                style={{
+                  textAlign: 'center',
+                  fontSize: '9.5px',
+                  fontWeight: 900,
+                  letterSpacing: '1px',
+                  color: '#fca5a5',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px dashed rgba(248, 113, 113, 0.45)',
+                  borderRadius: '8px',
+                  padding: '6px',
+                }}
+              >
+                ERR_EXCHANGE_WINDOW_CLOSED_503 • AUTO-SYNC LOCKED
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPreviewCashCutoffPopup(false)}
+              style={{
+                width: '100%',
+                maxWidth: '400px',
+                background: '#1e293b',
+                border: '1px solid #334155',
+                color: '#e2e8f0',
+                borderRadius: '10px',
+                padding: '11px',
+                fontSize: '12.5px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              ✕ Close
+            </button>
+          </div>
+        )}
+
+        {/* Urgent Repeating Cash Cut-off "काम आगे भेजो" Alert Modal */}
+        {dueCashAlertCat && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(2, 6, 23, 0.88)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              zIndex: 9999,
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '400px',
+                background: 'linear-gradient(160deg, #1f0a10 0%, #1e1b4b 100%)',
+                border: '2.5px solid #f59e0b',
+                borderRadius: '20px',
+                padding: '18px',
+                boxShadow: '0 24px 60px rgba(245, 158, 11, 0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+              }}
+            >
+              <div style={{ textAlign: 'center' }}>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    background: '#e11d48',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: 900,
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    letterSpacing: '0.8px',
+                  }}
+                >
+                  🚨 URGENT CASH ALERT • काम आगे भेजो!
+                </div>
+                <div style={{ marginTop: '10px', fontSize: '18px', fontWeight: 900, color: '#fbbf24' }}>
+                  {CATEGORY_NAMES[dueCashAlertCat] || dueCashAlertCat} ({dueCashAlertCat})
+                </div>
+                <div style={{ marginTop: '4px', fontSize: '13px', fontWeight: 800, color: '#f8fafc' }}>
+                  समय: {formatTime12h(cashCutoffTimes[dueCashAlertCat] || '')} हो गया है!
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1.5px solid rgba(245, 158, 11, 0.5)',
+                  borderRadius: '12px',
+                  padding: '12px',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#fde68a' }}>
+                  💵 कुल Cash Punter काम (आगे भेजने के लिए)
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#ffffff', marginTop: '2px' }}>
+                  ₹{Math.round(groupVsPrivateTotals.perCat?.[dueCashAlertCat]?.cash || 0).toLocaleString('en-IN')}
+                </div>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#cbd5e1', marginTop: '4px' }}>
+                  कृपया तुरंत काम आगे भेजें ताकि कोई नुकसान न लगे!
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCategory(dueCashAlertCat);
+                  setBoxViewFilter('cash');
+                  markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
+                }}
+                style={{
+                  width: '100%',
+                  background: '#f59e0b',
+                  border: 'none',
+                  color: '#451a03',
+                  borderRadius: '11px',
+                  padding: '11px',
+                  fontSize: '13px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                📋 Cash Box खोलें & आगे भेजें
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
+                  showToast(`✅ ${dueCashAlertCat} Cash Alert Confirm हो गया!`);
+                }}
+                style={{
+                  width: '100%',
+                  background: '#16a34a',
+                  border: 'none',
+                  color: '#ffffff',
+                  borderRadius: '11px',
+                  padding: '12px',
+                  fontSize: '13px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                ✅ हाँ, काम आगे भेज रहा हूँ (Confirm)
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
