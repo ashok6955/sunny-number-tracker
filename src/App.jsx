@@ -5691,26 +5691,47 @@ export default function App() {
                   gap: '7px',
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '11.5px', fontWeight: 900, color: '#fbbf24' }}>
-                    💵 Cash Punter Box • Cut-off: {cashCutoffTimes[activeCategory] || '--:--'}
+                    💵 Cash Box • Cut-off: {cashCutoffTimes[activeCategory] || '--:--'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleCopySummary}
-                    style={{
-                      background: '#f59e0b',
-                      border: 'none',
-                      color: '#451a03',
-                      borderRadius: '7px',
-                      padding: '4px 9px',
-                      fontSize: '10.5px',
-                      fontWeight: 900,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    📋 Copy Cash Work (आगे भेजें)
-                  </button>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlTab('cash');
+                        setToolsView('profit_loss');
+                      }}
+                      style={{
+                        background: 'rgba(16, 185, 129, 0.2)',
+                        border: '1px solid #10b981',
+                        color: '#34d399',
+                        borderRadius: '7px',
+                        padding: '4px 8px',
+                        fontSize: '10px',
+                        fontWeight: 900,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      📊 पूरा Cash हिसाब
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopySummary}
+                      style={{
+                        background: '#f59e0b',
+                        border: 'none',
+                        color: '#451a03',
+                        borderRadius: '7px',
+                        padding: '4px 9px',
+                        fontSize: '10.5px',
+                        fontWeight: 900,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      📋 Copy आगे भेजें
+                    </button>
+                  </div>
                 </div>
 
                 {/* Smart Commission, 90 vs 95 Rate, and Hissa Calculator */}
@@ -13668,17 +13689,276 @@ export default function App() {
                             color: plTab === 'final' ? '#052e16' : t.textSecondary,
                             borderRadius: '8px',
                             padding: '7px 8px',
-                            fontSize: '12px',
+                            fontSize: '11.5px',
                             fontWeight: 800,
                             cursor: 'pointer',
                             boxShadow: plTab === 'final' ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
                           }}
                         >
-                          Final History ({plHistory.length})
+                          Final ({plHistory.length})
+                        </button>
+                        <button
+                          onClick={() => setPlTab('cash')}
+                          style={{
+                            flex: 1,
+                            background: plTab === 'cash' ? '#d97706' : 'transparent',
+                            border: 'none',
+                            color: plTab === 'cash' ? '#ffffff' : t.textSecondary,
+                            borderRadius: '8px',
+                            padding: '7px 8px',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            boxShadow: plTab === 'cash' ? '0 2px 6px rgba(0,0,0,0.22)' : 'none',
+                          }}
+                        >
+                          💵 Cash Hisab
                         </button>
                       </div>
 
-                      {plTab === 'today' ? (
+                      {plTab === 'cash' ? (() => {
+                        const cashBatchesForDate = (customerBatches || []).filter(
+                          (b) => b?.dateKey === activeDateKey && b?.customerId && cashCustIdSet.has(b.customerId)
+                        );
+                        const uRate = Number(cashUpperRate) || 90;
+                        const myRate = rateMult;
+                        const commPct = Number(cashCommPct) || 0;
+                        const hissaPct = Number(cashHissaPct) || 0;
+
+                        const resByCat = {};
+                        plHistory.forEach((h) => {
+                          if (h?.dateKey === activeDateKey && h?.category && h?.resultNum) {
+                            resByCat[h.category] = Number(h.resultNum);
+                          }
+                        });
+                        if (activeDateKey === todayKey) {
+                          Object.entries(gameResults || {}).forEach(([c, rn]) => {
+                            if (rn) resByCat[c] = Number(rn);
+                          });
+                        }
+
+                        const gameRows = CATEGORIES.map((cat) => {
+                          const gBatches = cashBatchesForDate.filter((b) => b.category === cat);
+                          const sent = Math.round(gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0));
+                          const resNum = resByCat[cat] || 0;
+                          let hit = 0;
+                          if (resNum > 0) {
+                            gBatches.forEach((b) => {
+                              (b.items || []).forEach((it) => {
+                                if (Number(it.number) === resNum) hit += Number(it.amount) || 0;
+                              });
+                            });
+                          }
+                          hit = Math.round(hit * 100) / 100;
+                          const upperRet = Math.round(hit * uRate);
+                          const custPay = Math.round(hit * myRate);
+                          const comm = Math.round((sent * commPct) / 100);
+                          const partnerPool = sent - upperRet - comm;
+                          const hissa = resNum > 0 ? Math.round((partnerPool * hissaPct) / 100) : 0;
+                          const myNet = comm + hissa + (upperRet - custPay);
+                          const partnerSettle = (sent - custPay) - myNet; // >0 give to upper, <0 take from upper
+                          return { cat, sent, resNum, hit, upperRet, custPay, comm, hissa, myNet, partnerSettle, count: gBatches.length };
+                        });
+
+                        const totSent = gameRows.reduce((s, r) => s + r.sent, 0);
+                        const totHit = gameRows.reduce((s, r) => s + r.hit, 0);
+                        const totUpperRet = gameRows.reduce((s, r) => s + r.upperRet, 0);
+                        const totCustPay = gameRows.reduce((s, r) => s + r.custPay, 0);
+                        const totComm = gameRows.reduce((s, r) => s + r.comm, 0);
+                        const totHissa = gameRows.reduce((s, r) => s + r.hissa, 0);
+                        const totMyNet = gameRows.reduce((s, r) => s + r.myNet, 0);
+                        const totPartnerSettle = gameRows.reduce((s, r) => s + r.partnerSettle, 0);
+
+                        const copyCashHisab = async () => {
+                          const lines = [
+                            `*💵 Cash Punter Hisab (${activeDateKey})*`,
+                            `कुल आगे भेजा: ₹${totSent.toLocaleString('en-IN')}`,
+                            `कमीशन (${commPct}%): +₹${totComm.toLocaleString('en-IN')}`,
+                            `हिस्सा (${hissaPct}%): ${totHissa >= 0 ? '+' : '-'}₹${Math.abs(totHissa).toLocaleString('en-IN')}`,
+                            `आगे से वापसी (${uRate}x): ₹${totUpperRet.toLocaleString('en-IN')} | कस्टमर को (${myRate}x): ₹${totCustPay.toLocaleString('en-IN')}`,
+                            totPartnerSettle >= 0
+                              ? `👉 आगे वाले को देना है: ₹${totPartnerSettle.toLocaleString('en-IN')}`
+                              : `👉 आगे वाले से लेना है: ₹${Math.abs(totPartnerSettle).toLocaleString('en-IN')}`,
+                            `✅ आपकी नेट बचत: ${totMyNet >= 0 ? '+' : '-'}₹${Math.abs(totMyNet).toLocaleString('en-IN')}`,
+                            '',
+                            ...gameRows
+                              .filter((r) => r.sent > 0)
+                              .map(
+                                (r) =>
+                                  `${r.cat}: भेजा ₹${r.sent}${r.resNum ? ` • [${String(r.resNum).padStart(2, '0')}] लगा ₹${r.hit} (वापसी ₹${r.upperRet})` : ' • Pending'}`
+                              ),
+                          ];
+                          try {
+                            await navigator.clipboard.writeText(lines.join('\n'));
+                            showToast('📋 पूरा Cash Hisab कॉपी हो गया!');
+                          } catch {}
+                        };
+
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div style={{ display: 'flex', gap: '4px', overflowX: 'auto', paddingBottom: '2px' }}>
+                              {allDateKeys.map((dk) => {
+                                const act = dk === activeDateKey;
+                                return (
+                                  <button
+                                    key={`ch-d-${dk}`}
+                                    type="button"
+                                    onClick={() => setDailyReportDateKey(dk)}
+                                    style={{
+                                      flexShrink: 0,
+                                      background: act ? '#d97706' : t.inputBg,
+                                      border: `1px solid ${act ? '#f59e0b' : t.cardBorder}`,
+                                      color: act ? '#ffffff' : t.textPrimary,
+                                      borderRadius: '8px',
+                                      padding: '4px 9px',
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {dk === todayKey ? `Today (${dk.slice(5)})` : dk === yesterdayKey ? `Yesterday (${dk.slice(5)})` : dk}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div
+                              style={{
+                                background: 'rgba(245, 158, 11, 0.12)',
+                                border: '1.5px solid rgba(245, 158, 11, 0.45)',
+                                borderRadius: '12px',
+                                padding: '10px 12px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontSize: '12px', fontWeight: 900, color: '#fbbf24' }}>
+                                  💵 कुल Cash हिसाब ({activeDateKey})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={copyCashHisab}
+                                  style={{
+                                    background: '#f59e0b',
+                                    border: 'none',
+                                    color: '#451a03',
+                                    borderRadius: '7px',
+                                    padding: '4px 9px',
+                                    fontSize: '10px',
+                                    fontWeight: 900,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  📋 Copy Hisab
+                                </button>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+                                <div>
+                                  <div style={{ fontSize: '9px', color: t.textSecondary }}>आगे रेट</div>
+                                  <input
+                                    type="number"
+                                    value={cashUpperRate}
+                                    onChange={(e) => {
+                                      setCashUpperRate(e.target.value);
+                                      localStorage.setItem('sunny_cash_upper_rate_v1', e.target.value);
+                                    }}
+                                    style={{ width: '100%', background: t.cardBg, border: `1px solid ${t.cardBorder}`, borderRadius: '6px', padding: '3px 6px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                                  />
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '9px', color: t.textSecondary }}>कमीशन (%)</div>
+                                  <input
+                                    type="number"
+                                    value={cashCommPct}
+                                    onChange={(e) => {
+                                      setCashCommPct(e.target.value);
+                                      localStorage.setItem('sunny_cash_comm_pct_v1', e.target.value);
+                                    }}
+                                    style={{ width: '100%', background: t.cardBg, border: `1px solid ${t.cardBorder}`, borderRadius: '6px', padding: '3px 6px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                                  />
+                                </div>
+                                <div>
+                                  <div style={{ fontSize: '9px', color: t.textSecondary }}>हिस्सा (%)</div>
+                                  <input
+                                    type="number"
+                                    value={cashHissaPct}
+                                    onChange={(e) => {
+                                      setCashHissaPct(e.target.value);
+                                      localStorage.setItem('sunny_cash_hissa_pct_v1', e.target.value);
+                                    }}
+                                    style={{ width: '100%', background: t.cardBg, border: `1px solid ${t.cardBorder}`, borderRadius: '6px', padding: '3px 6px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                                  />
+                                </div>
+                              </div>
+                              <div style={{ fontSize: '11px', color: t.textPrimary, lineHeight: 1.5 }}>
+                                • <strong>कुल आगे भेजा काम:</strong> ₹{totSent.toLocaleString('en-IN')}
+                                <br />• <strong>कुल जोड़ी खुली:</strong> ₹{totHit.toLocaleString('en-IN')} → आगे से ({uRate}x): <strong>₹{totUpperRet.toLocaleString('en-IN')}</strong> | कस्टमर को ({myRate}x): <strong>₹{totCustPay.toLocaleString('en-IN')}</strong>
+                                <br />• <strong>कमीशन ({commPct}%):</strong> <strong style={{ color: '#34d399' }}>+₹{totComm.toLocaleString('en-IN')}</strong> • <strong>हिस्सा ({hissaPct}%):</strong> <strong style={{ color: totHissa >= 0 ? '#34d399' : '#fb7185' }}>{totHissa >= 0 ? `+₹${totHissa.toLocaleString('en-IN')}` : `-₹${Math.abs(totHissa).toLocaleString('en-IN')}`}</strong>
+                              </div>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  borderTop: `1px dashed ${t.cardBorder}`,
+                                  paddingTop: '6px',
+                                  fontSize: '12px',
+                                  fontWeight: 900,
+                                }}
+                              >
+                                <span style={{ color: totPartnerSettle >= 0 ? '#fbbf24' : '#38bdf8' }}>
+                                  {totPartnerSettle === 0
+                                    ? '✅ आगे वाले से बराबर (₹0)'
+                                    : totPartnerSettle > 0
+                                      ? `👉 आगे वाले को देना है: ₹${totPartnerSettle.toLocaleString('en-IN')}`
+                                      : `👉 आगे वाले से लेना है: ₹${Math.abs(totPartnerSettle).toLocaleString('en-IN')}`}
+                                </span>
+                                <span style={{ color: totMyNet >= 0 ? '#34d399' : '#fb7185' }}>
+                                  नेट: {totMyNet >= 0 ? `+₹${totMyNet.toLocaleString('en-IN')}` : `-₹${Math.abs(totMyNet).toLocaleString('en-IN')}`}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                              {gameRows.map((gr) => (
+                                <div
+                                  key={`cg-${gr.cat}`}
+                                  style={{
+                                    background: t.inputBg,
+                                    border: `1px solid ${gr.sent > 0 ? 'rgba(245, 158, 11, 0.4)' : t.cardBorder}`,
+                                    borderRadius: '9px',
+                                    padding: '7px 10px',
+                                    fontSize: '11px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <div>
+                                    <div style={{ fontWeight: 800, color: gr.sent > 0 ? '#fbbf24' : t.textMuted }}>
+                                      {gr.cat} {gr.resNum ? `[${String(gr.resNum).padStart(2, '0')}]` : ''} • भेजा: ₹{gr.sent.toLocaleString('en-IN')}
+                                    </div>
+                                    {gr.sent > 0 && (
+                                      <div style={{ fontSize: '9.5px', color: t.textSecondary }}>
+                                        लगी: ₹{gr.hit} (आगे ₹{gr.upperRet}) • कमीशन: +₹{gr.comm} • हिस्सा: {gr.hissa >= 0 ? `+₹${gr.hissa}` : `-₹${Math.abs(gr.hissa)}`}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div style={{ textAlign: 'right', fontWeight: 900, fontSize: '10.5px', color: gr.sent === 0 ? t.textMuted : gr.partnerSettle >= 0 ? '#fbbf24' : '#38bdf8' }}>
+                                    {gr.sent === 0
+                                      ? '-'
+                                      : gr.partnerSettle >= 0
+                                        ? `देना ₹${gr.partnerSettle.toLocaleString('en-IN')}`
+                                        : `लेना ₹${Math.abs(gr.partnerSettle).toLocaleString('en-IN')}`}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })() : plTab === 'today' ? (
                         <>
                           {/* Date-by-Date Selector + Quick Links */}
                           <div
