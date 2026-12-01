@@ -727,7 +727,7 @@ function analyzeWhatsAppText(raw) {
     }
 
     // Split pipe-separated bet segments (e.g. "*FB=08,31 Into 20* | *FB=17,... Into 15*")
-    if (/\|/.test(line) && !/total\s*\|/i.test(line)) {
+    if (/\|/.test(line) && !/\btotal\s*\|/i.test(line)) {
       const pipeParts = line.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
       if (pipeParts.length >= 2 && pipeParts.every((p) => /(?:into|intu|ento|in|rs|@|=|\()/i.test(p))) {
         line = pipeParts[0];
@@ -783,9 +783,10 @@ function analyzeWhatsAppText(raw) {
       }
     }
     if (
-      /^(?:total|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
+      /^(?:total|tol+a\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
         line
       ) ||
+      /^#[a-z]+\s*\d+\s*$/i.test(line) ||
       (/^\*?\(?\d+\s*₹?\]?\)*\s*[+\-*/=]*$/.test(line) &&
         !(pendingNumbers.length > 0 && /^\d{4,16}$/.test(line) && line.length % 2 === 0 && line.length / 2 === pendingNumbers.length) &&
         (/[₹*()+=]/.test(line) ||
@@ -1187,7 +1188,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/\bF\b|\bm\b/gi, ' ')
       .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|h2h|s2h|s2s|m2h)\b/gi, ' ')
       .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
-      .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)\s*$/g, ' into $1')
+      .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)(?=\s|$)/g, ' into $1')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
@@ -1268,6 +1269,19 @@ function analyzeWhatsAppText(raw) {
       pendingRawLines = [];
       pushEntries(combined, 10, separatePalatAmt ?? (hasSamePalat ? 10 : 0));
       continue;
+    }
+    const parenAmtOnly = cleaned.match(
+      /^\(+\s*@?\s*(?:int0|into|intu|ento|intoo|nitu|nto|in|rs|r)?\s*(\d+(?:\.\d+)?)\s*(?:int0|into|intu|ento|intoo|nitu|nto|in|rs|r)?\s*\)*$/i
+    );
+    if (parenAmtOnly && pendingNumbers.length > 0 && (/\(/.test(cleaned) || /[a-z@]/i.test(cleaned))) {
+      const amt = parseFloat(parenAmtOnly[1]);
+      if (amt > 0) {
+        const combined = [...pendingNumbers];
+        pendingNumbers = [];
+        pendingRawLines = [];
+        pushEntries(combined, amt, separatePalatAmt ?? (hasSamePalat ? amt : 0));
+        continue;
+      }
     }
     const isDotOrCommaJodiList = /^\d{2}(?:[.,\s]+\d{2}){2,}[.,\s]*$/.test(cleaned);
     const hasUpcomingAmtLine =
@@ -18351,12 +18365,33 @@ export default function App() {
             rows: billRows,
           });
 
+          const saveBillToGallery = () => {
+            if (!imgDataUrl) return;
+            const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${dateKey}.png`;
+            if (window.SunnyNativeBridge?.saveImageToGallery) {
+              const ok = window.SunnyNativeBridge.saveImageToGallery(imgDataUrl, fileName);
+              if (ok) {
+                showToast('✅ Bill Image गैलरी (Pictures/Sunny Group) में Save हो गई!');
+                return;
+              }
+            }
+            const a = document.createElement('a');
+            a.href = imgDataUrl;
+            a.download = fileName;
+            a.click();
+            showToast('⬇️ PNG डाउनलोड हो गई!');
+          };
+
           const shareBillImage = async () => {
             if (!imgDataUrl) return;
+            const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${dateKey}.png`;
+            if (window.SunnyNativeBridge?.shareImageBase64) {
+              const ok = window.SunnyNativeBridge.shareImageBase64(imgDataUrl, fileName, `SUNNY GROUP - ${partyName}`);
+              if (ok) return;
+            }
             try {
               const res = await fetch(imgDataUrl);
               const blob = await res.blob();
-              const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/\s+/g, '_')}_${dateKey}.png`;
               const file = new File([blob], fileName, { type: 'image/png' });
               if (navigator.canShare && navigator.canShare({ files: [file] })) {
                 await navigator.share({
@@ -18365,17 +18400,9 @@ export default function App() {
                 });
                 return;
               }
-              const a = document.createElement('a');
-              a.href = imgDataUrl;
-              a.download = fileName;
-              a.click();
-              showToast('📥 Bill Image डाउनलोड हो गई!');
+              saveBillToGallery();
             } catch {
-              const a = document.createElement('a');
-              a.href = imgDataUrl;
-              a.download = `SunnyGroup_Bill_${dateKey}.png`;
-              a.click();
-              showToast('📥 Bill Image डाउनलोड हो गई!');
+              saveBillToGallery();
             }
           };
 
@@ -18589,19 +18616,12 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (!imgDataUrl) return;
-                      const a = document.createElement('a');
-                      a.href = imgDataUrl;
-                      a.download = `SunnyGroup_${(partyName || 'Bill').replace(/\s+/g, '_')}_${dateKey}.png`;
-                      a.click();
-                      showToast('⬇️ PNG डाउनलोड हो गई!');
-                    }}
+                    onClick={saveBillToGallery}
                     style={{
                       flex: 1,
-                      background: '#f59e0b',
+                      background: '#2563eb',
                       border: 'none',
-                      color: '#451a03',
+                      color: '#ffffff',
                       borderRadius: '10px',
                       padding: '11px',
                       fontSize: '12px',
@@ -18609,7 +18629,7 @@ export default function App() {
                       cursor: 'pointer',
                     }}
                   >
-                    ⬇️ Save PNG
+                    ⬇️ Save to Gallery
                   </button>
                 </div>
               </div>

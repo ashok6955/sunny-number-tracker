@@ -160,6 +160,100 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean saveImageToGallery(String base64DataUrl, String fileName) {
+            if (base64DataUrl == null || base64DataUrl.isEmpty()) return false;
+            try {
+                String b64 = base64DataUrl;
+                int commaIdx = b64.indexOf(',');
+                if (commaIdx >= 0) b64 = b64.substring(commaIdx + 1);
+                byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                        ? fileName.trim()
+                        : ("SunnyGroup_" + System.currentTimeMillis() + ".png");
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    android.content.ContentResolver resolver = getContentResolver();
+                    android.content.ContentValues values = new android.content.ContentValues();
+                    values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                    values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                    values.put(
+                            android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                            android.os.Environment.DIRECTORY_PICTURES + "/Sunny Group"
+                    );
+                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+                    android.net.Uri uri = resolver.insert(
+                            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            values
+                    );
+                    if (uri == null) return false;
+                    try (java.io.OutputStream os = resolver.openOutputStream(uri)) {
+                        if (os != null) os.write(bytes);
+                    }
+                    values.clear();
+                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+                    resolver.update(uri, values, null, null);
+                    return true;
+                } else {
+                    java.io.File picDir = new java.io.File(
+                            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                            "Sunny Group"
+                    );
+                    if (!picDir.exists()) picDir.mkdirs();
+                    java.io.File outFile = new java.io.File(picDir, safeName);
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, false)) {
+                        fos.write(bytes);
+                    }
+                    android.media.MediaScannerConnection.scanFile(
+                            MainActivity.this,
+                            new String[]{outFile.getAbsolutePath()},
+                            new String[]{"image/png"},
+                            null
+                    );
+                    return true;
+                }
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean shareImageBase64(String base64DataUrl, String fileName, String title) {
+            if (base64DataUrl == null || base64DataUrl.isEmpty()) return false;
+            try {
+                String b64 = base64DataUrl;
+                int commaIdx = b64.indexOf(',');
+                if (commaIdx >= 0) b64 = b64.substring(commaIdx + 1);
+                byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                        ? fileName.trim()
+                        : ("SunnyGroup_" + System.currentTimeMillis() + ".png");
+                java.io.File cacheFile = new java.io.File(getCacheDir(), safeName);
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(cacheFile, false)) {
+                    fos.write(bytes);
+                }
+                android.net.Uri shareUri = androidx.core.content.FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".fileprovider",
+                        cacheFile
+                );
+                android.content.Intent shareIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                shareIntent.setType("image/png");
+                shareIntent.putExtra(android.content.Intent.EXTRA_STREAM, shareUri);
+                shareIntent.putExtra(android.content.Intent.EXTRA_SUBJECT, title != null ? title : safeName);
+                shareIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                android.content.Intent chooser = android.content.Intent.createChooser(
+                        shareIntent,
+                        title != null ? title : "Share Bill Image"
+                );
+                chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> startActivity(chooser));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void saveFailedPatternsJson(String json) {
             if (json == null) return;
             try {
