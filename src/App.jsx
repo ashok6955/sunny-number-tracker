@@ -1632,7 +1632,7 @@ export default function App() {
       saveKhataVault('plHistory', plHistory);
       saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
-      localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns.slice(0, 50)));
+      localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns.slice(0, 150)));
       const backupPayload = JSON.stringify(
         {
           parserVersion: PARSER_VERSION,
@@ -4543,6 +4543,59 @@ export default function App() {
             borderBottom: `1px solid ${t.cardBorder}`,
           }}
         >
+          {failedPatterns.length >= 100 && (
+            <div
+              style={{
+                marginBottom: '6px',
+                background: 'rgba(244, 63, 94, 0.16)',
+                border: '1.5px solid #f43f5e',
+                borderRadius: '10px',
+                padding: '7px 10px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <div style={{ fontSize: '11px', fontWeight: 900, color: '#fb7185' }}>
+                ⚠️ {failedPatterns.length} Unparsed Patterns हो चुके हैं — अब अपडेट करा लें!
+              </div>
+              <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={handleCopyFailedPatterns}
+                  style={{
+                    background: '#f43f5e',
+                    border: 'none',
+                    color: '#ffffff',
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '10px',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                  }}
+                >
+                  📋 Copy All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolsView('failed_patterns')}
+                  style={{
+                    background: t.inputBg,
+                    border: `1px solid ${t.cardBorder}`,
+                    color: t.textPrimary,
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  View
+                </button>
+              </div>
+            </div>
+          )}
           <div
             style={{
               display: 'flex',
@@ -13210,6 +13263,93 @@ export default function App() {
                                             </button>
                                           </div>
                                         </div>
+
+                                        {/* Loss X-Ray: Exact Source of Loss/Profit */}
+                                        {hBatches.length > 0 && (() => {
+                                          const xray = {
+                                            bulk40: { label: '📦 40+ जोड़ी वाले', sale: 0, win: 0, culprit: '', culpritWin: 0, culpritJodis: 0 },
+                                            group: { label: '👥 Group वाले', sale: 0, win: 0, culprit: '', culpritWin: 0, culpritJodis: 0 },
+                                            profit: { label: '✅ Profit कस्टमर', sale: 0, win: 0, culprit: '', culpritWin: 0, culpritJodis: 0 },
+                                            loss: { label: '🛡️ Loss कस्टमर', sale: 0, win: 0, culprit: '', culpritWin: 0, culpritJodis: 0 },
+                                            newOther: { label: '🆕 New / अन्य', sale: 0, win: 0, culprit: '', culpritWin: 0, culpritJodis: 0 },
+                                          };
+                                          hBatches.forEach((b) => {
+                                            const custObj = customers.find((c) => c.id === b.customerId);
+                                            const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : hMult;
+                                            const jCnt = b.uniqueJodiCount || new Set((b.items || []).map((x) => Number(x.number))).size;
+                                            const hit = (b.items || []).reduce(
+                                              (s, it) => (String(it.number).padStart(2, '0') === resKey ? s + (Number(it.amount) || 0) : s),
+                                              0
+                                            );
+                                            const win = Math.round(hit * cMult);
+                                            const sale = Number(b.total) || 0;
+                                            let key = 'newOther';
+                                            if (b.isBulk40 || jCnt > 40) key = 'bulk40';
+                                            else if (b.customerId === '__GROUP__' || b.isGroup) key = 'group';
+                                            else if (custObj?.manualTier === 'profit' || custObj?.forceSafe) key = 'profit';
+                                            else if (custObj?.manualTier === 'loss' || custObj?.forcePass) key = 'loss';
+                                            const bk = xray[key];
+                                            bk.sale += sale;
+                                            bk.win += win;
+                                            if (win > bk.culpritWin || (!bk.culprit && sale > 0)) {
+                                              bk.culprit = b.customerName || 'Group';
+                                              bk.culpritWin = win;
+                                              bk.culpritJodis = jCnt;
+                                            }
+                                          });
+                                          const rows = Object.values(xray)
+                                            .filter((r) => r.sale > 0)
+                                            .map((r) => ({ ...r, net: r.sale - r.win }))
+                                            .sort((a, b) => a.net - b.net);
+                                          if (rows.length === 0) return null;
+                                          const worst = rows[0];
+                                          return (
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                              <div style={{ fontSize: '10.5px', fontWeight: 900, color: '#38bdf8' }}>
+                                                🔍 Loss X-Ray (लॉस की असली वजह):
+                                              </div>
+                                              {worst.net < 0 && (
+                                                <div
+                                                  style={{
+                                                    fontSize: '10.5px',
+                                                    fontWeight: 900,
+                                                    color: '#fb7185',
+                                                    background: 'rgba(244, 63, 94, 0.14)',
+                                                    border: '1px solid rgba(244, 63, 94, 0.45)',
+                                                    borderRadius: '7px',
+                                                    padding: '5px 8px',
+                                                  }}
+                                                >
+                                                  सबसे बड़ा लॉस: {worst.label} ({`-₹${Math.abs(worst.net).toLocaleString('en-IN')}`})
+                                                  {worst.culprit ? ` • जैसे ${worst.culprit} (${worst.culpritJodis} नंबर)` : ''}
+                                                </div>
+                                              )}
+                                              {rows.map((xr, xi) => (
+                                                <div
+                                                  key={`xr-${xi}`}
+                                                  style={{
+                                                    display: 'flex',
+                                                    justifyContent: 'space-between',
+                                                    alignItems: 'center',
+                                                    background: t.cardBg,
+                                                    border: `1px solid ${t.cardBorder}`,
+                                                    borderRadius: '6px',
+                                                    padding: '4px 8px',
+                                                    fontSize: '10px',
+                                                  }}
+                                                >
+                                                  <div>
+                                                    <span style={{ fontWeight: 800, color: t.textPrimary }}>{xr.label}</span>
+                                                    <span style={{ color: t.textSecondary }}> • काम ₹{xr.sale.toLocaleString('en-IN')} • लगा ₹{xr.win.toLocaleString('en-IN')}</span>
+                                                  </div>
+                                                  <span style={{ fontWeight: 900, color: xr.net >= 0 ? '#34d399' : '#fb7185' }}>
+                                                    {xr.net >= 0 ? '+' : '-'}₹{Math.abs(xr.net).toLocaleString('en-IN')}
+                                                  </span>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          );
+                                        })()}
 
                                         {/* Customer-wise Breakdown */}
                                         {custRows.length > 0 && (
