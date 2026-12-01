@@ -1192,271 +1192,6 @@ async function loadKhataVault(key) {
   }
 }
 
-const SUNNY_AI_SYSTEM_PROMPT = `You are Sunny Software's expert Indian Satta Matka slip parser.
-Convert EVERY bet into Sunny Software's canonical lines.
-CRITICAL RULE: The number after "=" is ALWAYS the SINGLE-ITEM rate (per-jodi for JODI/PALAT/RANGE/CROSSING/JC, or per-digit for HARUF). NEVER put the line sum after "="!
-
-CANONICAL FORMAT (output ONLY these lines, NO markdown, NO explanation):
-- JODI: 12,34,56 = 50       -> each jodi gets ₹50 (total ₹150)
-- PALAT: 12,34 = 20         -> each jodi & reverse get ₹20 (total ₹80)
-- RANGE: 30-49 = 10         -> all numbers 30..49 at ₹10 each (20 nos = ₹200)
-- RANGE_NOJODA: 30-49 = 10  -> all numbers 30..49 EXCEPT doubles (33,44) at ₹10 each ("dp cut" / "joda cut")
-- HARUF_A: 6,7,9 = 100      -> Andar haruf: digits 6,7,9 at ₹100 PER DIGIT (total ₹300)
-- HARUF_B: 2 = 100          -> Bahar haruf: digit 2 at ₹100 PER DIGIT (total ₹100)
-- HARUF_AB: 8 = 115         -> Both Andar & Bahar: digit 8 at ₹115 per side (or = 57.5 if 115 is combined)
-- CROSSING: 1234 = 10       -> all 2-digit combos including doubles at ₹10 per jodi
-- JC: 1234 = 10             -> Joda Cut crossing excluding doubles at ₹10 per jodi
-
-WORKED EXAMPLE:
-Input:
-30se49@10
-222B100
-666.777.999A100
-Total 600 dp cut
-Output:
-RANGE_NOJODA: 30-49 = 10
-HARUF_B: 2 = 100
-HARUF_A: 6,7,9 = 100`;
-
-function parseSunnyAIOutput(aiText) {
-  if (!aiText || typeof aiText !== 'string') return { pairs: [], total: 0 };
-  const pairs = [];
-  const lines = aiText
-    .replace(/```[\s\S]*?```/g, (m) => m.replace(/```[a-z]*\n?/gi, '').replace(/```/g, ''))
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
-    .filter(Boolean);
-
-  for (const line of lines) {
-    const rangeMatch = line.match(/^(RANGE|RANGE_NOJODA)\s*:\s*(\d{1,3})\s*[-–to]+\s*(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)$/i);
-    if (rangeMatch) {
-      const noJoda = rangeMatch[1].toUpperCase() === 'RANGE_NOJODA';
-      const sNum = parseInt(rangeMatch[2], 10);
-      const eNum = parseInt(rangeMatch[3], 10);
-      const amt = parseFloat(rangeMatch[4]);
-      if (amt > 0 && sNum >= 0 && eNum >= sNum && eNum <= 100) {
-        for (let n = sNum; n <= eNum; n++) {
-          const s = String(n).padStart(2, '0');
-          if (noJoda && s.length === 2 && s[0] === s[1]) continue;
-          const norm = normalizeJodiNumber(s);
-          if (norm !== null) pairs.push({ number: norm, amount: amt });
-        }
-      }
-      continue;
-    }
-
-    const jodiMatch = line.match(/^JODI\s*:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)$/i);
-    if (jodiMatch) {
-      const amt = parseFloat(jodiMatch[2]);
-      if (amt > 0) {
-        const nums = jodiMatch[1].match(/\d{1,3}/g) || [];
-        for (const rawN of nums) {
-          const n = normalizeJodiNumber(rawN);
-          if (n !== null) pairs.push({ number: n, amount: amt });
-        }
-      }
-      continue;
-    }
-
-    const palatMatch = line.match(/^PALAT\s*:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)$/i);
-    if (palatMatch) {
-      const amt = parseFloat(palatMatch[2]);
-      if (amt > 0) {
-        const nums = palatMatch[1].match(/\d{1,3}/g) || [];
-        for (const rawN of nums) {
-          const n = normalizeJodiNumber(rawN);
-          if (n !== null) {
-            pairs.push({ number: n, amount: amt });
-            const s = n === 100 ? '00' : String(n).padStart(2, '0');
-            const revStr = s[1] + s[0];
-            if (revStr !== s) {
-              const revN = normalizeJodiNumber(revStr);
-              if (revN !== null) pairs.push({ number: revN, amount: amt });
-            }
-          }
-        }
-      }
-      continue;
-    }
-
-    const harufMatch = line.match(/^HARUF_(AB|BA|A|B)\s*:\s*(.+?)\s*=\s*(\d+(?:\.\d+)?)$/i);
-    if (harufMatch) {
-      const side = harufMatch[1].toUpperCase();
-      const amt = parseFloat(harufMatch[3]);
-      if (amt > 0) {
-        const perJodi = Math.round((amt / 10) * 100) / 100;
-        const digitTokens = harufMatch[2].match(/\d+/g) || [];
-        const digits = [];
-        for (const tok of digitTokens) {
-          for (const ch of new Set(tok.split(''))) digits.push(parseInt(ch, 10));
-        }
-        const hasA = side.includes('A');
-        const hasB = side.includes('B');
-        for (const d of digits) {
-          if (hasA) {
-            for (let k = 0; k <= 9; k++) {
-              pairs.push({ number: d === 0 && k === 0 ? 100 : d * 10 + k, amount: perJodi });
-            }
-          }
-          if (hasB) {
-            for (let k = 0; k <= 9; k++) {
-              pairs.push({ number: k === 0 && d === 0 ? 100 : k * 10 + d, amount: perJodi });
-            }
-          }
-        }
-      }
-      continue;
-    }
-
-    const crossMatch = line.match(/^(CROSSING|JC)\s*:\s*([0-9,\s]+)\s*=\s*(\d+(?:\.\d+)?)$/i);
-    if (crossMatch) {
-      const noJoda = crossMatch[1].toUpperCase() === 'JC';
-      const amt = parseFloat(crossMatch[3]);
-      if (amt > 0) {
-        const digits = Array.from(new Set((crossMatch[2].match(/\d/g) || []).map((x) => parseInt(x, 10))));
-        for (const d1 of digits) {
-          for (const d2 of digits) {
-            if (noJoda && d1 === d2) continue;
-            pairs.push({ number: d1 === 0 && d2 === 0 ? 100 : d1 * 10 + d2, amount: amt });
-          }
-        }
-      }
-      continue;
-    }
-
-    // Fallback: plain NN=AMT pairs on the line
-    const re = /\b(\d{1,3})\s*=\s*(\d+(?:\.\d+)?)\b/g;
-    let m;
-    while ((m = re.exec(line)) !== null) {
-      const num = normalizeJodiNumber(m[1]);
-      const amt = parseFloat(m[2]);
-      if (num !== null && amt > 0) pairs.push({ number: num, amount: amt });
-    }
-  }
-
-  const total = Math.round(pairs.reduce((s, p) => s + p.amount, 0) * 100) / 100;
-  return { pairs, total };
-}
-
-async function callSunnyRealAI({ rawText, declaredTotal = null, lineBreakdown = null, aiKey = '' }) {
-  const trimmedKey = (aiKey || '').trim();
-  const breakdownSummary =
-    Array.isArray(lineBreakdown) && lineBreakdown.length > 0
-      ? `\nCurrent System Breakdown:\n${lineBreakdown
-          .map((lb) => `- "${lb.rawLine}" -> ₹${lb.lineTotal || 0}`)
-          .join('\n')}`
-      : '';
-  const totalHint = declaredTotal !== null ? `\nCustomer Total: ₹${declaredTotal}` : '';
-  const userPrompt = `Convert this slip into Sunny Software canonical lines:${totalHint}${breakdownSummary}\n\nSlip:\n${rawText}`;
-
-  let content = '';
-  let providerName = 'Built-in Free AI';
-
-  if (trimmedKey.startsWith('gsk_')) {
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${trimmedKey}`,
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: SUNNY_AI_SYSTEM_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        content = data?.choices?.[0]?.message?.content || '';
-        if (content) providerName = 'Groq Free (Llama 3.3 70B)';
-      }
-    } catch {
-      // Fallback to built-in free AI below
-    }
-  } else if (trimmedKey.startsWith('AIza')) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(trimmedKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SUNNY_AI_SYSTEM_PROMPT }] },
-            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.1 },
-          }),
-        }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        content = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n') || '';
-        if (content) providerName = 'Gemini Free (2.5 Flash)';
-      }
-    } catch {
-      // Fallback to built-in free AI below
-    }
-  }
-
-  if (!content) {
-    let bestParsed = { pairs: [], total: 0 };
-    let bestContent = '';
-    let bestProvider = 'Built-in Free AI';
-    const score = (tot) =>
-      declaredTotal && declaredTotal > 0 ? Math.abs(tot - declaredTotal) : tot > 0 ? 0 : 1e9;
-
-    for (const model of ['openai', 'mistral']) {
-      try {
-        const extraHint =
-          bestParsed.total > 0 && declaredTotal && Math.abs(bestParsed.total - declaredTotal) > declaredTotal * 0.25
-            ? `\n\nPREVIOUS ATTEMPT GAVE ₹${bestParsed.total}, BUT Customer Total IS ₹${declaredTotal}! Remember: after '=' put ONLY per-jodi or per-digit rate, NEVER the line total!`
-            : '';
-        const res = await fetch('https://text.pollinations.ai/openai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            temperature: 0.1,
-            messages: [
-              { role: 'system', content: SUNNY_AI_SYSTEM_PROMPT },
-              { role: 'user', content: userPrompt + extraHint },
-            ],
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const txt = data?.choices?.[0]?.message?.content || '';
-          if (txt) {
-            const p = parseSunnyAIOutput(txt);
-            if (p.pairs.length > 0 && (bestParsed.pairs.length === 0 || score(p.total) < score(bestParsed.total))) {
-              bestParsed = p;
-              bestContent = txt;
-              bestProvider = `Built-in Free AI (${model})`;
-            }
-            if (
-              p.pairs.length > 0 &&
-              (!declaredTotal || Math.abs(p.total - declaredTotal) <= declaredTotal * 0.15)
-            ) {
-              break;
-            }
-          }
-        }
-      } catch {
-        // try next free model
-      }
-    }
-    if (bestContent) {
-      return { ...bestParsed, providerName: bestProvider, rawResponse: bestContent };
-    }
-  }
-
-  const parsed = parseSunnyAIOutput(content);
-  return { ...parsed, providerName, rawResponse: content };
-}
-
 export default function App() {
   const [activeCategory, setActiveCategory] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.CATEGORY);
@@ -1594,17 +1329,6 @@ export default function App() {
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [editPlResultVal, setEditPlResultVal] = useState('');
   const [rdInputs, setRdInputs] = useState({});
-  const [aiFixingPending, setAiFixingPending] = useState(false);
-  const [freeAiKey, setFreeAiKey] = useState(() => {
-    try {
-      return localStorage.getItem('sunny_free_ai_key_v1') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [aiTestInput, setAiTestInput] = useState('222B100\n666.777.999A100\n888AB115\nTotal 630');
-  const [aiTestResult, setAiTestResult] = useState(null);
-  const [aiTesting, setAiTesting] = useState(false);
   const [dailyReportSubTab, setDailyReportSubTab] = useState('games'); // 'games' | 'played' | 'absent'
   const [dailyReportAbsentGame, setDailyReportAbsentGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FD' | 'GB' | 'GL' | 'DS'
   const [copiedSlips, setCopiedSlips] = useState(() => {
@@ -3990,7 +3714,7 @@ export default function App() {
   // Auto-close FAILED bridge modal after 18 seconds and return to chat
   const [failCountdown, setFailCountdown] = useState(18);
   useEffect(() => {
-    if (!pendingConfirm?.isError || aiFixingPending) return;
+    if (!pendingConfirm?.isError) return;
     setFailCountdown(18);
     const interval = setInterval(() => {
       setFailCountdown((c) => (c > 1 ? c - 1 : 0));
@@ -4002,7 +3726,7 @@ export default function App() {
       clearInterval(interval);
       clearTimeout(timer);
     };
-  }, [pendingConfirm, aiFixingPending]);
+  }, [pendingConfirm]);
 
   const handleConfirmPendingAdd = () => {
     if (!pendingConfirm) return;
@@ -6580,69 +6304,6 @@ export default function App() {
                       </button>
 
                       <button
-                        onClick={() => setToolsView('ai_settings')}
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          background: '#ffffff',
-                          border: 'none',
-                          borderBottom: '1px solid #f1f5f9',
-                          padding: '13px 14px',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          gap: '10px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <div
-                            style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '9px',
-                              background: '#8b5cf6',
-                              color: '#ffffff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                              fontSize: '16px',
-                            }}
-                          >
-                            ✨
-                          </div>
-                          <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#000000' }}>
-                              Free Real AI (₹0)
-                            </div>
-                            <div style={{ fontSize: '12px', color: '#4b5563', marginTop: '1px' }}>
-                              {freeAiKey.trim().startsWith('gsk_')
-                                ? 'Groq Free (Llama 3.3 70B) Active'
-                                : freeAiKey.trim().startsWith('AIza')
-                                ? 'Gemini Free (2.5 Flash) Active'
-                                : 'Built-in Free AI Active (Zero Setup)'}
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              background: '#ede9fe',
-                              color: '#6d28d9',
-                              fontWeight: 800,
-                              fontSize: '11px',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                            }}
-                          >
-                            FREE
-                          </span>
-                          <span style={{ fontSize: '18px', color: '#9ca3af', fontWeight: 600 }}>›</span>
-                        </div>
-                      </button>
-
-                      <button
                         onClick={() => setToolsView('share_image')}
                         style={{
                           width: '100%',
@@ -8317,245 +7978,6 @@ export default function App() {
                         )}
                       </div>
                     </div>
-                  </div>
-                </>
-              ) : toolsView === 'ai_settings' ? (
-                <>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <button
-                        onClick={() => setToolsView('menu')}
-                        title="Back to Menu"
-                        style={{
-                          background: t.inputBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          color: t.textPrimary,
-                          borderRadius: '8px',
-                          padding: '5px 7px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <ArrowLeft size={15} />
-                      </button>
-                      <div>
-                        <h2 style={{ fontSize: '15px', fontWeight: 800, color: '#c4b5fd' }}>
-                          ✨ Free Real AI (₹0 — No Payment)
-                        </h2>
-                        <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          {freeAiKey.trim().startsWith('gsk_')
-                            ? '⚡ Groq Free (Llama 3.3 70B) Active'
-                            : freeAiKey.trim().startsWith('AIza')
-                            ? '⚡ Gemini Free (2.5 Flash) Active'
-                            : '🟢 Built-in Free AI Active (बिना Key के काम करता है)'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setToolsView(null)}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: t.textSecondary,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <X size={20} />
-                    </button>
-                  </div>
-
-                  <div
-                    style={{
-                      background: 'rgba(139, 92, 246, 0.1)',
-                      border: '1px solid rgba(139, 92, 246, 0.35)',
-                      borderRadius: '10px',
-                      padding: '10px 12px',
-                      fontSize: '11.5px',
-                      color: t.textPrimary,
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    <strong style={{ color: '#c4b5fd' }}>✅ Built-in Free AI पहले से चालू है (₹0):</strong>
-                    <div style={{ marginTop: '3px', color: t.textSecondary }}>
-                      जब भी कोई पर्ची फेल हो या Customer Total से मिसमैच हो, तो पॉप-अप में{' '}
-                      <strong style={{ color: '#c4b5fd' }}>✨ Free AI Fix (₹0)</strong> दबाएँ — AI खुद
-                      जोड़ी, पलट, हरूफ (A/B/AB) और क्रॉसिंग समझकर सही टोटल बना देगा।
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      background: t.inputBg,
-                      border: `1px solid ${t.cardBorder}`,
-                      borderRadius: '10px',
-                      padding: '10px 12px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '7px',
-                    }}
-                  >
-                    <div style={{ fontSize: '12px', fontWeight: 800, color: t.textPrimary }}>
-                      🚀 Optional: Super-Fast Free API Key (₹0, बिना Card के)
-                    </div>
-                    <div style={{ fontSize: '11px', color: t.textSecondary, lineHeight: 1.45 }}>
-                      अगर आप और भी तेज़ (1 सेकंड) और ज़्यादा सटीक AI चाहते हैं, तो फ्री की डाल सकते हैं
-                      (कोई पैसा नहीं कटता):
-                      <br />• <b>Groq (Free):</b> <code>console.groq.com</code> → API Keys (<code>gsk_...</code>)
-                      <br />• <b>Gemini (Free):</b> <code>aistudio.google.com</code> → Get API Key (<code>AIza...</code>)
-                    </div>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <input
-                        type="password"
-                        value={freeAiKey}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setFreeAiKey(v);
-                          try {
-                            localStorage.setItem('sunny_free_ai_key_v1', v);
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        placeholder="Optional: gsk_... या AIza... (खाली भी छोड़ सकते हैं)"
-                        style={{
-                          flex: 1,
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '8px',
-                          padding: '7px 10px',
-                          fontSize: '12px',
-                          color: t.textPrimary,
-                          outline: 'none',
-                        }}
-                      />
-                      {freeAiKey && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFreeAiKey('');
-                            try {
-                              localStorage.removeItem('sunny_free_ai_key_v1');
-                            } catch {
-                              // ignore
-                            }
-                            showToast('Built-in Free AI पर स्विच हो गया');
-                          }}
-                          style={{
-                            background: '#334155',
-                            color: '#f8fafc',
-                            border: 'none',
-                            borderRadius: '8px',
-                            padding: '0 10px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      background: t.inputBg,
-                      border: `1px solid ${t.cardBorder}`,
-                      borderRadius: '10px',
-                      padding: '10px 12px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '7px',
-                    }}
-                  >
-                    <div style={{ fontSize: '12px', fontWeight: 800, color: t.textPrimary }}>
-                      🧪 Live AI Test (पर्ची डालकर अभी चेक करें)
-                    </div>
-                    <textarea
-                      rows={4}
-                      value={aiTestInput}
-                      onChange={(e) => setAiTestInput(e.target.value)}
-                      style={{
-                        width: '100%',
-                        background: t.cardBg,
-                        border: `1px solid ${t.cardBorder}`,
-                        borderRadius: '8px',
-                        padding: '8px',
-                        fontSize: '12px',
-                        color: t.textPrimary,
-                        fontFamily: 'monospace',
-                        resize: 'vertical',
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={aiTesting}
-                      onClick={async () => {
-                        if (aiTesting || !aiTestInput.trim()) return;
-                        setAiTesting(true);
-                        setAiTestResult(null);
-                        try {
-                          const dt = extractDeclaredTotal(aiTestInput);
-                          const res = await callSunnyRealAI({
-                            rawText: aiTestInput,
-                            declaredTotal: dt,
-                            lineBreakdown: null,
-                            aiKey: freeAiKey,
-                          });
-                          setAiTestResult(res);
-                        } catch {
-                          setAiTestResult({ pairs: [], total: 0, providerName: 'Error', rawResponse: 'Internet error' });
-                        } finally {
-                          setAiTesting(false);
-                        }
-                      }}
-                      style={{
-                        background: aiTesting ? '#475569' : '#8b5cf6',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        padding: '8px 12px',
-                        fontSize: '12px',
-                        fontWeight: 800,
-                        cursor: aiTesting ? 'wait' : 'pointer',
-                      }}
-                    >
-                      {aiTesting ? '⏳ AI सोच रहा है...' : '✨ Test Real AI (₹0)'}
-                    </button>
-                    {aiTestResult && (
-                      <div
-                        style={{
-                          background: 'rgba(15, 23, 42, 0.55)',
-                          borderRadius: '8px',
-                          padding: '8px 10px',
-                          fontSize: '11px',
-                          color: '#e2e8f0',
-                        }}
-                      >
-                        <div style={{ fontWeight: 800, color: '#a7f3d0', marginBottom: '4px' }}>
-                          {aiTestResult.providerName} • {aiTestResult.pairs.length} जोड़ियाँ • टोटल: ₹
-                          {aiTestResult.total.toLocaleString('en-IN')}
-                        </div>
-                        <pre
-                          style={{
-                            margin: 0,
-                            whiteSpace: 'pre-wrap',
-                            fontFamily: 'monospace',
-                            fontSize: '10.5px',
-                            color: '#cbd5e1',
-                          }}
-                        >
-                          {aiTestResult.rawResponse || 'No response'}
-                        </pre>
-                      </div>
-                    )}
                   </div>
                 </>
               ) : toolsView === 'daily_report' ? (
@@ -15256,83 +14678,23 @@ export default function App() {
                   >
                     {pendingConfirm.rawText}
                   </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button
-                      type="button"
-                      disabled={aiFixingPending}
-                      onClick={async () => {
-                        if (aiFixingPending || !pendingConfirm?.rawText) return;
-                        setAiFixingPending(true);
-                        try {
-                          const dt = extractDeclaredTotal(pendingConfirm.rawText);
-                          const { pairs: aiPairs, total: aiTotal, providerName } = await callSunnyRealAI({
-                            rawText: pendingConfirm.rawText,
-                            declaredTotal: dt,
-                            lineBreakdown: pendingConfirm.lineBreakdown,
-                            aiKey: freeAiKey,
-                          });
-                          if (aiPairs.length > 0) {
-                            recordFailedPatterns(
-                              pendingConfirm.failed?.length
-                                ? pendingConfirm.failed
-                                : [{ rawLine: pendingConfirm.rawText.trim(), reason: `Unparsed -> ${providerName}` }],
-                              pendingConfirm.rawText
-                            );
-                            setPendingConfirm((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    isError: false,
-                                    results: aiPairs,
-                                    normalResults: aiPairs,
-                                    specialPreviews: [],
-                                    failed: [],
-                                    viewTab: 'parsed',
-                                  }
-                                : null
-                            );
-                            showToast(`✨ ${providerName}: ${aiPairs.length} जोड़ियाँ (₹${aiTotal.toLocaleString('en-IN')}) सही!`);
-                          } else {
-                            showToast('⚠️ Free AI से नंबर नहीं निकल पाए — Failed History में सेव है');
-                          }
-                        } catch {
-                          showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
-                        } finally {
-                          setAiFixingPending(false);
-                        }
-                      }}
-                      style={{
-                        flex: 1,
-                        background: aiFixingPending ? '#475569' : '#8b5cf6',
-                        border: 'none',
-                        color: '#ffffff',
-                        borderRadius: '10px',
-                        padding: '12px',
-                        fontSize: '13px',
-                        fontWeight: 900,
-                        cursor: aiFixingPending ? 'wait' : 'pointer',
-                      }}
-                    >
-                      {aiFixingPending ? '⏳ AI...' : '✨ Fix AI (₹0)'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCancelPendingAdd}
-                      style={{
-                        flex: 1,
-                        background: '#e11d48',
-                        border: 'none',
-                        color: '#ffffff',
-                        borderRadius: '10px',
-                        padding: '12px',
-                        fontSize: '13px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      OK (Return to Chat)
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelPendingAdd}
+                    style={{
+                      width: '100%',
+                      background: '#e11d48',
+                      border: 'none',
+                      color: '#ffffff',
+                      borderRadius: '10px',
+                      padding: '12px',
+                      fontSize: '13px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    OK (Return to Chat)
+                  </button>
                 </div>
               </div>
             );
@@ -15640,55 +15002,7 @@ export default function App() {
                       }}
                     >
                       <span>Customer Total: ₹{declaredTotal.toLocaleString('en-IN')}</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span>{totalMatches ? '✓ Total Matched' : '⚠️ Total Mismatch'}</span>
-                        {!totalMatches && (
-                          <button
-                            type="button"
-                            disabled={aiFixingPending}
-                            onClick={async () => {
-                              if (aiFixingPending || !pendingConfirm?.rawText) return;
-                              setAiFixingPending(true);
-                              try {
-                                const { pairs: aiPairs, total: aiTotal, providerName } = await callSunnyRealAI({
-                                  rawText: pendingConfirm.rawText,
-                                  declaredTotal,
-                                  lineBreakdown: pendingConfirm.lineBreakdown,
-                                  aiKey: freeAiKey,
-                                });
-                                if (aiPairs.length > 0) {
-                                  recordFailedPatterns(
-                                    [{ rawLine: pendingConfirm.rawText.trim(), reason: `Total Mismatch (Cust ₹${declaredTotal}) -> ${providerName}` }],
-                                    pendingConfirm.rawText
-                                  );
-                                  setPendingConfirm((prev) =>
-                                    prev ? { ...prev, results: aiPairs, failed: [], viewTab: 'parsed' } : null
-                                  );
-                                  showToast(`✨ ${providerName}: ${aiPairs.length} जोड़ियाँ (₹${aiTotal.toLocaleString('en-IN')}) सही!`);
-                                } else {
-                                  showToast('⚠️ Free AI से नंबर नहीं निकल पाए — ⚠️ Wrong दबाकर सेव करें');
-                                }
-                              } catch {
-                                showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
-                              } finally {
-                                setAiFixingPending(false);
-                              }
-                            }}
-                            style={{
-                              background: aiFixingPending ? '#475569' : '#8b5cf6',
-                              border: 'none',
-                              color: '#ffffff',
-                              borderRadius: '6px',
-                              padding: '3px 8px',
-                              fontSize: '10px',
-                              fontWeight: 900,
-                              cursor: aiFixingPending ? 'wait' : 'pointer',
-                            }}
-                          >
-                            {aiFixingPending ? '⏳ AI...' : '✨ Free AI Fix (₹0)'}
-                          </button>
-                        )}
-                      </div>
+                      <span>{totalMatches ? '✓ Total Matched' : '⚠️ Total Mismatch'}</span>
                     </div>
                   )}
                   <div
@@ -15711,74 +15025,26 @@ export default function App() {
                 </div>
 
                 {pendingConfirm.failed.length > 0 && (
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingConfirm((prev) => (prev ? { ...prev, viewTab: 'failed' } : null))
-                      }
-                      style={{
-                        flex: 1,
-                        textAlign: 'left',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#fb7185',
-                        background: 'rgba(225, 29, 72, 0.12)',
-                        border: '1px solid rgba(244, 63, 94, 0.4)',
-                        borderRadius: '8px',
-                        padding: '6px 9px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      ⚠️ {pendingConfirm.failed.length} line(s) not recognized — view / copy
-                    </button>
-                    <button
-                      type="button"
-                      disabled={aiFixingPending}
-                      onClick={async () => {
-                        if (aiFixingPending || !pendingConfirm?.failed?.length) return;
-                        setAiFixingPending(true);
-                        try {
-                          const failedText = pendingConfirm.failed.map((f) => f.rawLine).join('\n');
-                          const { pairs: aiPairs, total: aiTotal, providerName } = await callSunnyRealAI({
-                            rawText: failedText,
-                            declaredTotal: null,
-                            lineBreakdown: null,
-                            aiKey: freeAiKey,
-                          });
-                          if (aiPairs.length > 0) {
-                            // Keep original rawText intact for History search/copy; record failed lines for future permanent fix
-                            recordFailedPatterns(pendingConfirm.failed, '');
-                            setPendingConfirm((prev) => {
-                              if (!prev) return null;
-                              const merged = [...(prev.results || []), ...aiPairs];
-                              return { ...prev, results: merged, failed: [], viewTab: 'parsed' };
-                            });
-                            showToast(`✨ ${providerName}: ${aiPairs.length} जोड़ियाँ (₹${aiTotal.toLocaleString('en-IN')}) जोड़ दीं!`);
-                          } else {
-                            showToast('⚠️ Free AI से नंबर नहीं निकल पाए — Copy करके भेजें');
-                          }
-                        } catch {
-                          showToast('⚠️ Internet / Free AI उपलब्ध नहीं है');
-                        } finally {
-                          setAiFixingPending(false);
-                        }
-                      }}
-                      style={{
-                        background: aiFixingPending ? '#475569' : '#8b5cf6',
-                        border: 'none',
-                        color: '#ffffff',
-                        borderRadius: '8px',
-                        padding: '6px 10px',
-                        fontSize: '10.5px',
-                        fontWeight: 900,
-                        cursor: aiFixingPending ? 'wait' : 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {aiFixingPending ? '⏳ AI...' : '✨ Free AI Fix (₹0)'}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingConfirm((prev) => (prev ? { ...prev, viewTab: 'failed' } : null))
+                    }
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: '#fb7185',
+                      background: 'rgba(225, 29, 72, 0.12)',
+                      border: '1px solid rgba(244, 63, 94, 0.4)',
+                      borderRadius: '8px',
+                      padding: '6px 9px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ⚠️ {pendingConfirm.failed.length} line(s) not recognized — view / copy
+                  </button>
                 )}
 
                 {pendingConfirm.step === 2 ? (
