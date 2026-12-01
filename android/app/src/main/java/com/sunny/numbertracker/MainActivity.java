@@ -27,6 +27,7 @@ public class MainActivity extends BridgeActivity {
     private static final String KEY_PENDING_CLIP = "pending_clip";
     private static final String KEY_AUTO_ENABLED = "auto_clipboard_enabled";
     private static final String KEY_LAST_CLIP = "last_seen_clip";
+    private static final String KEY_LAST_CLIP_TIME = "last_seen_clip_time";
     private static final String KEY_PENDING_SYNC_JSON = "bg_pending_sync_json";
 
     private final BroadcastReceiver clipReceiver = new BroadcastReceiver() {
@@ -89,6 +90,16 @@ public class MainActivity extends BridgeActivity {
             if (text != null && !text.trim().isEmpty()) {
                 ed.putString(KEY_LAST_CLIP, text.trim());
             }
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && clip.getDescription() != null) {
+                        long ts = clip.getDescription().getTimestamp();
+                        if (ts > 0L) ed.putLong(KEY_LAST_CLIP_TIME, ts);
+                    }
+                }
+            } catch (Exception ignored) {}
             ed.apply();
         }
 
@@ -749,6 +760,7 @@ public class MainActivity extends BridgeActivity {
         prefs.edit()
             .putString(KEY_PENDING_CLIP, text)
             .putString(KEY_LAST_CLIP, text.trim())
+            .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis())
             .apply();
     }
 
@@ -824,17 +836,26 @@ public class MainActivity extends BridgeActivity {
         String text = cs.toString().trim();
         if (text.isEmpty()) return;
 
+        long clipTime = 0L;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && clip.getDescription() != null) {
+            clipTime = clip.getDescription().getTimestamp();
+        }
         String lastClip = prefs.getString(KEY_LAST_CLIP, "");
-        if (!force && text.equals(lastClip)) return;
+        long lastClipTime = prefs.getLong(KEY_LAST_CLIP_TIME, 0L);
+        boolean isNewTimestamp = clipTime > 0L && clipTime > lastClipTime;
+        if (!force && text.equals(lastClip) && !isNewTimestamp) return;
         if (!text.matches("(?s).*\\d.*")) return;
 
         if (getBridge() == null || getBridge().getWebView() == null) return;
         WebView webView = getBridge().getWebView();
         String quoted = JSONObject.quote(text);
         String js = "(function(){ return typeof window.receiveSunnyClip === 'function' ? window.receiveSunnyClip(" + quoted + ") : 'WAIT'; })();";
+        final long finalClipTime = clipTime;
         webView.evaluateJavascript(js, value -> {
             if (value != null && value.contains("OK")) {
-                prefs.edit().putString(KEY_LAST_CLIP, text).apply();
+                SharedPreferences.Editor ed = prefs.edit().putString(KEY_LAST_CLIP, text);
+                if (finalClipTime > 0L) ed.putLong(KEY_LAST_CLIP_TIME, finalClipTime);
+                ed.apply();
             } else if (force) {
                 storePendingClip(text);
             }
