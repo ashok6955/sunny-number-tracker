@@ -704,7 +704,8 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|pp|ll)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear)\b/gi, ' ')
+      .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
@@ -2985,8 +2986,8 @@ export default function App() {
         existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const finalCustName = existingCust?.name || selName || selPhone;
 
-      const hasPPCode = /(?:^|[\s,./;|()-])pp(?=$|[\s,./;|()-])/i.test(cleanSrc);
-      const hasLLCode = /(?:^|[\s,./;|()-])ll(?=$|[\s,./;|()-])/i.test(cleanSrc);
+      const hasPPCode = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
+      const hasLLCode = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const codeTier = hasLLCode ? 'loss' : hasPPCode ? 'profit' : null;
       const effForceSafe = codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
       const effForcePass = codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
@@ -3260,7 +3261,7 @@ export default function App() {
         const gMsg = gIsBulk40 ? `📦 40+ Jodi (${gUniqueCount})` : gOverLimit ? `Above ₹${aagePassLimit}` : `Anchor ${gPct}%`;
         setTimeout(() => showToast(`🛡️ GROUP AAGE PASS: ₹${gpTot} (${gMsg})`), 150);
       } else {
-        const hasPPGroup = /(?:^|[\s,./;|()-])pp(?=$|[\s,./;|()-])/i.test(cleanSrc);
+        const hasPPGroup = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
         setTimeout(
           () =>
             showToast(
@@ -14405,6 +14406,45 @@ export default function App() {
                     <X size={20} />
                   </button>
                 </div>
+
+                {/* Live PP (Profit) / LL (Loss) / Group Alert Banner */}
+                {(() => {
+                  const pRaw = pendingConfirm.rawText || '';
+                  const pHasPP = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(pRaw);
+                  const pHasLL = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(pRaw);
+                  const pCust = pendingConfirm.customerId
+                    ? customers.find((c) => c.id === pendingConfirm.customerId)
+                    : pendingConfirm.customerName
+                      ? customers.find((c) => (c.name || '').toLowerCase() === pendingConfirm.customerName.toLowerCase())
+                      : null;
+                  const isProfitCust = pHasPP || (!pHasLL && (pCust?.forceSafe || pCust?.manualTier === 'profit'));
+                  const isLossCust = pHasLL || (!pHasPP && (pCust?.forcePass || pCust?.manualTier === 'loss'));
+                  const isGroupWork = !pendingConfirm.customerId && !(pendingConfirm.customerName || '').trim() && !pHasPP && !pHasLL;
+                  if (!isProfitCust && !isLossCust && !isGroupWork) return null;
+                  const bg = isProfitCust ? 'rgba(16, 185, 129, 0.16)' : isLossCust ? 'rgba(244, 63, 94, 0.16)' : 'rgba(56, 189, 248, 0.16)';
+                  const brd = isProfitCust ? '#10b981' : isLossCust ? '#f43f5e' : '#38bdf8';
+                  const col = isProfitCust ? '#34d399' : isLossCust ? '#fb7185' : '#38bdf8';
+                  const msg = isProfitCust
+                    ? `✅ PROFIT (PP)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Profit / Main में जुड़ेगा`
+                    : isLossCust
+                      ? `🛡️ LOSS (LL)${pCust?.name ? ` • ${pCust.name}` : ''} — यह काम Aage Pass में जाएगा`
+                      : '👥 GROUP — यह काम Group / Main जंत्री में जुड़ेगा';
+                  return (
+                    <div
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 900,
+                        color: col,
+                        background: bg,
+                        border: `1.5px solid ${brd}`,
+                        borderRadius: '9px',
+                        padding: '7px 10px',
+                      }}
+                    >
+                      {msg}
+                    </div>
+                  );
+                })()}
 
                 {/* Duplicate WhatsApp Message Alert + Delete Old Parchi */}
                 {pendingConfirm.duplicateMatch && (
