@@ -54,7 +54,7 @@ function generateCustomerBillDataUrl({
   partyName,
   partyPhone,
   dateKey,
-  upToGali,
+  rangeLabel,
   openingBal = 0,
   custPaidAmt = 0,
   wePaidAmt = 0,
@@ -63,34 +63,41 @@ function generateCustomerBillDataUrl({
 }) {
   try {
     const canvas = document.createElement('canvas');
-    const W = 1360;
-    const rowH = 54;
-    const H = 325 + rows.length * rowH + 125;
+    const W = 1280;
+    const rowH = 58;
+    const H = 370 + rows.length * rowH + 145;
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
-    ctx.fillStyle = '#f1f5f9';
+    // Deep luxury charcoal-obsidian background
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, '#090d16');
+    bgGrad.addColorStop(0.5, '#0f172a');
+    bgGrad.addColorStop(1, '#06201a');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(16, 16, W - 32, H - 32);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(16, 16, W - 32, H - 32);
+    // Outer antique gold frame
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(20, 20, W - 40, H - 40);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(28, 28, W - 56, H - 56);
 
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(16, 16, W - 32, 48);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('ALL SHIFT REPORT', 38, 47);
+    // Top Brand Header
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#fbbf24';
-    ctx.textAlign = 'right';
-    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText(upToGali ? 'UP TO GALI (DB - GL)' : 'ALL 6 GAMES (DB - DS)', W - 38, 46);
+    ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+    ctx.fillText('👑 SUNNY GROUP', W / 2, 76);
 
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`DIGITAL KHATA SLIP  •  ${rangeLabel || 'SHIFT STATEMENT'}  •  RATE ₹${Math.round(Number(ratePer10) || 950)}/10`, W / 2, 104);
+
+    // Party Info Card
     const [yy, mm, dd] = String(dateKey || '').split('-');
     const dateDisp = yy && mm && dd ? `${dd}-${mm}-${yy}` : dateKey;
     const repTime = new Date().toLocaleString('en-IN', {
@@ -99,52 +106,62 @@ function generateCustomerBillDataUrl({
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
       hour12: true,
     });
 
-    ctx.fillStyle = '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
-    ctx.fillText('SUNNY GROUP', W / 2, 108);
-
-    ctx.fillStyle = '#1e293b';
-    ctx.font = 'bold 21px system-ui, -apple-system, sans-serif';
-    ctx.fillText(String(partyName || 'Customer').toUpperCase(), W / 2, 140);
-
-    ctx.fillStyle = '#475569';
-    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`USER NO / ID: ${partyPhone || '-'}`, W / 2, 168);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillRect(42, 122, W - 84, 78);
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(42, 122, W - 84, 78);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`DATE: ${dateDisp}`, 38, 168);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('PARTY NAME', 62, 148);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(partyName || 'Customer').toUpperCase(), 62, 180);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText('USER NUMBER', W / 2, 148);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '900 21px system-ui, -apple-system, sans-serif';
+    ctx.fillText(String(partyPhone || '-'), W / 2, 180);
 
     ctx.textAlign = 'right';
-    ctx.fillText(`REPORTING TIME: ${repTime}`, W - 38, 168);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`DATE: ${dateDisp}`, W - 62, 148);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`TIME: ${repTime}`, W - 62, 180);
 
-    const tX = 36;
-    const tW = W - 72;
-    let y = 192;
+    // Table
+    const tX = 42;
+    const tW = W - 84;
+    let y = 218;
     const cols = [
-      { label: 'SR.', w: 70, align: 'center' },
-      { label: 'GAME / RESULT', w: 390, align: 'left' },
-      { label: 'RATE', w: 140, align: 'center' },
-      { label: 'T-SALE', w: 170, align: 'right' },
-      { label: 'O-DARA', w: 150, align: 'right' },
-      { label: 'WIN AMT', w: 175, align: 'right' },
-      { label: 'FINAL', w: 193, align: 'right' },
+      { label: '#', w: 66, align: 'center' },
+      { label: 'GAME (RESULT)', w: 380, align: 'left' },
+      { label: 'PLAYED (₹)', w: 185, align: 'right' },
+      { label: 'PASS JODI (₹)', w: 185, align: 'right' },
+      { label: 'WINNING (₹)', w: 185, align: 'right' },
+      { label: 'NET (₹)', w: 195, align: 'right' },
     ];
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#064e3b';
     ctx.fillRect(tX, y, tW, 46);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.strokeStyle = '#10b981';
+    ctx.strokeRect(tX, y, tW, 46);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
     let cx = tX;
     for (const c of cols) {
       ctx.textAlign = c.align;
-      const px = c.align === 'left' ? cx + 14 : c.align === 'right' ? cx + c.w - 14 : cx + c.w / 2;
+      const px = c.align === 'left' ? cx + 16 : c.align === 'right' ? cx + c.w - 16 : cx + c.w / 2;
       ctx.fillText(c.label, px, y + 29);
       cx += c.w;
     }
@@ -154,7 +171,6 @@ function generateCustomerBillDataUrl({
     let totDara = 0;
     let totWin = 0;
     let totFinal = 0;
-    const rateLabel = `${Math.round((Number(ratePer10) || 950) / 10)}/10`;
 
     rows.forEach((r, idx) => {
       totSale += r.sale;
@@ -162,89 +178,96 @@ function generateCustomerBillDataUrl({
       totWin += r.winAmt;
       totFinal += r.finalAmt;
 
-      ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 41, 59, 0.72)' : 'rgba(15, 23, 42, 0.85)';
       ctx.fillRect(tX, y, tW, rowH);
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
       ctx.strokeRect(tX, y, tW, rowH);
 
-      const resBadge = r.resNum ? `{ ${String(r.resNum).padStart(2, '0')} }` : '{ -- }';
+      const resBadge = r.resNum ? `[ ${String(r.resNum).padStart(2, '0')} ]` : '[ -- ]';
       const vals = [
         String(idx + 1),
-        `${r.gameName}  ${resBadge}`,
-        rateLabel,
-        r.sale.toLocaleString('en-IN'),
-        r.dara.toLocaleString('en-IN'),
-        r.winAmt.toLocaleString('en-IN'),
-        `${r.finalAmt >= 0 ? '+' : '-'}${Math.abs(r.finalAmt).toLocaleString('en-IN')}`,
+        `${r.gameName}   ${resBadge}`,
+        `₹${r.sale.toLocaleString('en-IN')}`,
+        r.dara > 0 ? `₹${r.dara.toLocaleString('en-IN')}` : '-',
+        r.winAmt > 0 ? `₹${r.winAmt.toLocaleString('en-IN')}` : '-',
+        `${r.finalAmt >= 0 ? '+' : '-'}₹${Math.abs(r.finalAmt).toLocaleString('en-IN')}`,
       ];
 
       let rx = tX;
       vals.forEach((val, vIdx) => {
         const col = cols[vIdx];
         ctx.textAlign = col.align;
-        const px = col.align === 'left' ? rx + 14 : col.align === 'right' ? rx + col.w - 14 : rx + col.w / 2;
-        if (vIdx === 6) {
-          ctx.fillStyle = r.finalAmt >= 0 ? '#059669' : '#e11d48';
-          ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+        const px = col.align === 'left' ? rx + 16 : col.align === 'right' ? rx + col.w - 16 : rx + col.w / 2;
+        if (vIdx === 5) {
+          ctx.fillStyle = r.finalAmt >= 0 ? '#34d399' : '#fb7185';
+          ctx.font = '900 18px system-ui, -apple-system, sans-serif';
         } else if (vIdx === 1) {
-          ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+        } else if (vIdx === 3 && r.dara > 0) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
         } else {
-          ctx.fillStyle = '#1e293b';
-          ctx.font = '600 16px system-ui, -apple-system, sans-serif';
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '600 17px system-ui, -apple-system, sans-serif';
         }
-        ctx.fillText(val, px, y + 33);
+        ctx.fillText(val, px, y + 35);
         rx += col.w;
       });
       y += rowH;
     });
 
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(tX, y, tW, 50);
+    // TOTAL ROW
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(tX, y, tW, 52);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeRect(tX, y, tW, 52);
     const totVals = [
       String(rows.length),
-      'MASTER TOTAL',
-      rateLabel,
-      totSale.toLocaleString('en-IN'),
-      totDara.toLocaleString('en-IN'),
-      totWin.toLocaleString('en-IN'),
-      `${totFinal >= 0 ? '+' : '-'}${Math.abs(totFinal).toLocaleString('en-IN')}`,
+      'TOTAL HISAB',
+      `₹${totSale.toLocaleString('en-IN')}`,
+      `₹${totDara.toLocaleString('en-IN')}`,
+      `₹${totWin.toLocaleString('en-IN')}`,
+      `${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`,
     ];
     let tx = tX;
     totVals.forEach((val, vIdx) => {
       const col = cols[vIdx];
       ctx.textAlign = col.align;
-      const px = col.align === 'left' ? tx + 14 : col.align === 'right' ? tx + col.w - 14 : tx + col.w / 2;
-      ctx.fillStyle = vIdx === 6 ? (totFinal >= 0 ? '#34d399' : '#fda4af') : '#ffffff';
-      ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-      ctx.fillText(val, px, y + 31);
+      const px = col.align === 'left' ? tx + 16 : col.align === 'right' ? tx + col.w - 16 : tx + col.w / 2;
+      ctx.fillStyle = vIdx === 5 ? (totFinal >= 0 ? '#34d399' : '#fda4af') : '#fbbf24';
+      ctx.font = '900 18px system-ui, -apple-system, sans-serif';
+      ctx.fillText(val, px, y + 33);
       tx += col.w;
     });
 
-    y += 72;
+    // Bottom Settlement Card
+    y += 70;
     const openNum = Number(openingBal) || 0;
     const gotNum = Number(custPaidAmt) || 0;
     const paidNum = Number(wePaidAmt) || 0;
     const closingBal = openNum + totFinal - gotNum + paidNum;
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(tX, y, tW, 74);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.strokeRect(tX, y, tW, 74);
+
+    ctx.fillStyle = '#064e3b';
+    ctx.fillRect(tX, y, tW, 86);
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tX, y, tW, 86);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}   |   PAYMENT REC: -₹${gotNum.toLocaleString('en-IN')}${paidNum > 0 ? `   |   PAID: +₹${paidNum.toLocaleString('en-IN')}` : ''}`, tX + 20, y + 30);
+    ctx.fillStyle = '#a7f3d0';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}   |   जमा (REC): -₹${gotNum.toLocaleString('en-IN')}${paidNum > 0 ? `   |   दिया (PAID): +₹${paidNum.toLocaleString('en-IN')}` : ''}`, tX + 20, y + 32);
 
-    ctx.fillStyle = totFinal >= 0 ? '#059669' : '#e11d48';
-    ctx.fillText(`GAME P&L: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, tX + 20, y + 58);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`GAME NET: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, tX + 20, y + 64);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = closingBal === 0 ? '#059669' : closingBal > 0 ? '#0f172a' : '#e11d48';
-    ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = closingBal === 0 ? '#34d399' : closingBal > 0 ? '#fbbf24' : '#fda4af';
+    ctx.font = '900 25px system-ui, -apple-system, sans-serif';
     const balTag = closingBal === 0 ? 'बराबर (SETTLED)' : closingBal > 0 ? 'लेना है (LENA HAI)' : 'देना है (DENA HAI)';
-    ctx.fillText(`FINAL: ₹${Math.abs(closingBal).toLocaleString('en-IN')} — ${balTag}`, tX + tW - 20, y + 48);
+    ctx.fillText(`FINAL: ₹${Math.abs(closingBal).toLocaleString('en-IN')} — ${balTag}`, tX + tW - 20, y + 54);
 
     return canvas.toDataURL('image/png');
   } catch {
@@ -10774,7 +10797,8 @@ export default function App() {
                                 partyName: disp.primary || cust.name || '',
                                 partyPhone: cust.phone || '',
                                 dateKey: defDate,
-                                upToGali: false,
+                                fromCat: 'DB',
+                                toCat: 'DS',
                                 openingBal: '0',
                                 custPaidAmt: String(dayRec || 0),
                                 wePaidAmt: String(dayPaid || 0),
@@ -17333,6 +17357,7 @@ export default function App() {
                         const dm = pendingConfirm.duplicateMatch;
                         const nextEntries = entries.filter((e) => e.batchId !== dm.batchId);
                         setEntries(nextEntries);
+                        setCustomerBatches((prev) => prev.filter((b) => b.batchId !== dm.batchId));
                         setBatchSources((prev) => {
                           const next = { ...(prev || {}) };
                           delete next[dm.batchId];
@@ -18469,11 +18494,17 @@ export default function App() {
 
         {/* Customer SUNNY GROUP Bill Image Generator Modal */}
         {billReportModal && (() => {
-          const { cust, partyName, partyPhone, dateKey, upToGali, openingBal, custPaidAmt, wePaidAmt } = billReportModal;
+          const { cust, partyName, partyPhone, dateKey, fromCat = 'DB', toCat = 'DS', openingBal, custPaidAmt, wePaidAmt } = billReportModal;
           const todayK = getTodayDateKey();
           const custRatePer10 = Number(cust?.ratePer10) || Number(jodiRatePer10) || 950;
           const rateMult = custRatePer10 / 10;
-          const activeCats = upToGali ? ['DB', 'SG', 'FD', 'GB', 'GL'] : CATEGORIES;
+          const fIdx = Math.max(0, CATEGORIES.indexOf(fromCat));
+          const tIdx = Math.max(0, CATEGORIES.indexOf(toCat));
+          const loIdx = Math.min(fIdx, tIdx);
+          const hiIdx = Math.max(fIdx, tIdx);
+          const activeCats = CATEGORIES.slice(loIdx, hiIdx + 1);
+          const rangeLabel = `${CATEGORIES[loIdx]} TO ${CATEGORIES[hiIdx]}`;
+
           const resMap = {};
           plHistory.forEach((h) => {
             if (h?.dateKey === dateKey && h?.category && h?.resultNum) {
@@ -18486,20 +18517,35 @@ export default function App() {
             });
           }
 
+          // Build live entries map by batchId for today so deleted slips are never counted in Bill Image
+          const liveEntriesByBatch = new Map();
+          if (dateKey === todayK) {
+            (entries || []).forEach((e) => {
+              if (!e?.batchId) return;
+              if (!liveEntriesByBatch.has(e.batchId)) liveEntriesByBatch.set(e.batchId, []);
+              liveEntriesByBatch.get(e.batchId).push(e);
+            });
+          }
+
           const billRows = activeCats.map((cat) => {
             const cBatches = (customerBatches || []).filter(
               (b) => b.customerId === cust.id && b.dateKey === dateKey && b.category === cat
             );
-            const sale = Math.round(cBatches.reduce((s, b) => s + (Number(b.total) || 0), 0));
-            const resNum = resMap[cat] || 0;
+            let sale = 0;
             let dara = 0;
-            if (resNum > 0) {
-              cBatches.forEach((b) => {
-                (b.items || []).forEach((it) => {
+            const resNum = resMap[cat] || 0;
+            cBatches.forEach((b) => {
+              const liveItems = dateKey === todayK ? liveEntriesByBatch.get(b.batchId) : null;
+              const itemsToCount = liveItems && liveItems.length > 0 ? liveItems : (dateKey === todayK ? [] : (b.items || []));
+              if (dateKey === todayK && itemsToCount.length === 0) return;
+              sale += itemsToCount.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+              if (resNum > 0) {
+                itemsToCount.forEach((it) => {
                   if (Number(it.number) === resNum) dara += Number(it.amount) || 0;
                 });
-              });
-            }
+              }
+            });
+            sale = Math.round(sale);
             dara = Math.round(dara * 100) / 100;
             const winAmt = Math.round(dara * rateMult);
             const finalAmt = sale - winAmt;
@@ -18518,7 +18564,7 @@ export default function App() {
             partyName,
             partyPhone,
             dateKey,
-            upToGali,
+            rangeLabel,
             openingBal,
             custPaidAmt,
             wePaidAmt,
@@ -18620,41 +18666,31 @@ export default function App() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => setBillReportModal((p) => (p ? { ...p, upToGali: false } : null))}
-                    style={{
-                      flex: 1,
-                      background: !upToGali ? '#0ea5e9' : t.inputBg,
-                      color: !upToGali ? '#ffffff' : t.textPrimary,
-                      border: `1px solid ${!upToGali ? '#0ea5e9' : t.cardBorder}`,
-                      borderRadius: '8px',
-                      padding: '6px',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    सभी 6 गेम (DB→DS)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBillReportModal((p) => (p ? { ...p, upToGali: true } : null))}
-                    style={{
-                      flex: 1,
-                      background: upToGali ? '#10b981' : t.inputBg,
-                      color: upToGali ? '#ffffff' : t.textPrimary,
-                      border: `1px solid ${upToGali ? '#10b981' : t.cardBorder}`,
-                      borderRadius: '8px',
-                      padding: '6px',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    गली तक (DB→GL)
-                  </button>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  <div>
+                    <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700, marginBottom: '2px' }}>कहाँ से (From Game)</div>
+                    <select
+                      value={fromCat}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, fromCat: e.target.value } : null))}
+                      style={{ width: '100%', background: t.inputBg, border: '1px solid #10b981', borderRadius: '8px', padding: '6px 8px', fontSize: '11.5px', fontWeight: 800, color: t.textPrimary }}
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={`from-${c}`} value={c}>{CATEGORY_NAMES[c]} ({c})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700, marginBottom: '2px' }}>कहाँ तक (To Game)</div>
+                    <select
+                      value={toCat}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, toCat: e.target.value } : null))}
+                      style={{ width: '100%', background: t.inputBg, border: '1px solid #f59e0b', borderRadius: '8px', padding: '6px 8px', fontSize: '11.5px', fontWeight: 800, color: t.textPrimary }}
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={`to-${c}`} value={c}>{CATEGORY_NAMES[c]} ({c})</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
