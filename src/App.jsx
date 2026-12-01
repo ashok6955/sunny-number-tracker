@@ -12085,19 +12085,7 @@ export default function App() {
                     });
                     setExpandedPlId(newPlId);
                     setPlBoxFilter('all');
-                    // Auto-clear today's entries & active result box for this category once moved to Hisab
-                    if (activeDateKey === todayKey) {
-                      categoryClearAtRef.current[cat] = Date.now();
-                      persistSyncMeta();
-                      setEntries((prev) => prev.filter((e) => e.category !== cat));
-                      setGameResults((prev) => {
-                        if (!prev || !(cat in prev)) return prev;
-                        const next = { ...prev };
-                        delete next[cat];
-                        return next;
-                      });
-                    }
-                    showToast(`✅ ${cat} [${resNum}] Hisab में सेव & ${cat} क्लियर हो गया!`);
+                    showToast(`✅ ${cat} [${String(resNum).padStart(2, '0')}] रिजल्ट सेव हो गया — बॉक्स व हिस्ट्री सुरक्षित हैं!`);
                   };
 
                   return (
