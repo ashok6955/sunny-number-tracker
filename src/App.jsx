@@ -56,6 +56,8 @@ function generateCustomerBillDataUrl({
   dateKey,
   upToGali,
   openingBal = 0,
+  custPaidAmt = 0,
+  wePaidAmt = 0,
   ratePer10 = 950,
   rows = [],
 }) {
@@ -63,7 +65,7 @@ function generateCustomerBillDataUrl({
     const canvas = document.createElement('canvas');
     const W = 1360;
     const rowH = 54;
-    const H = 310 + rows.length * rowH + 115;
+    const H = 325 + rows.length * rowH + 125;
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
@@ -222,26 +224,27 @@ function generateCustomerBillDataUrl({
 
     y += 72;
     const openNum = Number(openingBal) || 0;
-    const closingBal = openNum + totFinal;
+    const gotNum = Number(custPaidAmt) || 0;
+    const paidNum = Number(wePaidAmt) || 0;
+    const closingBal = openNum + totFinal - gotNum + paidNum;
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(tX, y, tW, 64);
+    ctx.fillRect(tX, y, tW, 74);
     ctx.strokeStyle = '#cbd5e1';
-    ctx.strokeRect(tX, y, tW, 64);
+    ctx.strokeRect(tX, y, tW, 74);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#334155';
-    ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
-    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}`, tX + 20, y + 39);
+    ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`OPENING: ₹${openNum.toLocaleString('en-IN')}   |   PAYMENT REC: -₹${gotNum.toLocaleString('en-IN')}${paidNum > 0 ? `   |   PAID: +₹${paidNum.toLocaleString('en-IN')}` : ''}`, tX + 20, y + 30);
 
-    ctx.textAlign = 'center';
     ctx.fillStyle = totFinal >= 0 ? '#059669' : '#e11d48';
-    ctx.fillText(`GAME P&L: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, W / 2, y + 39);
+    ctx.fillText(`GAME P&L: ${totFinal >= 0 ? '+' : '-'}₹${Math.abs(totFinal).toLocaleString('en-IN')}`, tX + 20, y + 58);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = closingBal >= 0 ? '#0f172a' : '#e11d48';
-    ctx.font = '900 20px system-ui, -apple-system, sans-serif';
-    const balTag = closingBal >= 0 ? 'LENA HAI' : 'DENA HAI';
-    ctx.fillText(`FINAL BALANCE: ₹${Math.abs(closingBal).toLocaleString('en-IN')} (${balTag})`, tX + tW - 20, y + 40);
+    ctx.fillStyle = closingBal === 0 ? '#059669' : closingBal > 0 ? '#0f172a' : '#e11d48';
+    ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+    const balTag = closingBal === 0 ? 'बराबर (SETTLED)' : closingBal > 0 ? 'लेना है (LENA HAI)' : 'देना है (DENA HAI)';
+    ctx.fillText(`FINAL: ₹${Math.abs(closingBal).toLocaleString('en-IN')} — ${balTag}`, tX + tW - 20, y + 48);
 
     return canvas.toDataURL('image/png');
   } catch {
@@ -10763,6 +10766,9 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               const defDate = khataDetailDateKey && khataDetailDateKey !== 'ALL' ? khataDetailDateKey : todayKey;
+                              const dayPays = (Array.isArray(cust.payments) ? cust.payments : []).filter((p) => p.dateKey === defDate);
+                              const dayRec = dayPays.filter((p) => p.type === 'received').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                              const dayPaid = dayPays.filter((p) => p.type === 'paid').reduce((s, p) => s + (Number(p.amount) || 0), 0);
                               setBillReportModal({
                                 cust,
                                 partyName: disp.primary || cust.name || '',
@@ -10770,6 +10776,8 @@ export default function App() {
                                 dateKey: defDate,
                                 upToGali: false,
                                 openingBal: '0',
+                                custPaidAmt: String(dayRec || 0),
+                                wePaidAmt: String(dayPaid || 0),
                               });
                             }}
                             style={{
@@ -18461,7 +18469,7 @@ export default function App() {
 
         {/* Customer SUNNY GROUP Bill Image Generator Modal */}
         {billReportModal && (() => {
-          const { cust, partyName, partyPhone, dateKey, upToGali, openingBal } = billReportModal;
+          const { cust, partyName, partyPhone, dateKey, upToGali, openingBal, custPaidAmt, wePaidAmt } = billReportModal;
           const todayK = getTodayDateKey();
           const custRatePer10 = Number(cust?.ratePer10) || Number(jodiRatePer10) || 950;
           const rateMult = custRatePer10 / 10;
@@ -18512,6 +18520,8 @@ export default function App() {
             dateKey,
             upToGali,
             openingBal,
+            custPaidAmt,
+            wePaidAmt,
             ratePer10: custRatePer10,
             rows: billRows,
           });
@@ -18645,13 +18655,39 @@ export default function App() {
                   >
                     गली तक (DB→GL)
                   </button>
-                  <input
-                    type="number"
-                    value={openingBal}
-                    onChange={(e) => setBillReportModal((p) => (p ? { ...p, openingBal: e.target.value } : null))}
-                    placeholder="Opening ₹"
-                    style={{ width: '92px', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '8px', padding: '6px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
-                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                  <div>
+                    <div style={{ fontSize: '9px', color: t.textSecondary, fontWeight: 700 }}>Opening ₹</div>
+                    <input
+                      type="number"
+                      value={openingBal}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, openingBal: e.target.value } : null))}
+                      placeholder="0"
+                      style={{ width: '100%', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '7px', padding: '5px 7px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '9px', color: '#34d399', fontWeight: 700 }}>कस्टमर ने दिए (₹)</div>
+                    <input
+                      type="number"
+                      value={custPaidAmt}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, custPaidAmt: e.target.value } : null))}
+                      placeholder="350"
+                      style={{ width: '100%', background: t.inputBg, border: '1px solid rgba(16,185,129,0.5)', borderRadius: '7px', padding: '5px 7px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '9px', color: '#fb7185', fontWeight: 700 }}>हमने दिए (₹)</div>
+                    <input
+                      type="number"
+                      value={wePaidAmt}
+                      onChange={(e) => setBillReportModal((p) => (p ? { ...p, wePaidAmt: e.target.value } : null))}
+                      placeholder="0"
+                      style={{ width: '100%', background: t.inputBg, border: '1px solid rgba(244,63,94,0.4)', borderRadius: '7px', padding: '5px 7px', fontSize: '11px', fontWeight: 800, color: t.textPrimary }}
+                    />
+                  </div>
                 </div>
 
                 {imgDataUrl && (
