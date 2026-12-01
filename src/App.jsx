@@ -394,6 +394,15 @@ function analyzeWhatsAppText(raw) {
 
     // Skip Total / Balance / Grand Total lines (only when the line doesn't contain actual bet groups like "(200)" or "jc")
     const hasInlineBetSyntax = /\(\s*\d+|\bjc\b|\bse\b|\binto\b|\bintu\b/i.test(line);
+    const nextNonEmptyForSkip = lines.slice(i + 1).find((l) => l.trim()) || '';
+    const nextIsCrossingLine = /\b(?:crossing|crosing|crocing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz)\b/i.test(nextNonEmptyForSkip);
+    if (nextIsCrossingLine && /^\d{2,10}$/.test(line)) {
+      const nextIdx = lines.findIndex((l, idx) => idx > i && l.trim());
+      if (nextIdx !== -1) {
+        lines[nextIdx] = `${line} ${lines[nextIdx].trim()}`;
+        continue;
+      }
+    }
     if (
       /^(?:total|totel|totl|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
         line
@@ -453,7 +462,22 @@ function analyzeWhatsAppText(raw) {
     }
 
     // Skip standalone 3+ digit total left after stripping game/total words (e.g. "Gaziyabad 150", "Faridabad. 450", "Fb]=190", "Gali+DS]=360", "gali]=65")
-    if ((/^\d{3,}$/.test(line) || (/^\d+$/.test(line) && /\]\s*=/.test(originalLine))) && pendingNumbers.length === 0) {
+    // Do NOT skip if the next non-empty line is a Crossing/JC/Amount line (e.g. "790418\nCrocing 20into jc")
+    const nextNonEmpty = lines.slice(i + 1).find((l) => l.trim()) || '';
+    const nextIsCrossingOrAmt =
+      /\b(?:crossing|crosing|crocing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz)\b/i.test(nextNonEmpty);
+    if (nextIsCrossingOrAmt && /^\d{2,10}$/.test(line)) {
+      const nextIdx = lines.findIndex((l, idx) => idx > i && l.trim());
+      if (nextIdx !== -1) {
+        lines[nextIdx] = `${line} ${lines[nextIdx].trim()}`;
+        continue;
+      }
+    }
+    if (
+      !nextIsCrossingOrAmt &&
+      (/^\d{3,}$/.test(line) || (/^\d+$/.test(line) && /\]\s*=/.test(originalLine))) &&
+      pendingNumbers.length === 0
+    ) {
       continue;
     }
 
@@ -517,7 +541,16 @@ function analyzeWhatsAppText(raw) {
     }
 
     // Check for Joda Cut (JC) or Full Crossing (crossing / cwj / cwz)
-    const crossingEntries = tryParseCrossingLine(line);
+    let crossingEntries = tryParseCrossingLine(line);
+    if (crossingEntries !== null && crossingEntries.length === 0 && pendingRawLines.length > 0) {
+      const prevDigits = pendingRawLines.join('').replace(/[^\d]/g, '');
+      if (prevDigits.length >= 2) {
+        const combinedCrossing = tryParseCrossingLine(`${prevDigits} ${line}`);
+        if (combinedCrossing && combinedCrossing.length > 0) {
+          crossingEntries = combinedCrossing;
+        }
+      }
+    }
     if (crossingEntries !== null) {
       pendingNumbers = [];
       pendingRawLines = [];
@@ -790,7 +823,8 @@ function analyzeWhatsAppText(raw) {
       pushEntries(combined, 10, separatePalatAmt ?? (hasSamePalat ? 10 : 0));
       continue;
     }
-    const compactAmts = /^[\d,.\s]+$/.test(cleaned) ? cleaned.replace(/[,.\s]+/g, '') : '';
+    const isDotJodiList = /^\d{2}(?:[.\s]+\d{2}){2,}\.?$/.test(cleaned);
+    const compactAmts = !isDotJodiList && /^[\d,.\s]+$/.test(cleaned) ? cleaned.replace(/[,.\s]+/g, '') : '';
     if (/^\d{4,32}$/.test(compactAmts) && compactAmts.length % 2 === 0 && pendingNumbers.length > 0 && compactAmts.length / 2 === pendingNumbers.length) {
       const pairedAmts = compactAmts.match(/.{2}/g).map((x) => parseInt(x, 10));
       if (pairedAmts.every((a) => a > 0)) {
