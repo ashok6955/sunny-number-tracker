@@ -2727,6 +2727,10 @@ export default function App() {
       }
     }
 
+    if (payload && payload.type === 'SUNNY_SYNC_V1') {
+      initialSyncDoneRef.current = true;
+    }
+
     if (
       payload.activeCategory &&
       CATEGORIES.includes(payload.activeCategory) &&
@@ -3174,10 +3178,11 @@ export default function App() {
       ]);
       sendHeartbeat();
       setTimeout(() => {
+        initialSyncDoneRef.current = true;
         if (pendingPushRef.current) {
           pushSyncSnapshot(entriesRef.current);
         }
-      }, 800);
+      }, 1500);
     });
 
     client.on('reconnect', () => setSyncStatus('connecting'));
@@ -3733,30 +3738,49 @@ export default function App() {
   };
 
   const lastLiveSummaryRef = useRef('');
+  const initialSyncDoneRef = useRef(false);
   // Keep 24/7 live notification + Heliboard MQTT stats updated with Locked Game, Highest Jodi & Total
   useEffect(() => {
     try {
       const catTot = mainCategoryTotals[activeCategory] || 0;
-      const top = rankedList[0];
-      const topText = top
-        ? `👑 ${String(top.number).padStart(2, '0')} (₹${top.amount.toLocaleString('en-IN')})`
+      // Compute true top jodi across all non-cash entries in activeCategory (independent of boxViewFilter)
+      const allMap = Array(101).fill(0);
+      for (const e of entries) {
+        if (e.category === activeCategory && e.number >= 1 && e.number <= 100 && entryMatchesBoxFilter(e, 'all')) {
+          allMap[e.number] += Number(e.amount || 0);
+        }
+      }
+      let topNum = 0;
+      let topAmt = 0;
+      for (let i = 1; i <= 100; i++) {
+        if (allMap[i] > topAmt) {
+          topAmt = allMap[i];
+          topNum = i;
+        }
+      }
+      const topText = topAmt > 0
+        ? `👑 ${String(topNum).padStart(2, '0')} (₹${Math.round(topAmt).toLocaleString('en-IN')})`
         : '👑 —';
       const lockIcon = isLocked ? '🔒' : '🔓';
       const summary = `${lockIcon} ${activeCategory}: ₹${catTot.toLocaleString('en-IN')} • ${topText}`;
-      if (summary === lastLiveSummaryRef.current) return;
-      lastLiveSummaryRef.current = summary;
       window.SunnyNativeBridge?.updateLiveNotificationStats?.(summary);
+      if (summary === lastLiveSummaryRef.current) return;
+      // Do NOT overwrite retained Heliboard /stats with stale local entries before initial sync arrives!
       if (syncEnabled && cleanSyncTopic && mqttClientRef.current && mqttClientRef.current.connected) {
+        if (!initialSyncDoneRef.current) return;
+        lastLiveSummaryRef.current = summary;
         mqttClientRef.current.publish(
           `${cleanSyncTopic}/stats`,
-          JSON.stringify({ summary, category: activeCategory, updatedAt: Date.now() }),
+          JSON.stringify({ summary, category: activeCategory, total: catTot, updatedAt: Date.now() }),
           { retain: true, qos: 0 }
         );
+      } else {
+        lastLiveSummaryRef.current = summary;
       }
     } catch {
       // ignore
     }
-  }, [activeCategory, isLocked, mainCategoryTotals, rankedList, syncEnabled, cleanSyncTopic]);
+  }, [activeCategory, isLocked, mainCategoryTotals, entries, syncEnabled, cleanSyncTopic]);
 
   const categoryEntries = useMemo(() => {
     return entries
