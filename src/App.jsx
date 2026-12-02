@@ -33,6 +33,7 @@ import {
   Layers,
   ChevronRight,
   BadgeIndianRupee,
+  TrendingUp,
 } from 'lucide-react';
 
 const CATEGORIES = ['DB', 'SG', 'FD', 'GB', 'GL', 'DS'];
@@ -751,11 +752,15 @@ function analyzeWhatsAppText(raw) {
     try {
 
     // Merge next line if it is a standalone Crossing modifier (e.g. "0167245...rs5intu\nCrossing")
+    // or if current line is "34587 Crossing" and next line is "5 in to Jc"
     const nextRaw = (lines[i + 1] || '').trim().normalize('NFKC');
     if (
       nextRaw &&
-      /^(?:crossing|crocing|cwj|cwz|jc|joda\s*cut)\s*$/i.test(nextRaw) &&
-      /\d{4,}/.test(line)
+      ((/^(?:crossing|crocing|cwj|cwz|jc|joda\s*cut)\s*$/i.test(nextRaw) && /\d{4,}/.test(line)) ||
+        (/\b(?:crossing|crocing)\b/i.test(line) &&
+          /\d{3,}/.test(line) &&
+          !/\b(?:into|intu|ento|int0|nto|rs|@|=)\s*\d+/i.test(line) &&
+          /^\s*\d+(?:\.\d+)?\s*(?:in\s*to|into|intu|ento|int0|nto|in|rs|@)?\s*(?:jc|j\.c|joda\s*cut|cwj|cwz|crossing|crocing)?\s*$/i.test(nextRaw)))
     ) {
       line = `${line} ${nextRaw}`;
       i++;
@@ -839,6 +844,7 @@ function analyzeWhatsAppText(raw) {
     line = line
       .replace(/={2,}/g, '=')
       .replace(/,{2,}/g, ',')
+      .replace(/\s*\btotal\s*\|\s*\d+.*$/i, ' ')
       .replace(/\*?\s*\d{3,}\s*--?\s*\d+\s*=\s*\d+\+{2,}\*?/gi, ' ')
       .replace(
         /[,\s=]+(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|tolla|totel|totl|toatal|tot|tol|ttl|tlt|sum|\bto\.)\s*[-:=*>₹|.\s]*\d+(?:\.\d+)?(?:\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए))?.*$/gi,
@@ -7119,6 +7125,13 @@ export default function App() {
                             title: 'Result Declare',
                             sub: 'Today / Yesterday (Kal) • DB, SG, FD, GB, GL, DS',
                             onClick: () => setToolsView('result_declare'),
+                          })}
+                          {renderMenuRow({
+                            icon: TrendingUp,
+                            grad: 'linear-gradient(135deg, #059669, #10b981)',
+                            title: 'Profit / Loss (Hisab)',
+                            sub: 'Game-wise Passing • Total Sale • Net Plus / Minus',
+                            onClick: () => setToolsView('profit_loss'),
                           })}
                           {renderMenuRow({
                             icon: Flame,
