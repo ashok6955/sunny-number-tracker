@@ -214,8 +214,8 @@ public class SunnySyncService extends Service {
                     int connAck = readMqttPacketType(in);
                     if (connAck != 2) throw new Exception("CONNACK=" + connAck);
 
-                    // 2. MQTT SUBSCRIBE to topic/sync, topic/delta, topic/khata, topic/dev/+, and topic/stats
-                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/delta", topic + "/khata", topic + "/dev/+", topic + "/stats"}));
+                    // 2. MQTT SUBSCRIBE to topic/sync, topic/delta, topic/khata, topic/dev/+, topic/dev_bg/+, topic/category, and topic/stats
+                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/delta", topic + "/khata", topic + "/dev/+", topic + "/dev_bg/+", topic + "/category", topic + "/stats"}));
                     out.flush();
 
                     updateLiveNotification("🟢 लाइव सिंक जुड़ा है (" + topic.replace("sunny_jnt_", "") + ")");
@@ -296,7 +296,7 @@ public class SunnySyncService extends Service {
                         }
                     } catch (Exception ignored) {}
                 }
-                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1")) {
+                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_CAT_V1")) {
                     try {
                         java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
                         boolean append = !outFile.exists() || outFile.length() < 1500000L;
@@ -306,7 +306,7 @@ public class SunnySyncService extends Service {
                         }
                     } catch (Exception ignored) {}
                 }
-                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1")) {
+                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1") || msg.contains("SUNNY_BG_PING_V1") || msg.contains("SUNNY_CAT_V1")) {
                     Intent b = new Intent(ACTION_SYNC_RECEIVED);
                     b.setPackage(getPackageName());
                     if (msg.length() < 100000) {

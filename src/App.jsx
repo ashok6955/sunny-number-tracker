@@ -2722,6 +2722,9 @@ export default function App() {
       setConnectedCount(active);
       setConnectedPeers(list);
     }
+    if (payload.type === 'SUNNY_BG_PING_V1') {
+      return false;
+    }
     if ((payload.type === 'SUNNY_PING_V1' || payload.type === 'SUNNY_SYNC_REQ_V1') && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
       const localList = entriesRef.current || [];
       const localBatches = customerBatchesRef.current || [];
@@ -2751,6 +2754,20 @@ export default function App() {
         }
       }
       return false;
+    }
+    if (
+      payload &&
+      payload.type === 'SUNNY_CAT_V1' &&
+      payload.senderId !== deviceId &&
+      CATEGORIES.includes(payload.category) &&
+      Number(payload.sentAt || 0) > lastCatSyncAtRef.current
+    ) {
+      lastCatSyncAtRef.current = Number(payload.sentAt);
+      skipNextCatPushRef.current = true;
+      setActiveCategory(payload.category);
+      if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
+      showToast(`🔄 Switched to ${payload.category}`);
+      return true;
     }
     if (
       !payload ||
@@ -3289,7 +3306,17 @@ export default function App() {
       try {
         const payload = JSON.parse(messageBuf.toString());
         if (payload && payload.type === 'SUNNY_CAT_V1') {
-          // Ignore remote category switch so another phone never flips this phone's selected ghadi
+          if (
+            payload.senderId !== deviceId &&
+            CATEGORIES.includes(payload.category) &&
+            Number(payload.sentAt || 0) > lastCatSyncAtRef.current
+          ) {
+            lastCatSyncAtRef.current = Number(payload.sentAt);
+            skipNextCatPushRef.current = true;
+            setActiveCategory(payload.category);
+            if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
+            showToast(`🔄 Switched to ${payload.category}`);
+          }
           return;
         }
         if (mergeRemoteSyncPayloadRef.current?.(payload)) {
@@ -3336,6 +3363,8 @@ export default function App() {
                 `${cleanSyncTopic}/sync`,
                 `${cleanSyncTopic}/khata`,
                 `${cleanSyncTopic}/req`,
+                `${cleanSyncTopic}/dev/+`,
+                `${cleanSyncTopic}/dev_bg/+`,
                 `${cleanSyncTopic}/category`,
               ]);
             } catch {}
@@ -3820,7 +3849,7 @@ export default function App() {
           isLocked: locked,
           sentAt: now,
         }),
-        { retain: true, qos: 0 }
+        { retain: true, qos: 1 }
       );
       setTimeout(() => pushSyncSnapshot(entriesRef.current), 120);
     }
