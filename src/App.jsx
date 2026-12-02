@@ -805,7 +805,10 @@ function analyzeWhatsAppText(raw) {
       .replace(/\binti\b/gi, 'into');
 
     // Split multiple inline "nums=amt into [jc]" segments on a single line (e.g. "14679=10into jc 17.71=50into 38.83.33.88=10into")
-    if (/(?:into|intu|ento|int0|nto|inti)\b.*?\d.*?(?:into|intu|ento|int0|nto|inti)\b/i.test(line)) {
+    if (
+      /(?:into|intu|ento|int0|nto|inti)\b.*?\d.*?(?:into|intu|ento|int0|nto|inti)\b/i.test(line) &&
+      !/\(\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)/i.test(line)
+    ) {
       const segs = line.match(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi);
       if (segs && segs.length >= 2) {
         const rest = line.replace(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi, '').trim();
@@ -2223,8 +2226,8 @@ export default function App() {
   const [toolsView, setToolsView] = useState(null); // null | 'menu' | 'moti_jodi' | 'share_image' | 'failed_patterns'
   const [failedPatterns, setFailedPatterns] = useState(() => {
     try {
-      if (!localStorage.getItem('sunny_failed_cleared_v11')) {
-        localStorage.setItem('sunny_failed_cleared_v11', '1');
+      if (!localStorage.getItem('sunny_failed_cleared_v12')) {
+        localStorage.setItem('sunny_failed_cleared_v12', '1');
         localStorage.removeItem('sunny_tracker_failed_patterns_v1');
         return [];
       }
