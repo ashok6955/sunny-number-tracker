@@ -542,6 +542,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))*\s*$/i);
   const sideEndAmt = line.match(/(?:ab|ba|a|b)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए)?\s*$/i);
   const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)(?!\.\d)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b|rs\.?|₹))*\s*$/i);
+  const beforeIntoAmt = line.match(/[.\s,=*\-/](\d+(?:\.\d+)?)\s*(?:into|intu|ento|int0|nto|inti|rs\.?|inr)\b/i);
 
   if (parenAmt) {
     amt = parseFloat(parenAmt[1]);
@@ -549,6 +550,9 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   } else if (intoAmt) {
     amt = parseFloat(intoAmt[1]);
     digitPart = line.slice(0, intoAmt.index);
+  } else if (beforeIntoAmt) {
+    amt = parseFloat(beforeIntoAmt[1]);
+    digitPart = line.slice(0, beforeIntoAmt.index);
   } else if (slashAmt) {
     amt = parseFloat(slashAmt[1]);
     digitPart = line.slice(0, slashAmt.index);
@@ -766,6 +770,26 @@ function analyzeWhatsAppText(raw) {
       i++;
     }
 
+    // Normalize ",,,,,,,,5" (3+ commas before amount) -> " into 5", and "inti" -> "into"
+    line = line
+      .replace(/,{3,}\s*(\d+(?:\.\d+)?)\b/g, ' into $1')
+      .replace(/\binti\b/gi, 'into');
+
+    // Split multiple inline "nums=amt into [jc]" segments on a single line (e.g. "14679=10into jc 17.71=50into 38.83.33.88=10into")
+    if (/(?:into|intu|ento|int0|nto|inti)\b.*?\d.*?(?:into|intu|ento|int0|nto|inti)\b/i.test(line)) {
+      const segs = line.match(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi);
+      if (segs && segs.length >= 2) {
+        const rest = line.replace(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi, '').trim();
+        line = segs[0];
+        for (let si = segs.length - 1; si >= 1; si--) {
+          lines.splice(i + 1, 0, segs[si]);
+        }
+        if (rest && !/^(?:t|tot|total)\s*\d*$/i.test(rest)) {
+          lines.splice(i + segs.length, 0, rest);
+        }
+      }
+    }
+
     // Split pipe-separated bet segments (e.g. "*FB=08,31 Into 20* | *FB=17,... Into 15*")
     if (/\|/.test(line) && !/\btotal\s*\|/i.test(line)) {
       const pipeParts = line.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
@@ -822,8 +846,16 @@ function analyzeWhatsAppText(raw) {
         continue;
       }
     }
+    // If line is just "Tt" / "Total" and next line is a bare number (e.g. "Tt\n200"), skip both!
+    if (/^(?:tt|tot|total|tol+a|toatal|totel|totl)\s*[:=\-.]*$/i.test(line)) {
+      const nxtBare = (lines[i + 1] || '').trim();
+      if (/^\d+(?:\.\d+)?$/.test(nxtBare)) i++;
+      pendingNumbers = [];
+      pendingRawLines = [];
+      continue;
+    }
     if (
-      /^(?:total|tol+a\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)\b/i.test(
+      /^(?:total|tol+a\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]+\d)/i.test(
         line
       ) ||
       /^#[a-z]+\s*\d+\s*$/i.test(line) ||
@@ -1216,7 +1248,7 @@ function analyzeWhatsAppText(raw) {
     let cleaned = line
       .replace(/[₹]/g, ' ')
       .replace(/\[+/g, ' ')
-      .replace(/(^|[\s.,/\-*=]|\d)(?:int0|into|intu|ento|intoo|nitu|nto)(?=[\s.,/\-*=:(]*\d)/gi, '$1 into ')
+      .replace(/(^|[\s.,/\-*=]|\d)(?:int0|into|intu|ento|intoo|nitu|nto|inti)(?=[\s.,/\-*=:(]*\d)/gi, '$1 into ')
       .replace(/\binto\s*\.\s*(?=\d)/gi, 'into ')
       .replace(
         /(^|[\s,=*\-/.])rs\.?\s*(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|nitu)\s*[/\-.,]*\s*$/i,
@@ -1312,7 +1344,7 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
     const parenAmtOnly = cleaned.match(
-      /^\(+\s*@?\s*(?:int0|into|intu|ento|intoo|nitu|nto|in|rs|r)?\s*(\d+(?:\.\d+)?)\s*(?:int0|into|intu|ento|intoo|nitu|nto|in|rs|r)?\s*\)*$/i
+      /^\(*\s*@?\s*(?:int0|into|intu|ento|intoo|nitu|nto|inti|in|rs|r)?\s*(\d+(?:\.\d+)?)\s*(?:int0|into|intu|ento|intoo|nitu|nto|inti|in|rs|r)?\s*\)*$/i
     );
     if (parenAmtOnly && pendingNumbers.length > 0 && (/\(/.test(cleaned) || /[a-z@]/i.test(cleaned))) {
       const amt = parseFloat(parenAmtOnly[1]);
@@ -2169,6 +2201,23 @@ export default function App() {
   const [customMinFilter, setCustomMinFilter] = useState('');
   const [quickCutOpen, setQuickCutOpen] = useState(false);
   const [quickCutLimit, setQuickCutLimit] = useState('');
+  const [gameHistory, setGameHistory] = useState(() => {
+    try {
+      const raw = localStorage.getItem('sunny_tracker_game_history_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('sunny_tracker_game_history_v1', JSON.stringify(gameHistory.slice(0, 60)));
+    } catch {}
+  }, [gameHistory]);
+  const [ghDateKey, setGhDateKey] = useState('');
+  const [ghCat, setGhCat] = useState('DB');
+  const [ghFilter, setGhFilter] = useState('all'); // 'all' | 'group' | 'fav' | 'cash'
+  const [ghSelectedBox, setGhSelectedBox] = useState(null);
   const [cutApplied, setCutApplied] = useState(false); // 0 = all, 300 = 30K (1%), 1000 = 1L (1%)
   const [chartOwnerName, setChartOwnerName] = useState(() => localStorage.getItem('sunny_tracker_owner_v1') || 'Sunny');
   const [chartImageUrl, setChartImageUrl] = useState('');
@@ -3293,31 +3342,31 @@ export default function App() {
     [mainCategoryTotals]
   );
 
-  const entryMatchesBoxFilter = (e) => {
-    const cid = batchToCustMap.get(e.batchId);
+  const entryMatchesBoxFilter = (e, filterOverride = boxViewFilter) => {
+    const cid = batchToCustMap.get(e.batchId) || e.customerId;
     const isCashEntry = Boolean(cid && cid !== '__GROUP__' && cashCustIdSet.has(cid));
-    if (boxViewFilter === 'all') return !isCashEntry;
-    if (boxViewFilter === 'fav') {
+    if (filterOverride === 'all') return !isCashEntry;
+    if (filterOverride === 'fav') {
       return !isCashEntry && Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
     }
-    if (boxViewFilter === 'bulk40') {
+    if (filterOverride === 'bulk40') {
       return !isCashEntry && Boolean(e.batchId && batchBulk40Set.has(e.batchId));
     }
-    if (boxViewFilter === 'group') {
+    if (filterOverride === 'group') {
       return !cid || cid === '__GROUP__';
     }
-    if (boxViewFilter === 'cash') {
+    if (filterOverride === 'cash') {
       return isCashEntry;
     }
-    if (boxViewFilter === 'private') {
+    if (filterOverride === 'private') {
       return Boolean(cid && cid !== '__GROUP__' && !cashCustIdSet.has(cid));
     }
     if (!cid || cid === '__GROUP__' || isCashEntry) return false;
     const meta = custFilterMetaMap.get(cid);
     if (!meta) return false;
-    if (boxViewFilter === 'new') return meta.tier === 'new';
-    if (boxViewFilter === 'profit') return meta.isProfit;
-    if (boxViewFilter === 'loss') return meta.isLoss;
+    if (filterOverride === 'new') return meta.tier === 'new';
+    if (filterOverride === 'profit') return meta.isProfit;
+    if (filterOverride === 'loss') return meta.isLoss;
     return true;
   };
 
@@ -3431,9 +3480,32 @@ export default function App() {
     );
   }, [groupVsPrivateTotals, cashAlertDismissed, cashCutoffTimes, nowClockTick, gameResults]);
 
+  const getCashCopyTextForCat = (cat) => {
+    if (!cat) return '';
+    const map = Array(101).fill(0);
+    entries.forEach((e) => {
+      if (e.category === cat && e.number >= 1 && e.number <= 100 && entryMatchesBoxFilter(e, 'cash')) {
+        map[e.number] += Number(e.amount) || 0;
+      }
+    });
+    const items = [];
+    for (let i = 1; i <= 100; i++) {
+      if (map[i] > 0) items.push({ number: i, amount: Math.round(map[i] * 100) / 100 });
+    }
+    return items.length > 0 ? formatGameJodisCopy(cat, items) : '';
+  };
+
   useEffect(() => {
     if (!dueCashAlertCat) return;
     playCashAlertBeep();
+    const cashTxt = getCashCopyTextForCat(dueCashAlertCat);
+    if (cashTxt) {
+      window.SunnyNativeBridge?.showCashAlertNotification?.(
+        dueCashAlertCat,
+        cashTxt,
+        formatTime12h(cashCutoffTimes[dueCashAlertCat] || '')
+      );
+    }
     const iv = setInterval(() => {
       playCashAlertBeep();
     }, 8000);
@@ -5424,6 +5496,50 @@ export default function App() {
               );
             })}
           </div>
+          {dueCashAlertCat && (
+            <div
+              style={{
+                marginTop: '6px',
+                background: 'linear-gradient(135deg, #d97706, #b45309)',
+                borderRadius: '10px',
+                padding: '6px 10px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <span style={{ fontSize: '11px', fontWeight: 900, color: '#ffffff' }}>
+                🚨 {dueCashAlertCat} Cash Punter Time! (₹{Math.round(groupVsPrivateTotals.perCat?.[dueCashAlertCat]?.cash || 0).toLocaleString('en-IN')})
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const txt = getCashCopyTextForCat(dueCashAlertCat);
+                  if (txt) {
+                    try {
+                      await navigator.clipboard.writeText(txt);
+                    } catch {}
+                  }
+                  markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
+                  showToast(`✅ ${dueCashAlertCat} Cash Punter कॉपी हो गया!`);
+                }}
+                style={{
+                  background: '#ffffff',
+                  border: 'none',
+                  color: '#0f172a',
+                  borderRadius: '7px',
+                  padding: '4px 10px',
+                  fontSize: '11px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                📋 1-Tap Copy
+              </button>
+            </div>
+          )}
         </header>
 
         {/* Quick Entry & WhatsApp Auto-Paste Bar */}
@@ -7154,6 +7270,22 @@ export default function App() {
                             onClick: () => setToolsView('entry_history'),
                           })}
                           {renderMenuRow({
+                            icon: LayoutGrid,
+                            grad: 'linear-gradient(135deg, #0369a1, #2563eb)',
+                            title: 'Game History (Declared)',
+                            sub: 'Date & Game-wise 01–100 Jantri • All / Group / Fav / Cash',
+                            badge: gameHistory.length,
+                            badgeBg: '#e0f2fe',
+                            badgeColor: '#0369a1',
+                            onClick: () => {
+                              setGhDateKey(getTodayDateKey());
+                              setGhCat(activeCategory);
+                              setGhFilter('all');
+                              setGhSelectedBox(null);
+                              setToolsView('game_history');
+                            },
+                          })}
+                          {renderMenuRow({
                             icon: Users,
                             grad: 'linear-gradient(135deg, #4f46e5, #6366f1)',
                             title: 'Customer Khata',
@@ -8052,6 +8184,325 @@ export default function App() {
                     Copy Sale Report
                   </button>
                 </>
+              ) : toolsView === 'game_history' ? (
+                (() => {
+                  const todayK = getTodayDateKey();
+                  const yestK = getTodayDateKey(Date.now() - 86400000);
+                  const dateSet = new Set([todayK, yestK]);
+                  gameHistory.forEach((g) => { if (g?.dateKey) dateSet.add(g.dateKey); });
+                  plHistory.forEach((h) => { if (h?.dateKey) dateSet.add(h.dateKey); });
+                  const allDates = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 15);
+                  const activeDK = ghDateKey || todayK;
+
+                  const ghRec = gameHistory.find((g) => g.dateKey === activeDK && g.category === ghCat);
+                  const plRec = plHistory.find((h) => h.dateKey === activeDK && h.category === ghCat);
+                  const resNum = ghRec?.resultNum || plRec?.resultNum || (activeDK === todayK ? Number(gameResults?.[ghCat]) || 0 : 0);
+
+                  // Reconstruct entries from gameHistory, or fallback to customerBatches/plRec
+                  let rawEntries = [];
+                  if (ghRec && Array.isArray(ghRec.entries)) {
+                    rawEntries = ghRec.entries;
+                  } else {
+                    const gBatches = customerBatches.filter((b) => b.dateKey === activeDK && b.category === ghCat);
+                    gBatches.forEach((b) => {
+                      const cObj = customers.find((c) => c.id === b.customerId);
+                      (b.items || []).forEach((it, idx) => {
+                        const amt = Number(it?.amount) || 0;
+                        if (it?.number && amt > 0) {
+                          rawEntries.push({
+                            id: it.id || `${b.id}_${idx}`,
+                            number: Number(it.number),
+                            amount: amt,
+                            category: ghCat,
+                            batchId: b.batchId || b.id,
+                            customerId: b.customerId || '',
+                            customerName: cObj?.name || cObj?.phone || b.customerName || 'Group / Direct',
+                            timestamp: b.time || '',
+                          });
+                        }
+                      });
+                    });
+                  }
+
+                  const ghTotals = Array(101).fill(0);
+                  const filteredGhEntries = rawEntries.filter((e) => entryMatchesBoxFilter(e, ghFilter));
+                  filteredGhEntries.forEach((e) => {
+                    const n = Number(e.number);
+                    if (n >= 1 && n <= 100) ghTotals[n] += Number(e.amount) || 0;
+                  });
+                  for (let i = 1; i <= 100; i++) ghTotals[i] = Math.round(ghTotals[i] * 100) / 100;
+                  const ghGrandTotal = Math.round(ghTotals.reduce((a, b) => a + b, 0) * 100) / 100;
+
+                  const selectedNumItems = ghSelectedBox
+                    ? filteredGhEntries.filter((e) => Number(e.number) === ghSelectedBox)
+                    : [];
+
+                  return (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            onClick={() => setToolsView('menu')}
+                            style={{
+                              background: t.inputBg,
+                              border: `1px solid ${t.cardBorder}`,
+                              color: t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '5px 7px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '15.5px', fontWeight: 900, color: '#38bdf8', margin: 0 }}>
+                              🎮 Game History
+                            </h2>
+                            <p style={{ fontSize: '10px', color: t.textSecondary, margin: 0 }}>
+                              Result खुलने के बाद का पूरा 01–100 बॉक्स रिकॉर्ड
+                            </p>
+                          </div>
+                        </div>
+                        <select
+                          value={activeDK}
+                          onChange={(e) => {
+                            setGhDateKey(e.target.value);
+                            setGhSelectedBox(null);
+                          }}
+                          style={{
+                            background: t.inputBg,
+                            border: '1.5px solid #2563eb',
+                            color: t.textPrimary,
+                            borderRadius: '8px',
+                            padding: '5px 8px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                          }}
+                        >
+                          {allDates.map((dk) => (
+                            <option key={`gh-d-${dk}`} value={dk}>
+                              {dk === todayK ? `Today (${dk})` : dk === yestK ? `Kal (${dk})` : dk}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 6 Game Tabs */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '4px' }}>
+                        {CATEGORIES.map((cat) => {
+                          const act = ghCat === cat;
+                          const cPl = plHistory.find((h) => h.dateKey === activeDK && h.category === cat);
+                          const cGh = gameHistory.find((g) => g.dateKey === activeDK && g.category === cat);
+                          const cRes = cGh?.resultNum || cPl?.resultNum || (activeDK === todayK ? Number(gameResults?.[cat]) || 0 : 0);
+                          return (
+                            <button
+                              key={`gh-cat-${cat}`}
+                              onClick={() => {
+                                setGhCat(cat);
+                                setGhSelectedBox(null);
+                              }}
+                              style={{
+                                background: act ? '#1d4ed8' : t.inputBg,
+                                border: `1.5px solid ${act ? '#3b82f6' : cRes ? '#10b981' : t.cardBorder}`,
+                                color: act ? '#ffffff' : t.textPrimary,
+                                borderRadius: '8px',
+                                padding: '5px 2px',
+                                fontSize: '11px',
+                                fontWeight: 900,
+                                cursor: 'pointer',
+                                textAlign: 'center',
+                              }}
+                            >
+                              <div>{cat}</div>
+                              {cRes > 0 && (
+                                <div style={{ fontSize: '9px', color: act ? '#bae6fd' : '#10b981' }}>
+                                  [{String(cRes).padStart(2, '0')}]
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* All | Group | Fav | Cash Filter Pills */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          {[
+                            { id: 'all', label: 'All' },
+                            { id: 'group', label: 'Group' },
+                            { id: 'fav', label: '⭐ Fav' },
+                            { id: 'cash', label: '💵 Cash' },
+                          ].map((f) => {
+                            const act = ghFilter === f.id;
+                            return (
+                              <button
+                                key={`gh-f-${f.id}`}
+                                onClick={() => {
+                                  setGhFilter(f.id);
+                                  setGhSelectedBox(null);
+                                }}
+                                style={{
+                                  background: act ? '#2563eb' : t.inputBg,
+                                  border: `1px solid ${act ? '#2563eb' : t.cardBorder}`,
+                                  color: act ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '999px',
+                                  padding: '4px 10px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {f.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#38bdf8' }}>
+                          Total: ₹{ghGrandTotal.toLocaleString('en-IN')}
+                          {resNum > 0 ? ` • [${String(resNum).padStart(2, '0')}] = ₹${(ghTotals[resNum] || 0).toLocaleString('en-IN')}` : ''}
+                        </div>
+                      </div>
+
+                      {/* 01-100 Jantri Grid */}
+                      {rawEntries.length === 0 && !plRec ? (
+                        <div style={{ textAlign: 'center', padding: '26px 10px', fontSize: '12px', color: t.textMuted }}>
+                          इस तारीख़ में {ghCat} का कोई हिस्ट्री रिकॉर्ड नहीं है।
+                        </div>
+                      ) : (
+                        <div
+                          className="grid-scroll"
+                          style={{
+                            overflowY: 'auto',
+                            display: 'grid',
+                            gridTemplateColumns: `repeat(${columns}, 1fr)`,
+                            gap: columns === 5 ? '6px' : '4px',
+                            flex: 1,
+                            paddingBottom: '6px',
+                          }}
+                        >
+                          {Array.from({ length: 100 }, (_, idx) => idx + 1).map((num) => {
+                            const amt = ghTotals[num] || (rawEntries.length === 0 && ghFilter === 'all' ? Number(plRec?.jantriMap?.[String(num).padStart(2, '0')]) || 0 : 0);
+                            const isRes = resNum === num;
+                            return (
+                              <button
+                                key={`gh-box-${num}`}
+                                onClick={() => setGhSelectedBox(num)}
+                                style={{
+                                  background: isRes ? '#059669' : amt > 0 ? t.accentSoft : t.cardBg,
+                                  border: isRes ? '2px solid #34d399' : `1px solid ${amt > 0 ? t.accent : t.cardBorder}`,
+                                  borderRadius: '9px',
+                                  padding: columns === 5 ? '7px 3px' : '5px 2px',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  minHeight: columns === 5 ? '50px' : '40px',
+                                }}
+                              >
+                                <span style={{ fontSize: columns === 5 ? '12.5px' : '10px', fontWeight: 800, color: isRes ? '#ffffff' : amt > 0 ? t.accentText : t.textSecondary }}>
+                                  {isRes ? `🎯${String(num).padStart(2, '0')}` : String(num).padStart(2, '0')}
+                                </span>
+                                <span style={{ fontSize: columns === 5 ? '10.5px' : '8.5px', fontWeight: 700, color: isRes ? '#ecfdf5' : amt > 0 ? t.textPrimary : t.textMuted }}>
+                                  {amt > 0 ? amt : '-'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Number Detail Popup inside Game History */}
+                      {ghSelectedBox !== null && (
+                        <div
+                          onClick={() => setGhSelectedBox(null)}
+                          style={{
+                            position: 'fixed',
+                            inset: 0,
+                            background: 'rgba(2, 6, 23, 0.85)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '14px',
+                            zIndex: 9998,
+                          }}
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              width: '100%',
+                              maxWidth: '420px',
+                              maxHeight: '80vh',
+                              overflowY: 'auto',
+                              background: t.cardBg,
+                              border: `1.5px solid ${resNum === ghSelectedBox ? '#10b981' : '#2563eb'}`,
+                              borderRadius: '16px',
+                              padding: '14px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <div>
+                                <div style={{ fontSize: '15px', fontWeight: 900, color: t.textPrimary }}>
+                                  {ghCat} • नंबर [{String(ghSelectedBox).padStart(2, '0')}] {resNum === ghSelectedBox ? '🎯 PASS' : ''}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 800 }}>
+                                  Total: ₹{(ghTotals[ghSelectedBox] || 0).toLocaleString('en-IN')} ({selectedNumItems.length} Slips)
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => setGhSelectedBox(null)}
+                                style={{ background: 'transparent', border: 'none', color: t.textSecondary, cursor: 'pointer' }}
+                              >
+                                <X size={18} />
+                              </button>
+                            </div>
+                            {selectedNumItems.length === 0 ? (
+                              <p style={{ fontSize: '11.5px', color: t.textMuted, textAlign: 'center', padding: '14px 0' }}>
+                                इस नंबर पर कोई स्लिप नहीं मिली।
+                              </p>
+                            ) : (
+                              selectedNumItems.map((it, idx) => {
+                                const cObj = customers.find((c) => c.id === (batchToCustMap.get(it.batchId) || it.customerId));
+                                const cLabel = cObj?.name || cObj?.phone || it.customerName || 'Group / Direct';
+                                const rawSlip = batchSources[it.batchId] || '';
+                                return (
+                                  <div
+                                    key={`${it.id}_${idx}`}
+                                    style={{
+                                      background: t.inputBg,
+                                      border: `1px solid ${t.cardBorder}`,
+                                      borderRadius: '10px',
+                                      padding: '8px 10px',
+                                      fontSize: '11px',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
+                                      <span style={{ color: t.textPrimary }}>👤 {cLabel}</span>
+                                      <span style={{ color: '#34d399' }}>₹{Number(it.amount).toLocaleString('en-IN')}</span>
+                                    </div>
+                                    {it.timestamp && (
+                                      <div style={{ fontSize: '9.5px', color: t.textSecondary }}>{it.timestamp}</div>
+                                    )}
+                                    {rawSlip && (
+                                      <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '10px', color: t.textSecondary, maxHeight: '70px', overflowY: 'auto' }}>
+                                        {rawSlip}
+                                      </pre>
+                                    )}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
               ) : toolsView === 'moti_jodi' ? (
                 <>
                   {/* Moti Jodi Header */}
@@ -13920,9 +14371,70 @@ export default function App() {
                         ...filtered,
                       ];
                     });
+                    // Snapshot full entries for Game History (so Main Screen can be cleared cleanly after result)
+                    const archivedItems = [];
+                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                      entries.forEach((e) => {
+                        if (e.category === cat && Number(e.amount) > 0) {
+                          const cid = batchToCustMap.get(e.batchId) || e.customerId || '';
+                          const cObj = customers.find((c) => c.id === cid);
+                          archivedItems.push({
+                            ...e,
+                            customerId: cid,
+                            customerName: cObj?.name || cObj?.phone || e.customerName || 'Group / Direct',
+                          });
+                        }
+                      });
+                    } else {
+                      gBatches.forEach((b) => {
+                        const cObj = customers.find((c) => c.id === b.customerId);
+                        (b.items || []).forEach((it, idx) => {
+                          const amt = Number(it?.amount) || 0;
+                          if (it?.number && amt > 0) {
+                            archivedItems.push({
+                              id: it.id || `${b.id}_${idx}`,
+                              number: Number(it.number),
+                              amount: amt,
+                              category: cat,
+                              batchId: b.batchId || b.id,
+                              customerId: b.customerId || '',
+                              customerName: cObj?.name || cObj?.phone || b.customerName || 'Group / Direct',
+                              timestamp: b.time || '',
+                              createdAt: b.createdAt || Date.now(),
+                            });
+                          }
+                        });
+                      });
+                    }
+                    if (archivedItems.length > 0) {
+                      setGameHistory((prev) => {
+                        const filtered = prev.filter((gh) => !(gh.dateKey === activeDateKey && gh.category === cat));
+                        return [
+                          {
+                            id: `gh_${activeDateKey}_${cat}_${Date.now()}`,
+                            dateKey: activeDateKey,
+                            dateLabel: dLabel,
+                            category: cat,
+                            resultNum: resNum,
+                            totalSale: finalSale,
+                            entries: archivedItems,
+                            savedAt: Date.now(),
+                          },
+                          ...filtered,
+                        ];
+                      });
+                    }
+
+                    // Clear this game from Main Screen after result is declared (archived safely in Game History)
+                    if (activeDateKey === todayKey) {
+                      categoryClearAtRef.current[cat] = Date.now();
+                      persistSyncMeta();
+                      setEntries((prev) => prev.filter((e) => e.category !== cat));
+                    }
+
                     setExpandedPlId(newPlId);
                     setPlBoxFilter('all');
-                    showToast(`✅ ${cat} [${String(resNum).padStart(2, '0')}] रिजल्ट सेव हो गया — बॉक्स व हिस्ट्री सुरक्षित हैं!`);
+                    showToast(`✅ ${cat} [${String(resNum).padStart(2, '0')}] रिजल्ट सेव — Game History में शिफ्ट हो गया!`);
                   };
 
                   return (

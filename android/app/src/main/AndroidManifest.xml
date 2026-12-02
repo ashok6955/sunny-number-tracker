@@ -54,6 +54,11 @@
         </receiver>
 
         <receiver
+            android:name=".MainActivity$CashCopyReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".SunnyBackupReceiver"
             android:enabled="true"
             android:exported="true">

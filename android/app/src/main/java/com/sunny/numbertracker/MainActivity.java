@@ -254,6 +254,42 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void showCashAlertNotification(String cat, String copyText, String timeLabel) {
+            if (cat == null || copyText == null || copyText.isEmpty()) return;
+            try {
+                String chId = "sunny_cash_alert_ch";
+                android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm == null) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                            chId,
+                            "Cash Punter Alerts",
+                            android.app.NotificationManager.IMPORTANCE_HIGH
+                    );
+                    nm.createNotificationChannel(ch);
+                }
+                Intent copyIntent = new Intent(MainActivity.this, CashCopyReceiver.class);
+                copyIntent.putExtra("copyText", copyText);
+                copyIntent.putExtra("cat", cat);
+                android.app.PendingIntent copyPi = android.app.PendingIntent.getBroadcast(
+                        MainActivity.this,
+                        cat.hashCode(),
+                        copyIntent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE
+                );
+                androidx.core.app.NotificationCompat.Builder nb =
+                        new androidx.core.app.NotificationCompat.Builder(MainActivity.this, chId)
+                                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                                .setContentTitle("🚨 " + cat + " Cash Punter Time! (" + (timeLabel != null ? timeLabel : "") + ")")
+                                .setContentText("नीचे 'Copy Cash Data' दबाएँ — बिना ऐप खोले WhatsApp पर भेजें")
+                                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                                .setAutoCancel(true)
+                                .addAction(android.R.drawable.ic_menu_save, "📋 Copy Cash Data", copyPi);
+                nm.notify(9100 + Math.abs(cat.hashCode() % 100), nb.build());
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public void saveFailedPatternsJson(String json) {
             if (json == null) return;
             try {
@@ -954,5 +990,24 @@ public class MainActivity extends BridgeActivity {
                 storePendingClip(text);
             }
         });
+    }
+
+    public static class CashCopyReceiver extends android.content.BroadcastReceiver {
+        @Override
+        public void onReceive(android.content.Context context, Intent intent) {
+            if (intent == null) return;
+            String txt = intent.getStringExtra("copyText");
+            String cat = intent.getStringExtra("cat");
+            if (txt == null || txt.isEmpty()) return;
+            ClipboardManager cm = (ClipboardManager) context.getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Sunny Cash", txt));
+            }
+            android.widget.Toast.makeText(
+                    context,
+                    "✅ " + (cat != null ? cat : "Cash") + " Punter Data Copied!",
+                    android.widget.Toast.LENGTH_LONG
+            ).show();
+        }
     }
 }
