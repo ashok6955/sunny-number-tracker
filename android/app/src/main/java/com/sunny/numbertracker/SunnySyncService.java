@@ -212,10 +212,10 @@ public class SunnySyncService extends Service {
 
     private void publishPresence(OutputStream out, String topic, String deviceId) throws Exception {
         JSONObject ping = new JSONObject();
-        ping.put("type", "SUNNY_PING_V1");
+        ping.put("type", "SUNNY_BG_PING_V1");
         ping.put("senderId", deviceId);
         ping.put("sentAt", System.currentTimeMillis());
-        out.write(buildMqttPublishPacket(topic + "/dev/" + deviceId, ping.toString(), true));
+        out.write(buildMqttPublishPacket(topic + "/dev_bg/" + deviceId, ping.toString(), true));
         out.flush();
     }
 
@@ -254,9 +254,11 @@ public class SunnySyncService extends Service {
                 }
                 if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1")) {
                     try {
-                        java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_payload.json");
-                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, false)) {
-                            fos.write(msg.getBytes(StandardCharsets.UTF_8));
+                        java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
+                        boolean append = !outFile.exists() || outFile.length() < 1500000L;
+                        String singleLine = msg.replace('\n', ' ').replace('\r', ' ') + "\n";
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, append)) {
+                            fos.write(singleLine.getBytes(StandardCharsets.UTF_8));
                         }
                     } catch (Exception ignored) {}
                 }
@@ -303,7 +305,7 @@ public class SunnySyncService extends Service {
         varAndPayload.write(4); // Protocol level 3.1.1
         varAndPayload.write(0x02); // Clean session
         varAndPayload.write(0);
-        varAndPayload.write(45); // Keepalive 45s for faster dead-socket detection
+        varAndPayload.write(90); // Keepalive 90s to survive brief Android Doze delays
         writeMqttString(varAndPayload, clientId);
         return wrapMqttPacket(0x10, varAndPayload.toByteArray());
     }

@@ -2334,6 +2334,22 @@ export default function App() {
   customerBatchesRef.current = customerBatches;
   const plHistoryRef = useRef(plHistory);
   plHistoryRef.current = plHistory;
+  const customersRef = useRef(customers);
+  customersRef.current = customers;
+  const batchSourcesRef = useRef(batchSources);
+  batchSourcesRef.current = batchSources;
+  const gameHistoryRef = useRef(gameHistory);
+  gameHistoryRef.current = gameHistory;
+  const gameResultsRef = useRef(gameResults);
+  gameResultsRef.current = gameResults;
+  const copiedSlipsRef = useRef(copiedSlips);
+  copiedSlipsRef.current = copiedSlips;
+  const activeCategoryRef = useRef(activeCategory);
+  activeCategoryRef.current = activeCategory;
+  const isLockedRef = useRef(isLocked);
+  isLockedRef.current = isLocked;
+  const cashAlertDismissedRef = useRef(cashAlertDismissed);
+  cashAlertDismissedRef.current = cashAlertDismissed;
 
   // Auto-save today's 2-digit gameResults into plHistory so day rollover at 5:30 AM never loses Yesterday's results
   useEffect(() => {
@@ -2672,7 +2688,7 @@ export default function App() {
       setConnectedCount(active);
       setConnectedPeers(list);
     }
-    if (payload.type === 'SUNNY_PING_V1' && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
+    if ((payload.type === 'SUNNY_PING_V1' || payload.type === 'SUNNY_SYNC_REQ_V1') && payload.senderId !== deviceId && typeof payload.entriesCount === 'number') {
       const localList = entriesRef.current || [];
       const localBatches = customerBatchesRef.current || [];
       const localPl = plHistoryRef.current || [];
@@ -2682,19 +2698,21 @@ export default function App() {
       const peerBatches = typeof payload.batchesCount === 'number' ? Number(payload.batchesCount) : localBatches.length;
       const peerPl = typeof payload.plCount === 'number' ? Number(payload.plCount) : localPl.length;
       const nowHeal = Date.now();
-      const needsEntryHeal = localList.length > peerCnt || (localList.length === peerCnt && localTot > peerTot);
+      const needsEntryHeal = localList.length > peerCnt || (localList.length === peerCnt && localTot !== peerTot);
       const needsKhataHeal = localBatches.length > peerBatches || localPl.length > peerPl;
-      if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > 25000) {
+      const cooldown = payload.type === 'SUNNY_SYNC_REQ_V1' ? 6000 : 20000;
+      if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > cooldown) {
         lastAutoHealAtRef.current = nowHeal;
-        setTimeout(() => pushSyncSnapshot(localList), 100);
-        for (let idx = 0; idx < localList.length; idx += 350) {
-          const chunk = localList.slice(idx, idx + 350);
-          setTimeout(() => pushDeltaSync(chunk), 200 + Math.floor(idx / 350) * 180);
+        setTimeout(() => pushSyncSnapshotRef.current?.(localList), 100);
+        for (let idx = 0; idx < localList.length; idx += 120) {
+          const chunk = localList.slice(idx, idx + 120);
+          setTimeout(() => pushDeltaSync(chunk), 180 + Math.floor(idx / 120) * 140);
         }
         if (needsKhataHeal) {
-          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 200) {
-            const bChunk = localBatches.slice(bIdx, bIdx + 200);
-            setTimeout(() => pushDeltaSync([], {}, customers, bChunk), 250 + Math.floor(bIdx / 200) * 200);
+          const custSnap = customersRef.current || [];
+          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 100) {
+            const bChunk = localBatches.slice(bIdx, bIdx + 100);
+            setTimeout(() => pushDeltaSync([], {}, bIdx === 0 ? custSnap : [], bChunk), 220 + Math.floor(bIdx / 100) * 160);
           }
         }
       }
@@ -2953,7 +2971,11 @@ export default function App() {
   const pushSyncSnapshot = async (customEntries) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     try {
-      const compactSources = Object.fromEntries(Object.entries(batchSources || {}).slice(-250));
+      const compactSources = Object.fromEntries(
+        Object.entries(batchSourcesRef.current || {})
+          .slice(-60)
+          .map(([k, v]) => [k, typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v])
+      );
       const syncBody = JSON.stringify({
         type: 'SUNNY_SYNC_V1',
         senderId: deviceId,
@@ -2961,27 +2983,27 @@ export default function App() {
         entries: customEntries || entriesRef.current,
         deletedIds: [...deletedIdsRef.current].slice(-400),
         categoryClearAt: categoryClearAtRef.current,
-        activeCategory,
+        activeCategory: activeCategoryRef.current,
         activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
-        isLocked,
-        cashAlertDismissed,
+        isLocked: isLockedRef.current,
+        cashAlertDismissed: cashAlertDismissedRef.current,
         batchSources: compactSources,
       });
       const khataBody = JSON.stringify({
         type: 'SUNNY_KHATA_V1',
         senderId: deviceId,
         sentAt: Date.now(),
-        customers,
-        customerBatches: (customerBatchesRef.current || customerBatches).slice(0, 600),
-        plHistory: plHistoryRef.current || plHistory,
-        gameHistory: gameHistory.slice(0, 40),
-        gameResults,
+        customers: customersRef.current || [],
+        customerBatches: (customerBatchesRef.current || []).slice(0, 250),
+        plHistory: (plHistoryRef.current || []).slice(0, 40),
+        gameHistory: (gameHistoryRef.current || []).slice(0, 30),
+        gameResults: gameResultsRef.current || {},
         gameResultsDate: getTodayDateKey(),
-        copiedSlips: copiedSlips.slice(0, 100),
+        copiedSlips: (copiedSlipsRef.current || []).slice(0, 40),
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
-        mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 0 });
-        mqttClientRef.current.publish(`${cleanSyncTopic}/khata`, khataBody, { retain: true, qos: 0 });
+        mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 1 });
+        mqttClientRef.current.publish(`${cleanSyncTopic}/khata`, khataBody, { retain: true, qos: 1 });
         pendingPushRef.current = false;
       } else {
         pendingPushRef.current = true;
@@ -2991,6 +3013,10 @@ export default function App() {
       pendingPushRef.current = true;
     }
   };
+  const pushSyncSnapshotRef = useRef(pushSyncSnapshot);
+  pushSyncSnapshotRef.current = pushSyncSnapshot;
+  const mergeRemoteSyncPayloadRef = useRef(mergeRemoteSyncPayload);
+  mergeRemoteSyncPayloadRef.current = mergeRemoteSyncPayload;
 
   const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = [], extraMeta = {}) => {
     if (!syncEnabled || !cleanSyncTopic) return;
@@ -3009,6 +3035,33 @@ export default function App() {
         ...extraMeta,
       });
       mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
+    } catch {
+      // ignore
+    }
+  };
+
+  const requestSyncFromPeers = () => {
+    if (!syncEnabled || !cleanSyncTopic) return;
+    if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
+    try {
+      const localList = entriesRef.current || [];
+      const localBatches = customerBatchesRef.current || [];
+      const localPl = plHistoryRef.current || [];
+      const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
+      mqttClientRef.current.publish(
+        `${cleanSyncTopic}/req`,
+        JSON.stringify({
+          type: 'SUNNY_SYNC_REQ_V1',
+          senderId: deviceId,
+          senderName: deviceNameRef.current || 'Phone',
+          entriesCount: localList.length,
+          grandTotal: localTot,
+          batchesCount: localBatches.length,
+          plCount: localPl.length,
+          sentAt: Date.now(),
+        }),
+        { retain: false, qos: 1 }
+      );
     } catch {
       // ignore
     }
@@ -3040,18 +3093,21 @@ export default function App() {
           `${cleanSyncTopic}/sync`,
           `${cleanSyncTopic}/delta`,
           `${cleanSyncTopic}/khata`,
+          `${cleanSyncTopic}/req`,
           `${cleanSyncTopic}/dev/+`,
         ]);
+        requestSyncFromPeers();
         if (syncEnabled) setSyncStatus('live');
         if (showNotice) {
           pushSyncSnapshot(localList);
-          for (let idx = 0; idx < localList.length; idx += 350) {
-            const chunk = localList.slice(idx, idx + 350);
-            setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 350) * 180);
+          for (let idx = 0; idx < localList.length; idx += 120) {
+            const chunk = localList.slice(idx, idx + 120);
+            setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 120) * 140);
           }
-          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 200) {
-            const bChunk = localBatches.slice(bIdx, bIdx + 200);
-            setTimeout(() => pushDeltaSync([], {}, customers, bChunk), 250 + Math.floor(bIdx / 200) * 200);
+          const custSnap = customersRef.current || [];
+          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 100) {
+            const bChunk = localBatches.slice(bIdx, bIdx + 100);
+            setTimeout(() => pushDeltaSync([], {}, bIdx === 0 ? custSnap : [], bChunk), 220 + Math.floor(bIdx / 100) * 160);
           }
           showToast(`🔄 Syncing ${localList.length} entries & ${localBatches.length} slips across all phones...`);
         }
@@ -3111,9 +3167,22 @@ export default function App() {
 
     window.receiveSunnySyncPayload = (rawPayload) => {
       try {
-        const payload = JSON.parse(rawPayload);
-        mergeRemoteSyncPayload(payload);
+        const lines = String(rawPayload || '').split('\n').filter((l) => l.trim().startsWith('{'));
+        let anyMerged = false;
+        for (const line of lines) {
+          try {
+            const payload = JSON.parse(line);
+            if (mergeRemoteSyncPayloadRef.current?.(payload)) {
+              anyMerged = true;
+            }
+          } catch {
+            // ignore bad line
+          }
+        }
         setSyncStatus('live');
+        if (anyMerged) {
+          showToast('🟢 Background data synced');
+        }
         return 'OK';
       } catch {
         return 'ERR';
@@ -3173,6 +3242,7 @@ export default function App() {
         `${cleanSyncTopic}/sync`,
         `${cleanSyncTopic}/delta`,
         `${cleanSyncTopic}/khata`,
+        `${cleanSyncTopic}/req`,
         `${cleanSyncTopic}/dev/+`,
         `${cleanSyncTopic}/category`,
       ]);
@@ -3180,9 +3250,10 @@ export default function App() {
       setTimeout(() => {
         initialSyncDoneRef.current = true;
         if (pendingPushRef.current) {
-          pushSyncSnapshot(entriesRef.current);
+          pushSyncSnapshotRef.current?.(entriesRef.current);
         }
-      }, 1500);
+        requestSyncFromPeers();
+      }, 1200);
     });
 
     client.on('reconnect', () => setSyncStatus('connecting'));
@@ -3205,7 +3276,7 @@ export default function App() {
           }
           return;
         }
-        if (mergeRemoteSyncPayload(payload)) {
+        if (mergeRemoteSyncPayloadRef.current?.(payload)) {
           showToast('🟢 New data synced from another phone');
         }
       } catch {
@@ -3241,17 +3312,19 @@ export default function App() {
           }
         } else if (mqttClientRef.current && mqttClientRef.current.connected) {
           if (pendingPushRef.current) {
-            pushSyncSnapshot(entriesRef.current);
+            pushSyncSnapshotRef.current?.(entriesRef.current);
           } else {
             // Re-subscribe to retained topics so opening/resuming phone gets latest game switch & clear within 1-2s
             try {
               mqttClientRef.current.subscribe([
                 `${cleanSyncTopic}/sync`,
                 `${cleanSyncTopic}/khata`,
+                `${cleanSyncTopic}/req`,
                 `${cleanSyncTopic}/category`,
               ]);
             } catch {}
           }
+          requestSyncFromPeers();
         }
         sendHeartbeat();
       }
@@ -4612,13 +4685,8 @@ export default function App() {
       showToast('Enter valid format: e.g. 23 100 or 23=50');
       return;
     }
-    const detectedCats = activeCategory === 'DS' ? [] : detectGameCategoriesFromText(rawText);
-    const effectiveCat = detectedCats.length > 0 ? detectedCats[0] : activeCategory;
-    const effectiveTargets = detectedCats.length > 0 ? detectedCats : [activeCategory];
-    if (detectedCats.length > 0 && detectedCats[0] !== activeCategory) {
-      setActiveCategory(detectedCats[0]);
-      setTimeout(() => showToast(`🎯 Auto-Selected: ${detectedCats.join(' + ')}`), 60);
-    }
+    const effectiveCat = activeCategory;
+    const effectiveTargets = [activeCategory];
 
     const sortedResults = [...results].sort((a, b) => a.number - b.number);
     const sortedNormal = [...normalResults].sort((a, b) => a.number - b.number);

@@ -950,7 +950,10 @@ public class MainActivity extends BridgeActivity {
 
     private String readPendingSyncFile() {
         try {
-            java.io.File f = new java.io.File(getFilesDir(), "pending_sync_payload.json");
+            java.io.File qf = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
+            java.io.File f = (qf.exists() && qf.length() > 0)
+                    ? qf
+                    : new java.io.File(getFilesDir(), "pending_sync_payload.json");
             if (!f.exists() || f.length() == 0) return "";
             byte[] bytes = new byte[(int) f.length()];
             try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
@@ -971,6 +974,8 @@ public class MainActivity extends BridgeActivity {
         try {
             java.io.File f = new java.io.File(getFilesDir(), "pending_sync_payload.json");
             if (f.exists()) f.delete();
+            java.io.File qf = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
+            if (qf.exists()) qf.delete();
         } catch (Exception ignored) {}
     }
 
