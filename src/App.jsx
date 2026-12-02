@@ -1273,8 +1273,9 @@ function analyzeWhatsAppText(raw) {
       .replace(/^(\d+)\s*[-=]\s*(\d+(?:\.\d+)?)\)\s*$/g, '$1 into $2')
       // Fix "68)20)" typo -> "68(20)"
       .replace(/(\d+)\s*\)\s*(\d+(?:\.\d+)?)\s*\)/g, '$1($2)')
-      // Strip trailing "=lineTotal" or "Rs=340"
+      // Strip trailing "=lineTotal" or "Rs=340" or "SG Rs.3750" after a closing ")"
       .replace(/\s*\brs\s*=\s*\d+(?:\.\d+)?\s*$/i, '')
+      .replace(/^(.+?\))\s*(?:[a-z]{1,5}\s+)?(?:rs\.?|inr)\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Strip trailing "=lineTotal" when an amount operator (into/@/*/paren) already precedes it (e.g. "17 71 into 50=100", "(83 38)*15=60", "94*@50=50")
       .replace(/^(.+?(?:into|intu|ento|intoo|in|@|\*|\))\s*[.=*:\s]*\d+(?:\.\d+)?)\s*=\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Normalize "(nums)*amt" into "nums into amt"
@@ -1403,7 +1404,7 @@ function analyzeWhatsAppText(raw) {
     }
 
     // 3. Inline "(amount)" groups (supports (10*), (.10), (30r), (100rs into), (200 nitu), (100)=200, 26=(100), (20.), and unclosed trailing "(300")
-    const parenGroups = [...cleaned.matchAll(/([\d\s.,:/_+\-\\*!&=]+?)\(\s*@?\s*\.?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|nitu|in|rs|r)\s*)*(?:\)|$)/gi)];
+    const parenGroups = [...cleaned.matchAll(/([\d\s.,:/_+\-\\*!&=]+?)\(\s*@?\s*\.?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|intoo|int0|inti|nitu|nto|in|rs|r)\s*)*(?:\)|$)/gi)];
     if (parenGroups.length > 0) {
       let addedHere = false;
       let lastEnd = 0;
