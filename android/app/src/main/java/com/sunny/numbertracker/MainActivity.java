@@ -260,6 +260,11 @@ public class MainActivity extends BridgeActivity {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 if (cm == null) return false;
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Sunny Tracker", text));
+                // Prevent auto-paste from re-triggering on text we just copied ourselves
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putString(KEY_LAST_CLIP, text.trim())
+                        .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis() + 3000L)
+                        .apply();
                 return true;
             } catch (Exception e) {
                 return false;
@@ -842,10 +847,17 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private long lastFocusClipCheckAt = 0L;
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && getBridge() != null && getBridge().getWebView() != null) {
+            long now = System.currentTimeMillis();
+            if (!forceReadClipboardOnResume && now - lastFocusClipCheckAt < 700L) {
+                return;
+            }
+            lastFocusClipCheckAt = now;
             getBridge().getWebView().post(() -> {
                 deliverPendingClipToWeb();
                 checkSystemClipboardFallback(forceReadClipboardOnResume);
@@ -985,8 +997,8 @@ public class MainActivity extends BridgeActivity {
         }
         String lastClip = prefs.getString(KEY_LAST_CLIP, "");
         long lastClipTime = prefs.getLong(KEY_LAST_CLIP_TIME, 0L);
-        boolean isNewTimestamp = clipTime > 0L && clipTime > lastClipTime;
-        if (!force && text.equals(lastClip) && !isNewTimestamp) return;
+        if (!force && text.equals(lastClip)) return;
+        if (!force && clipTime > 0L && clipTime <= lastClipTime) return;
         if (!text.matches("(?s).*\\d.*")) return;
 
         if (getBridge() == null || getBridge().getWebView() == null) return;
@@ -1015,6 +1027,10 @@ public class MainActivity extends BridgeActivity {
             ClipboardManager cm = (ClipboardManager) context.getSystemService(CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Sunny Cash", txt));
+                context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putString(KEY_LAST_CLIP, txt.trim())
+                        .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis() + 3000L)
+                        .apply();
             }
             android.widget.Toast.makeText(
                     context,
