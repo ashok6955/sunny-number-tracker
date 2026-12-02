@@ -2686,6 +2686,34 @@ export default function App() {
       }
     }
 
+    if (
+      payload.activeCategory &&
+      CATEGORIES.includes(payload.activeCategory) &&
+      Number(payload.activeCategoryAt || 0) > lastCatSyncAtRef.current
+    ) {
+      lastCatSyncAtRef.current = Number(payload.activeCategoryAt);
+      skipNextCatPushRef.current = true;
+      setActiveCategory(payload.activeCategory);
+      if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
+      changed = true;
+    }
+
+    if (Array.isArray(payload.gameHistory) && payload.gameHistory.length > 0) {
+      setGameHistory((prev) => {
+        const map = new Map();
+        prev.forEach((g) => { if (g?.dateKey && g?.category) map.set(`${g.dateKey}_${g.category}`, g); });
+        payload.gameHistory.forEach((g) => {
+          if (!g?.dateKey || !g?.category) return;
+          const k = `${g.dateKey}_${g.category}`;
+          const ex = map.get(k);
+          if (!ex || (g.savedAt || 0) > (ex.savedAt || 0)) {
+            map.set(k, g);
+          }
+        });
+        return [...map.values()].sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0)).slice(0, 60);
+      });
+    }
+
     if (payload.categoryClearAt && typeof payload.categoryClearAt === 'object') {
       const clearedCats = [];
       const nowSafe = Date.now();
@@ -2869,6 +2897,9 @@ export default function App() {
         entries: customEntries || entriesRef.current,
         deletedIds: [...deletedIdsRef.current].slice(-400),
         categoryClearAt: categoryClearAtRef.current,
+        activeCategory,
+        activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
+        isLocked,
         batchSources: compactSources,
       });
       const khataBody = JSON.stringify({
@@ -2878,6 +2909,7 @@ export default function App() {
         customers,
         customerBatches: (customerBatchesRef.current || customerBatches).slice(0, 600),
         plHistory: plHistoryRef.current || plHistory,
+        gameHistory: gameHistory.slice(0, 40),
         gameResults,
         gameResultsDate: getTodayDateKey(),
         copiedSlips: copiedSlips.slice(0, 100),
@@ -3081,10 +3113,10 @@ export default function App() {
       ]);
       sendHeartbeat();
       setTimeout(() => {
-        if (pendingPushRef.current && entriesRef.current.length > 0) {
+        if (pendingPushRef.current) {
           pushSyncSnapshot(entriesRef.current);
         }
-      }, 1200);
+      }, 800);
     });
 
     client.on('reconnect', () => setSyncStatus('connecting'));
@@ -3141,8 +3173,19 @@ export default function App() {
           } catch {
             // ignore
           }
-        } else if (pendingPushRef.current && entriesRef.current.length > 0) {
-          pushSyncSnapshot(entriesRef.current);
+        } else if (mqttClientRef.current && mqttClientRef.current.connected) {
+          if (pendingPushRef.current) {
+            pushSyncSnapshot(entriesRef.current);
+          } else {
+            // Re-subscribe to retained topics so opening/resuming phone gets latest game switch & clear within 1-2s
+            try {
+              mqttClientRef.current.subscribe([
+                `${cleanSyncTopic}/sync`,
+                `${cleanSyncTopic}/khata`,
+                `${cleanSyncTopic}/category`,
+              ]);
+            } catch {}
+          }
         }
         sendHeartbeat();
       }
@@ -3616,6 +3659,7 @@ export default function App() {
         }),
         { retain: true, qos: 0 }
       );
+      setTimeout(() => pushSyncSnapshot(entriesRef.current), 120);
     }
   };
 
@@ -4906,7 +4950,11 @@ export default function App() {
   const confirmClearCategory = () => {
     categoryClearAtRef.current[activeCategory] = Date.now();
     persistSyncMeta();
-    setEntries((prev) => prev.filter((e) => e.category !== activeCategory));
+    const nextEntries = entriesRef.current.filter((e) => e.category !== activeCategory);
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
+    pushDeltaSync([], {}, [], [], [], [], { categoryClearAt: categoryClearAtRef.current });
+    setTimeout(() => pushSyncSnapshot(nextEntries), 80);
     // Clear active result for this game so next day/round is ready for a fresh result
     // (Saved Final Hisaab in plHistory remains intact!)
     setGameResults((prev) => {
@@ -14429,7 +14477,11 @@ export default function App() {
                     if (activeDateKey === todayKey) {
                       categoryClearAtRef.current[cat] = Date.now();
                       persistSyncMeta();
-                      setEntries((prev) => prev.filter((e) => e.category !== cat));
+                      const nextEntries = entriesRef.current.filter((e) => e.category !== cat);
+                      entriesRef.current = nextEntries;
+                      setEntries(nextEntries);
+                      pushDeltaSync([], {}, [], [], [], [], { categoryClearAt: categoryClearAtRef.current });
+                      setTimeout(() => pushSyncSnapshot(nextEntries), 80);
                     }
 
                     setExpandedPlId(newPlId);
