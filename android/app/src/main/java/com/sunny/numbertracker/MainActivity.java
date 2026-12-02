@@ -997,7 +997,7 @@ public class MainActivity extends BridgeActivity {
         }
         String lastClip = prefs.getString(KEY_LAST_CLIP, "");
         long lastClipTime = prefs.getLong(KEY_LAST_CLIP_TIME, 0L);
-        if (!force && text.equals(lastClip)) return;
+        if (text.equals(lastClip)) return;
         if (!force && clipTime > 0L && clipTime <= lastClipTime) return;
         if (!text.matches("(?s).*\\d.*")) return;
 

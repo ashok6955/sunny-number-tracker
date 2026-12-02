@@ -887,6 +887,10 @@ function analyzeWhatsAppText(raw) {
       /^(?:total|tol+a\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]+\d)/i.test(
         line
       ) ||
+      /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
+      /^(?:db|sb|sg|s\.g|fd|fb|f\.b|f\.d|gb|gzb|gl|gali|ds|desawar|disawar)\s*[-:=.]*\s*\d+(?:\.\d+)?\s*(?:₹|rs\.?|inr|\/-)?\s*$/i.test(
+        line
+      ) ||
       /^#[a-z]+\s*\d+\s*$/i.test(line) ||
       (/^\*?\(?\d+\s*₹?\]?\)*\s*[+\-*/=]*$/.test(line) &&
         !(pendingNumbers.length > 0 && /^\d{4,16}$/.test(line) && line.length % 2 === 0 && line.length / 2 === pendingNumbers.length) &&
@@ -4524,7 +4528,12 @@ export default function App() {
     if (results.length === 0) {
       const savedCount = recordFailedPatterns(failed, rawText);
       if (fromBridge || savedCount > 0) {
-        setPendingConfirm({
+        if (fromBridge && duplicateMatch) {
+      // Already submitted slip should never pop up again automatically from clipboard/bridge
+      return;
+    }
+
+    setPendingConfirm({
           isError: true,
           results: [],
           normalResults: [],
@@ -4620,6 +4629,11 @@ export default function App() {
         pushDeltaSync([], {}, [], [], [copySlipObj]);
         return [copySlipObj, ...prev].slice(0, 120);
       });
+    }
+
+    if (fromBridge && duplicateMatch) {
+      // Already submitted slip should never pop up again automatically from clipboard/bridge
+      return;
     }
 
     setPendingConfirm({
