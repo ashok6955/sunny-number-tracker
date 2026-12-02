@@ -5413,7 +5413,7 @@ export default function App() {
               (h) =>
                 h.dateKey === todayKey &&
                 h.category === activeCategory &&
-                (h.savedAt || 0) > activeCatClearedAt
+                (h.savedAt || 0) >= activeCatClearedAt - 5000
             );
             const activeNet = hasActiveRes
               ? activeSale - Math.round(activeBet * rateMult)
@@ -5434,7 +5434,7 @@ export default function App() {
               const n = sc - Math.round(bc * rateMult);
               const catClearedAt = categoryClearAtRef.current?.[cat] || 0;
               const prev = plHistory.find(
-                (h) => h.dateKey === todayKey && h.category === cat && (h.savedAt || 0) > catClearedAt
+                (h) => h.dateKey === todayKey && h.category === cat && (h.savedAt || 0) >= catClearedAt - 5000
               );
               return s + (prev ? n - (Number(prev.net) || 0) : n);
             }, 0);
@@ -14398,7 +14398,8 @@ export default function App() {
                       month: 'short',
                       year: 'numeric',
                     });
-                    const newPlId = `${activeDateKey}_${cat}_${Date.now()}`;
+                    const saveTs = Date.now();
+                    const newPlId = `${activeDateKey}_${cat}_${saveTs}`;
                     setPlHistory((prev) => {
                       const filtered = prev.filter((h) => !(h.dateKey === activeDateKey && h.category === cat));
                       return [
@@ -14415,7 +14416,7 @@ export default function App() {
                           payout: gPayout,
                           net: finalSale - gPayout,
                           jantriMap,
-                          savedAt: Date.now(),
+                          savedAt: saveTs,
                         },
                         ...filtered,
                       ];
@@ -14475,8 +14476,9 @@ export default function App() {
                     }
 
                     // Clear this game from Main Screen after result is declared (archived safely in Game History)
+                    // Keep categoryClearAt strictly earlier than saveTs so savedRec stays visible in Profit/Loss!
                     if (activeDateKey === todayKey) {
-                      categoryClearAtRef.current[cat] = Date.now();
+                      categoryClearAtRef.current[cat] = saveTs - 10;
                       persistSyncMeta();
                       const nextEntries = entriesRef.current.filter((e) => e.category !== cat);
                       entriesRef.current = nextEntries;
@@ -14876,7 +14878,7 @@ export default function App() {
                       (h) =>
                         h.dateKey === activePlDateKey &&
                         h.category === cat &&
-                        (!isPlToday || (h.savedAt || 0) > catClearedAt)
+                        (!isPlToday || (h.savedAt || 0) >= catClearedAt - 5000)
                     );
                     const isEditing = isPlToday && Boolean(editingPlCats?.[cat]);
                     const isLockedSaved = Boolean(savedRec) && !isEditing;
