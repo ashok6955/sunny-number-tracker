@@ -1782,32 +1782,6 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
   return { matchedCustomer, detectedName, detectedPhone };
 }
 
-function detectGameCategoriesFromText(rawText) {
-  if (!rawText || typeof rawText !== 'string') return [];
-  const body = rawText
-    .split(/\r?\n/)
-    .map((ln) =>
-      ln
-        .replace(/^\[?\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\]?\s*[-–]?\s*[^:]{1,45}:\s*/i, '')
-        .replace(/^\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?,?\s*\d{1,2}:\d{2}(?:\s*[ap]m)?\s*-\s*[^:]{1,45}:\s*/i, '')
-    )
-    .join('\n');
-
-  const found = [];
-  const rules = [
-    ['DS', /(?:^|[\s,/])(?:ds|dss|d\.s|d\/s|d-s|disawar|diswar|disaver|desawar|deswar|dsawar|disawer|dishawar|morning|subah|subha)(?=$|[\s,/.)=:])|(?<=\d)(?:ds|disawar|desawar)(?=$|[\s.,])|दिसावर|दीसावर|देसावर|दसावर|मॉर्निंग|सुबह/i],
-    ['DB', /(?:^|[\s,/])(?:db|d\.?l|delhi\s*baza+r)(?=$|[\s,/.)=:])|(?<=\d)(?:db|dl|delhi\s*baza+r)(?=$|[\s.,])|दिल्ली\s*बाजार/i],
-    ['SG', /(?:^|[\s,/])(?:sg|shree?\s*ganes[h]?|siri\s*ganesh)(?=$|[\s,/.)=:])|(?<=\d)(?:sg|shree?\s*ganes[h]?)(?=$|[\s.,])|श्री\s*गणेश/i],
-    ['FD', /(?:^|[\s,/])(?:fd|fbd|fddd|fb|faridabad)(?=$|[\s,/.)=:])|(?<=\d)(?:fd|fbd|fb|faridabad)(?=$|[\s.,])|फरीदाबाद/i],
-    ['GB', /(?:^|[\s,/])(?:gb|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=$|[\s,/.)=:])|(?<=\d)(?:gb|gzb|ghaziabad)(?=$|[\s.,])|गाजियाबाद/i],
-    ['GL', /(?:^|[\s,/])(?:gl|gli|galli|gali)(?=$|[\s,/.)=:])|(?<=\d)(?:gl|gli|galli|gali)(?=$|[\s.,])|गली/i],
-  ];
-  for (const [cat, re] of rules) {
-    if (re.test(body)) found.push(cat);
-  }
-  return found;
-}
-
 function getCustomerTier(customer, inactiveDaysLimit = 3) {
   if (!customer) return 'new';
   const lastTs = Number(customer.lastActiveAt || customer.firstSeenAt || 0);
