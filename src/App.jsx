@@ -439,6 +439,35 @@ function formatGameJodisCopy(cat, items, labelSuffix = '') {
   return `${body}\n\n${gameTitle}${tag} GRAND TOTAL = ${total}`;
 }
 
+async function copyTextReliable(text) {
+  if (!text) return false;
+  try {
+    if (window.SunnyNativeBridge?.copyTextToClipboard?.(text)) {
+      return true;
+    }
+  } catch {}
+  try {
+    if (navigator.clipboard?.writeText) {
+      await copyTextReliable(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
 function normalizeJodiNumber(token) {
   const n = parseInt(token, 10);
   if (Number.isNaN(n)) return null;
@@ -4467,7 +4496,7 @@ export default function App() {
       '=====================================',
     ].join('\n---\n');
     try {
-      await navigator.clipboard.writeText(report);
+      await copyTextReliable(report);
       setCopiedKey('FAILED_ALL');
       setTimeout(() => setCopiedKey(null), 1800);
       showToast('Failed Patterns History copied — paste in chat');
@@ -5041,7 +5070,7 @@ export default function App() {
     }
     const text = formatGameJodisCopy(activeCategory, items, tag);
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextReliable(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
       showToast('Summary copied');
@@ -5053,7 +5082,7 @@ export default function App() {
   const handleCopySingleJodi = async (num, amt) => {
     const text = `${String(num).padStart(2, '0')} = ${amt}`;
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextReliable(text);
       setCopiedKey(num);
       setTimeout(() => setCopiedKey(null), 1600);
       showToast(`Copied: ${text}`);
@@ -5074,7 +5103,7 @@ export default function App() {
     }
     const text = formatGameJodisCopy(activeCategory, filteredRankedList);
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextReliable(text);
       setCopiedKey('ALL');
       setTimeout(() => setCopiedKey(null), 1800);
       showToast(`${filteredRankedList.length} Jodis copied`);
@@ -5565,13 +5594,17 @@ export default function App() {
                 type="button"
                 onClick={async () => {
                   const txt = getCashCopyTextForCat(dueCashAlertCat);
-                  if (txt) {
-                    try {
-                      await navigator.clipboard.writeText(txt);
-                    } catch {}
+                  if (!txt) {
+                    showToast(`❌ ${dueCashAlertCat} में कोई Cash एंट्री नहीं है`);
+                    return;
                   }
-                  markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
-                  showToast(`✅ ${dueCashAlertCat} Cash Punter कॉपी हो गया!`);
+                  const ok = await copyTextReliable(txt);
+                  if (ok) {
+                    markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
+                    showToast(`✅ ${dueCashAlertCat} Cash Punter कॉपी हो गया!`);
+                  } else {
+                    showToast('❌ Copy failed');
+                  }
                 }}
                 style={{
                   background: '#ffffff',
@@ -6036,7 +6069,7 @@ export default function App() {
               list.map((n) => ({ number: n, amount: totalsArr[n] }))
             );
             try {
-              await navigator.clipboard.writeText(text);
+              await copyTextReliable(text);
               showToast(`${title}: ${list.length}J (₹${sum.toLocaleString('en-IN')}) Copied ✓`);
             } catch {
               showToast('Copy failed');
@@ -6332,7 +6365,7 @@ export default function App() {
                 list.map((n) => ({ number: n, amount: totalsArr[n] }))
               );
               try {
-                await navigator.clipboard.writeText(text);
+                await copyTextReliable(text);
                 showToast(`${title}: ${list.length}J (₹${sum.toLocaleString('en-IN')}) Copied ✓`);
               } catch {
                 showToast('Copy failed');
@@ -6871,7 +6904,7 @@ export default function App() {
                       onClick={async () => {
                         const txt = formatGameJodisCopy(activeCategory, excessItems);
                         try {
-                          await navigator.clipboard.writeText(txt);
+                          await copyTextReliable(txt);
                           showToast(`✂️ Excess Cut (${excessItems.length}J • ₹${excessSum.toLocaleString('en-IN')}) Copied ✓`);
                         } catch {
                           showToast('Copy failed');
@@ -6897,7 +6930,7 @@ export default function App() {
                       onClick={async () => {
                         const txt = formatGameJodisCopy(activeCategory, hitItems);
                         try {
-                          await navigator.clipboard.writeText(txt);
+                          await copyTextReliable(txt);
                           showToast(`📋 Full ₹${qVal}+ (${hitItems.length}J • ₹${fullSum.toLocaleString('en-IN')}) Copied ✓`);
                         } catch {
                           showToast('Copy failed');
@@ -8207,7 +8240,7 @@ export default function App() {
                         `*Final Total: ₹${mainGrandTotal.toLocaleString('en-IN')}*`,
                       ].join('\n');
                       try {
-                        await navigator.clipboard.writeText(lines);
+                        await copyTextReliable(lines);
                         showToast('All Games Sale Report copied ✓');
                       } catch {
                         showToast('Copy failed');
@@ -8838,7 +8871,7 @@ export default function App() {
                                   }))
                                 );
                                 try {
-                                  await navigator.clipboard.writeText(payload);
+                                  await copyTextReliable(payload);
                                   showToast(
                                     `✅ Copied ${activeSelRows.length} selected numbers (₹${activeSelSum})`
                                   );
@@ -9172,7 +9205,7 @@ export default function App() {
                               .map((x) => ({ number: x.number, amount: x.amount - motiMinAmount }));
                             const cutText = formatGameJodisCopy(activeCategory, cutItems);
                             try {
-                              await navigator.clipboard.writeText(cutText);
+                              await copyTextReliable(cutText);
                               setCopiedKey('CUT');
                               setTimeout(() => setCopiedKey(null), 1500);
                               showToast(`Copied ${cutItems.length} cut jodis (>₹${motiMinAmount})`);
@@ -15389,7 +15422,7 @@ export default function App() {
                               ),
                           ];
                           try {
-                            await navigator.clipboard.writeText(lines.join('\n'));
+                            await copyTextReliable(lines.join('\n'));
                             showToast('📋 पूरा Cash Hisab कॉपी हो गया!');
                           } catch {}
                         };
@@ -17372,7 +17405,7 @@ export default function App() {
                                 onClick={async (e) => {
                                   e.stopPropagation();
                                   try {
-                                    await navigator.clipboard.writeText(srcMsg);
+                                    await copyTextReliable(srcMsg);
                                     showToast('Slip copied — search in WhatsApp ✓');
                                   } catch {
                                     showToast('Copy failed');
@@ -17541,7 +17574,7 @@ export default function App() {
                     type="button"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(historyWhatsAppPopup.rawText);
+                        await copyTextReliable(historyWhatsAppPopup.rawText);
                         showToast('WhatsApp Message Copied — paste in Search ✓');
                       } catch {
                         showToast('Copy failed');
@@ -18529,7 +18562,7 @@ export default function App() {
                                 .map((f, idx) => `${idx + 1}. ${f.rawLine}`)
                                 .join('\n');
                               try {
-                                await navigator.clipboard.writeText(out);
+                                await copyTextReliable(out);
                                 showToast(`${pendingConfirm.failed.length} Failed Lines Copied ✓`);
                               } catch {
                                 showToast('Copy failed');
@@ -18627,7 +18660,7 @@ export default function App() {
                                 );
                               }
                               try {
-                                await navigator.clipboard.writeText(linesOut.join('\n'));
+                                await copyTextReliable(linesOut.join('\n'));
                                 showToast('Parchi Breakdown Copied ✓');
                               } catch {
                                 showToast('Copy failed');
@@ -19595,6 +19628,37 @@ export default function App() {
                   कृपया तुरंत काम आगे भेजें ताकि कोई नुकसान न लगे!
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const txt = getCashCopyTextForCat(dueCashAlertCat);
+                  if (!txt) {
+                    showToast(`❌ ${dueCashAlertCat} में कोई Cash एंट्री नहीं है`);
+                    return;
+                  }
+                  const ok = await copyTextReliable(txt);
+                  if (ok) {
+                    markCashAlertConfirmed(getTodayDateKey(), dueCashAlertCat);
+                    showToast(`✅ ${dueCashAlertCat} Cash Punter कॉपी हो गया — WhatsApp पर पेस्ट करें!`);
+                  } else {
+                    showToast('❌ Copy failed');
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  background: '#2563eb',
+                  border: 'none',
+                  color: '#ffffff',
+                  borderRadius: '11px',
+                  padding: '12px',
+                  fontSize: '13px',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                }}
+              >
+                📋 तुरंत Cash Data Copy करें (WhatsApp के लिए)
+              </button>
 
               <button
                 type="button"

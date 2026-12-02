@@ -254,6 +254,19 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public boolean copyTextToClipboard(String text) {
+            if (text == null) return false;
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm == null) return false;
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Sunny Tracker", text));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public void showCashAlertNotification(String cat, String copyText, String timeLabel) {
             if (cat == null || copyText == null || copyText.isEmpty()) return;
             try {
