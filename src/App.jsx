@@ -2706,13 +2706,13 @@ export default function App() {
       const list = [];
       for (const [pid, info] of peersRef.current.entries()) {
         const ts = typeof info === 'number' ? info : (info?.ts || 0);
-        if (pid !== deviceId && now - ts < 120000) active++;
+        if (pid !== deviceId && now - ts < 180000) active++;
         if (pid !== deviceId) {
           list.push({
             id: pid,
             name: (typeof info === 'object' ? info?.name : '') || pid,
             ts,
-            online: now - ts < 120000,
+            online: now - ts < 180000,
             entriesCount: typeof info === 'object' ? info?.entriesCount : undefined,
             grandTotal: typeof info === 'object' ? info?.grandTotal : undefined,
           });
@@ -3119,6 +3119,7 @@ export default function App() {
           `${cleanSyncTopic}/khata`,
           `${cleanSyncTopic}/req`,
           `${cleanSyncTopic}/dev/+`,
+          `${cleanSyncTopic}/dev_bg/+`,
         ]);
         requestSyncFromPeers();
         if (syncEnabled) setSyncStatus('live');
@@ -3268,6 +3269,7 @@ export default function App() {
         `${cleanSyncTopic}/khata`,
         `${cleanSyncTopic}/req`,
         `${cleanSyncTopic}/dev/+`,
+        `${cleanSyncTopic}/dev_bg/+`,
         `${cleanSyncTopic}/category`,
       ]);
       sendHeartbeat();
@@ -4678,10 +4680,7 @@ export default function App() {
     if (results.length === 0) {
       const savedCount = recordFailedPatterns(failed, rawText);
       if (fromBridge || savedCount > 0) {
-        if (fromBridge && duplicateMatch) {
-      // Already submitted slip should never pop up again automatically from clipboard/bridge
-      return;
-    }
+        // Allow re-copying the same message when user actively copies it again (MainActivity filters stale clipTime)
 
     setPendingConfirm({
           isError: true,
@@ -4776,10 +4775,7 @@ export default function App() {
       });
     }
 
-    if (fromBridge && duplicateMatch) {
-      // Already submitted slip should never pop up again automatically from clipboard/bridge
-      return;
-    }
+    // Allow re-copying the same message when user actively copies it again (MainActivity filters stale clipTime)
 
     setPendingConfirm({
       isError: false,
