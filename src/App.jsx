@@ -519,7 +519,7 @@ function getPalatNumber(num) {
 function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!/\d/.test(line)) return null;
   const hasHarufWord =
-    /(?:\b|(?<=\d))(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander)\b/i.test(line) ||
+    /(?:\b|(?<=\d))(?:haru+f|harf|harup|haroop|harap|hrf|bahar|bahr|bhar|andar|ander)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
   const hasABToken =
     /(?:^|[\s.,(/)]|\d)(?:AB|BA|A\s*[./,\s]\s*B|B\s*[./,\s]\s*A)(?:$|[\s.,)/=(])/i.test(line);
@@ -528,13 +528,13 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     /(\d)\1{2,}\s*[AB]\s*\d+/i.test(line);
   // 3+ repeated identical digits (e.g. "222=100", "1111 into 400") without A/B defaults to Bahar Haruf
   const hasRepeatedHarufDigits = /\b(\d)\1{2,}/.test(line);
-  const isSingleDigitHaruf = forceHaruf && /^\s*\d\s*[*×x=/\-\s.]+\d+(?:\.\d+)?\s*$/i.test(line);
+  const isSingleDigitHaruf = forceHaruf && /^\s*[*×x]?\s*\d\s*[*×x=/\-\s.]+\d+(?:\.\d+)?\s*$/i.test(line);
   if (!hasHarufWord && !hasABToken && !hasAttachedSide && !hasRepeatedHarufDigits && !isSingleDigitHaruf) return null;
 
   const hasAB =
     /(?:^|[\s.,(/)]|\d)(?:ab|ba|a\s*[./,\s]\s*b|b\s*[./,\s]\s*a)(?:$|[\s.,)/=(])/i.test(line) ||
     /(?:^|[\s.,])(?:ab|ba)[\s.,]*\d/i.test(line) ||
-    (/\b(?:andar|ander)\b/i.test(line) && /\b(?:bahar|bahr)\b/i.test(line)) ||
+    (/\b(?:andar|ander)\b/i.test(line) && /\b(?:bahar|bahr|bhar)\b/i.test(line)) ||
     (/(?:अंदर|अन्दर)/.test(line) && /बाहर/.test(line));
   let hasA =
     hasAB ||
@@ -543,7 +543,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
     /(?:^|[\s.,])a[\s.,]*\d|\d[\s.,]*a(?:$|[\s.,(/\d])/i.test(line);
   let hasB =
     hasAB ||
-    /\b(?:bahar|bahr)\b/i.test(line) ||
+    /\b(?:bahar|bahr|bhar)\b/i.test(line) ||
     /बाहर/.test(line) ||
     /(?:^|[\s.,])b[\s.,]*\d|\d[\s.,]*b(?:$|[\s.,(/\d])/i.test(line);
   const hadExplicitSide = hasA || hasB;
@@ -857,9 +857,9 @@ function analyzeWhatsAppText(raw) {
       /^\d{1,2}\/\d{1,2}\/\d{2,4},\s*\d{1,2}:\d{2}/.test(line) ||
       /<Media omitted>/i.test(line) ||
       /This message was deleted/i.test(line) ||
-      /last\s*time/i.test(line) ||
+      /last\s*time|powered\s*by/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
-      /^\s*(?:\+?91[\s-]*)?[6-9]\d{9}\s*$/.test(line)
+      /^(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()]/g, ''))
     ) {
       continue;
     }
@@ -884,7 +884,7 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
     if (
-      /^(?:total|tol+a\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]+\d)/i.test(
+      /^(?:total|tol+a\s*\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]*\d)/i.test(
         line
       ) ||
       /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
@@ -896,7 +896,7 @@ function analyzeWhatsAppText(raw) {
         !(pendingNumbers.length > 0 && /^\d{4,16}$/.test(line) && line.length % 2 === 0 && line.length / 2 === pendingNumbers.length) &&
         (/[₹*()+=]/.test(line) ||
           (line.replace(/\D/g, '').length >= 3 && line.trim() !== '100'))) ||
-      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=|\b\d{3,}\s*[-–—]{2,}\s*\d+\b/.test(line) || /\b\d+\s*\+{2,}/.test(line))) ||
+      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=|\b\d{3,}\s*[-–—]{2,}\s*\d+\b/.test(line.replace(/['"]/g, '')) || /\b\d+\s*\+{2,}/.test(line))) ||
       /^\s*[+]+\d+/.test(line)
     ) {
       pendingNumbers = [];
@@ -1156,6 +1156,18 @@ function analyzeWhatsAppText(raw) {
     }
 
     // Check for Haruf line (A=Andar, B=Bahar, AB=Both, amount/10 per jodi)
+    // Merge header like "1 andar side haruuf" / "6 bhar side haruf" with next line "1×=100" / "×6=100"
+    if (
+      /(?:haru+f|harf|harup|haroop|harap|hrf|bahar|bahr|bhar|andar|ander|हरूफ|हरफ|बाहर|अंदर|अन्दर)/i.test(line) &&
+      i + 1 < lines.length &&
+      /^\s*[*×x]?\s*\d\s*[*×x=/\-\s.]+\d+(?:\.\d+)?\s*$/i.test(lines[i + 1].trim())
+    ) {
+      const preTest = tryParseHarufLine(line, pendingHarufSide || 'B', Boolean(pendingHarufSide));
+      if (Array.isArray(preTest) && preTest.length === 0) {
+        line = `${line} ${lines[i + 1].trim()}`;
+        i++;
+      }
+    }
     // Also split multi-side Haruf on the same line (e.g. "A /111/100    B. /111/100")
     const multiHarufParts = line.split(/(?=(?:^|\s)[AB]\s*[./]\s*\d+)/i).map((s) => s.trim()).filter(Boolean);
     const harufPartsToTry = multiHarufParts.length > 1 ? multiHarufParts : [line];
@@ -1292,7 +1304,7 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|h2h|s2h|s2s|m2h)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|ji|bro|bhai|sir|plz|please|h2h|s2h|s2s|m2h)\b/gi, ' ')
       .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
       .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)(?=\s|$)/g, ' into $1')
       .replace(/\/-/g, ' ')
@@ -1308,7 +1320,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*\)\s*(\d+(?:\.\d+)?)\s*\)/g, '$1($2)')
       // Strip trailing "=lineTotal" or "Rs=340" or "SG Rs.3750" after a closing ")"
       .replace(/\s*\brs\s*=\s*\d+(?:\.\d+)?\s*$/i, '')
-      .replace(/^(.+?\))\s*(?:[a-z]{1,5}\s+)?(?:rs\.?|inr)\s*\d+(?:\.\d+)?\s*$/i, '$1')
+      .replace(/^(.+\))\s*(?:[a-z]{1,5}\s+)?(?:rs\.?|inr)\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Strip trailing "=lineTotal" when an amount operator (into/@/*/paren) already precedes it (e.g. "17 71 into 50=100", "(83 38)*15=60", "94*@50=50")
       .replace(/^(.+?(?:into|intu|ento|intoo|in|@|\*|\))\s*[.=*:\s]*\d+(?:\.\d+)?)\s*=\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Normalize "(nums)*amt" into "nums into amt"
@@ -2211,6 +2223,11 @@ export default function App() {
   const [toolsView, setToolsView] = useState(null); // null | 'menu' | 'moti_jodi' | 'share_image' | 'failed_patterns'
   const [failedPatterns, setFailedPatterns] = useState(() => {
     try {
+      if (!localStorage.getItem('sunny_failed_cleared_v11')) {
+        localStorage.setItem('sunny_failed_cleared_v11', '1');
+        localStorage.removeItem('sunny_tracker_failed_patterns_v1');
+        return [];
+      }
       const raw = localStorage.getItem('sunny_tracker_failed_patterns_v1');
       return raw ? JSON.parse(raw) : [];
     } catch {

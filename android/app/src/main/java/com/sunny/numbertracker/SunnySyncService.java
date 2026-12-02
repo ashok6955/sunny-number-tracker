@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -50,6 +51,7 @@ public class SunnySyncService extends Service {
     private Thread workerThread;
     private Socket activeSocket;
     private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -112,12 +114,15 @@ public class SunnySyncService extends Service {
         cancelOffAlert();
 
         Notification fgNotif = buildLiveNotification("🟢 लाइव सिंक चालू है (24 घंटे सक्रिय)");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_LIVE_ID, fgNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_LIVE_ID, fgNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
             startForeground(NOTIF_LIVE_ID, fgNotif);
         }
 
+        scheduleWatchdog(getApplicationContext(), 5 * 60 * 1000L);
         startWorker(topic.trim(), deviceId.trim());
         return START_STICKY;
     }
@@ -134,6 +139,16 @@ public class SunnySyncService extends Service {
             if (wakeLock != null && !wakeLock.isHeld()) {
                 wakeLock.acquire();
             }
+            if (wifiLock == null) {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SunnyTracker::SyncWifiLock");
+                    wifiLock.setReferenceCounted(false);
+                }
+            }
+            if (wifiLock != null && !wifiLock.isHeld()) {
+                wifiLock.acquire();
+            }
         } catch (Exception ignored) {}
     }
 
@@ -141,6 +156,35 @@ public class SunnySyncService extends Service {
         try {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
+            }
+            if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static void scheduleWatchdog(Context ctx, long delayMs) {
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!prefs.getBoolean(KEY_SYNC_ENABLED, false)) return;
+            String topic = prefs.getString(KEY_SYNC_TOPIC, "");
+            if (topic == null || topic.trim().isEmpty()) return;
+            Intent restartIntent = new Intent(ctx, SunnySyncService.class);
+            restartIntent.setAction(ACTION_START);
+            restartIntent.putExtra("topic", topic.trim());
+            restartIntent.putExtra("deviceId", prefs.getString(KEY_SYNC_DEVICE_ID, ""));
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? PendingIntent.getForegroundService(ctx, 202, restartIntent, flags)
+                    : PendingIntent.getService(ctx, 202, restartIntent, flags);
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am != null) {
+                long triggerAt = SystemClock.elapsedRealtime() + delayMs;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+                } else {
+                    am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+                }
             }
         } catch (Exception ignored) {}
     }
@@ -364,23 +408,7 @@ public class SunnySyncService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (prefs.getBoolean(KEY_SYNC_ENABLED, false)) {
-            Intent restartIntent = new Intent(getApplicationContext(), SunnySyncService.class);
-            restartIntent.setAction(ACTION_START);
-            restartIntent.putExtra("topic", prefs.getString(KEY_SYNC_TOPIC, ""));
-            restartIntent.putExtra("deviceId", prefs.getString(KEY_SYNC_DEVICE_ID, ""));
-            PendingIntent pi = PendingIntent.getService(
-                    getApplicationContext(),
-                    2,
-                    restartIntent,
-                    PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE
-            );
-            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-            if (am != null) {
-                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 1000, pi);
-            }
-        }
+        scheduleWatchdog(getApplicationContext(), 1000L);
         super.onTaskRemoved(rootIntent);
     }
 
@@ -389,6 +417,8 @@ public class SunnySyncService extends Service {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_SYNC_ENABLED, false)) {
             showSyncOffNotification("सिंक ऑफ है अभी इस ऐप्लिकेशन का");
+        } else {
+            scheduleWatchdog(getApplicationContext(), 1500L);
         }
         stopWorker();
         super.onDestroy();
