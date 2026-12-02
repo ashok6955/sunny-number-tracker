@@ -2749,17 +2749,7 @@ export default function App() {
       initialSyncDoneRef.current = true;
     }
 
-    if (
-      payload.activeCategory &&
-      CATEGORIES.includes(payload.activeCategory) &&
-      Number(payload.activeCategoryAt || 0) > lastCatSyncAtRef.current
-    ) {
-      lastCatSyncAtRef.current = Number(payload.activeCategoryAt);
-      skipNextCatPushRef.current = true;
-      setActiveCategory(payload.activeCategory);
-      if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
-      changed = true;
-    }
+    // Do NOT overwrite local activeCategory from remote SUNNY_SYNC_V1 so each phone stays on the ghadi the user selected.
 
     if (Array.isArray(payload.gameHistory) && payload.gameHistory.length > 0) {
       setGameHistory((prev) => {
@@ -3263,17 +3253,7 @@ export default function App() {
       try {
         const payload = JSON.parse(messageBuf.toString());
         if (payload && payload.type === 'SUNNY_CAT_V1') {
-          if (
-            payload.senderId !== deviceId &&
-            CATEGORIES.includes(payload.category) &&
-            Number(payload.sentAt || 0) > lastCatSyncAtRef.current
-          ) {
-            lastCatSyncAtRef.current = Number(payload.sentAt);
-            skipNextCatPushRef.current = true;
-            setActiveCategory(payload.category);
-            if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
-            showToast(`🔄 Switched to ${payload.category}`);
-          }
+          // Ignore remote category switch so another phone never flips this phone's selected ghadi
           return;
         }
         if (mergeRemoteSyncPayloadRef.current?.(payload)) {
