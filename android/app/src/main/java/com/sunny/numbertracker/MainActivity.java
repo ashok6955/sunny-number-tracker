@@ -308,6 +308,17 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void cancelCashAlertNotification(String cat) {
+            if (cat == null || cat.isEmpty()) return;
+            try {
+                android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(9100 + Math.abs(cat.hashCode() % 100));
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public void saveFailedPatternsJson(String json) {
             if (json == null) return;
             try {

@@ -2024,6 +2024,13 @@ export default function App() {
       try {
         localStorage.setItem('sunny_cash_alert_dismissed_v1', JSON.stringify(next));
       } catch {}
+      try {
+        window.SunnyNativeBridge?.cancelCashAlertNotification?.(cat);
+      } catch {}
+      try {
+        pushDeltaSync([], {}, [], [], [], [], { cashAlertDismissed: next });
+        setTimeout(() => pushSyncSnapshot(entriesRef.current), 100);
+      } catch {}
       return next;
     });
   };
@@ -2748,6 +2755,25 @@ export default function App() {
       });
     }
 
+    if (payload.cashAlertDismissed && typeof payload.cashAlertDismissed === 'object') {
+      const todayK = getTodayDateKey();
+      setCashAlertDismissed((prev) => {
+        const merged = { ...prev, ...payload.cashAlertDismissed };
+        try {
+          localStorage.setItem('sunny_cash_alert_dismissed_v1', JSON.stringify(merged));
+        } catch {}
+        CATEGORIES.forEach((c) => {
+          if (merged[`${todayK}_${c}`] && !prev[`${todayK}_${c}`]) {
+            try {
+              window.SunnyNativeBridge?.cancelCashAlertNotification?.(c);
+            } catch {}
+          }
+        });
+        return merged;
+      });
+      changed = true;
+    }
+
     if (payload.categoryClearAt && typeof payload.categoryClearAt === 'object') {
       const clearedCats = [];
       const nowSafe = Date.now();
@@ -2934,6 +2960,7 @@ export default function App() {
         activeCategory,
         activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
         isLocked,
+        cashAlertDismissed,
         batchSources: compactSources,
       });
       const khataBody = JSON.stringify({
@@ -3419,9 +3446,17 @@ export default function App() {
     [mainCategoryTotals]
   );
 
+  const batchMorningSet = useMemo(() => {
+    const s = new Set();
+    for (const b of customerBatches) {
+      if (b?.batchId && b.forceMorningBatch) s.add(b.batchId);
+    }
+    return s;
+  }, [customerBatches]);
+
   const entryMatchesBoxFilter = (e, filterOverride = boxViewFilter) => {
     const cid = batchToCustMap.get(e.batchId) || e.customerId;
-    const isCashEntry = Boolean(cid && cid !== '__GROUP__' && cashCustIdSet.has(cid));
+    const isCashEntry = Boolean(cid && cid !== '__GROUP__' && cashCustIdSet.has(cid) && !batchMorningSet.has(e.batchId));
     if (filterOverride === 'all') return !isCashEntry;
     if (filterOverride === 'fav') {
       return !isCashEntry && Boolean(e.batchId && batchFavNumMap.get(e.batchId)?.has(Number(e.number)));
@@ -4069,7 +4104,8 @@ export default function App() {
       const hasM2HCode = overrideMode === 'morning' || (overrideMode !== 'cash' && (KHATA_M2H_REGEX.test(cleanSrc) || KHATA_M2H_REGEX.test(selName)));
       const cleanCustName = stripKhataModeCodes(selName) || selName;
       const finalCustNameResolved = existingCust?.name || cleanCustName || selPhone;
-      const effIsCashPunter = hasH2HCode ? true : hasM2HCode ? false : Boolean(existingCust?.isCashPunter);
+      const isOneTimeMorningOnCash = overrideMode === 'morning' && Boolean(existingCust?.isCashPunter);
+      const effIsCashPunter = hasH2HCode ? true : isOneTimeMorningOnCash ? true : hasM2HCode ? false : Boolean(existingCust?.isCashPunter);
 
       const hasPPCode = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const hasLLCode = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(cleanSrc);
@@ -4102,10 +4138,10 @@ export default function App() {
             ...existing,
             phone: existing.phone || selPhone || '',
             aliases,
-            isCashPunter: hasH2HCode ? true : hasM2HCode ? false : Boolean(existing.isCashPunter),
+            isCashPunter: hasH2HCode ? true : Boolean(existing.isCashPunter) || (hasM2HCode ? false : false),
             manualTier: codeTier || existing.manualTier || null,
-            forceSafe: hasH2HCode ? false : codeTier ? codeTier === 'profit' : existing.forceSafe,
-            forcePass: hasH2HCode ? true : hasM2HCode ? false : codeTier ? codeTier === 'loss' : existing.forcePass,
+            forceSafe: hasH2HCode ? false : isOneTimeMorningOnCash ? existing.forceSafe : codeTier ? codeTier === 'profit' : existing.forceSafe,
+            forcePass: hasH2HCode ? true : isOneTimeMorningOnCash ? existing.forcePass : hasM2HCode ? false : codeTier ? codeTier === 'loss' : existing.forcePass,
             lastActiveAt: now,
             activeDays: days,
             totalGamesCount: (existing.totalGamesCount || 0) + catsToCommit.length,
@@ -4284,6 +4320,7 @@ export default function App() {
         total: singleCatTotal,
         rawText: cleanSrc,
         isRiskPass,
+        forceMorningBatch: isOneTimeMorningOnCash,
         riskReason: riskReasonStr,
         createdAt: now,
       }));
@@ -4291,6 +4328,8 @@ export default function App() {
       const deltaCust = existingCust
         ? {
             ...existingCust,
+            isCashPunter: hasH2HCode ? true : Boolean(existingCust.isCashPunter),
+            forcePass: hasH2HCode ? true : existingCust.forcePass,
             lastActiveAt: now,
             totalGamesCount: (existingCust.totalGamesCount || 0) + catsToCommit.length,
             totalSaleAllTime: (existingCust.totalSaleAllTime || 0) + singleCatTotal * catsToCommit.length,
