@@ -8275,12 +8275,23 @@ export default function App() {
 
                   const ghTotals = Array(101).fill(0);
                   const filteredGhEntries = rawEntries.filter((e) => entryMatchesBoxFilter(e, ghFilter));
-                  filteredGhEntries.forEach((e) => {
-                    const n = Number(e.number);
-                    if (n >= 1 && n <= 100) ghTotals[n] += Number(e.amount) || 0;
-                  });
+                  if (filteredGhEntries.length > 0) {
+                    filteredGhEntries.forEach((e) => {
+                      const n = Number(e.number);
+                      if (n >= 1 && n <= 100) ghTotals[n] += Number(e.amount) || 0;
+                    });
+                  } else if (rawEntries.length === 0 && plRec?.jantriMap && ghFilter === 'all') {
+                    Object.entries(plRec.jantriMap).forEach(([k, v]) => {
+                      const n = Number(k);
+                      if (n >= 1 && n <= 100) ghTotals[n] = Number(v) || 0;
+                    });
+                  }
                   for (let i = 1; i <= 100; i++) ghTotals[i] = Math.round(ghTotals[i] * 100) / 100;
                   const ghGrandTotal = Math.round(ghTotals.reduce((a, b) => a + b, 0) * 100) / 100;
+                  const ghHitAmt = resNum > 0 ? ghTotals[resNum] || 0 : 0;
+                  const ghRateMult = Number(plRec?.rateMult) || (Number(jodiRatePer10) || 950) / 10;
+                  const ghPayout = resNum > 0 ? Math.round(ghHitAmt * ghRateMult) : 0;
+                  const ghNet = ghGrandTotal - ghPayout;
 
                   const selectedNumItems = ghSelectedBox
                     ? filteredGhEntries.filter((e) => Number(e.number) === ghSelectedBox)
@@ -8409,10 +8420,39 @@ export default function App() {
                           })}
                         </div>
                         <div style={{ fontSize: '11.5px', fontWeight: 900, color: '#38bdf8' }}>
-                          Total: ₹{ghGrandTotal.toLocaleString('en-IN')}
-                          {resNum > 0 ? ` • [${String(resNum).padStart(2, '0')}] = ₹${(ghTotals[resNum] || 0).toLocaleString('en-IN')}` : ''}
+                          Sale: ₹{ghGrandTotal.toLocaleString('en-IN')}
+                          {resNum > 0 ? ` • [${String(resNum).padStart(2, '0')}] = ₹${ghHitAmt.toLocaleString('en-IN')}` : ''}
                         </div>
                       </div>
+
+                      {resNum > 0 && ghGrandTotal > 0 && (
+                        <div
+                          style={{
+                            background: ghNet >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.16)',
+                            border: `1.5px solid ${ghNet >= 0 ? '#10b981' : '#f43f5e'}`,
+                            borderRadius: '10px',
+                            padding: '8px 11px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                            fontSize: '11px',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 900, color: t.textPrimary }}>
+                              🎯 {ghCat} [{String(resNum).padStart(2, '0')}] • लगा: ₹{ghHitAmt.toLocaleString('en-IN')} × {ghRateMult}
+                            </div>
+                            <div style={{ fontSize: '10px', color: t.textSecondary, marginTop: '1px' }}>
+                              Sale: ₹{ghGrandTotal.toLocaleString('en-IN')} • भुगत (Payout): ₹{ghPayout.toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div style={{ textAlign: 'right', fontSize: '13.5px', fontWeight: 900, color: ghNet >= 0 ? '#34d399' : '#fb7185' }}>
+                            {ghNet >= 0 ? `+₹${ghNet.toLocaleString('en-IN')}` : `-₹${Math.abs(ghNet).toLocaleString('en-IN')}`}
+                            <div style={{ fontSize: '9px' }}>{ghNet >= 0 ? 'PROFIT' : 'LOSS'}</div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* 01-100 Jantri Grid */}
                       {rawEntries.length === 0 && !plRec ? (
@@ -14908,10 +14948,27 @@ export default function App() {
                     const hasResult = isLockedSaved ? true : hasLiveResult;
                     const resNum = isLockedSaved ? savedRec.resultNum : liveResNum;
                     const sale = isLockedSaved ? Math.max(Number(savedRec.totalSale) || 0, batchSale) : liveSale;
-                    const betOnRes = isLockedSaved ? Number(savedRec.betOnResult) || 0 : liveBetOnRes;
-                    const payout = isLockedSaved ? Number(savedRec.payout) || 0 : livePayout;
-                    const net = isLockedSaved ? sale - payout : liveNet;
                     const usedRateMult = isLockedSaved ? Number(savedRec.rateMult) || rateMult : rateMult;
+                    let betOnRes = isLockedSaved ? Number(savedRec.betOnResult) || 0 : liveBetOnRes;
+                    let payout = isLockedSaved ? Number(savedRec.payout) || 0 : livePayout;
+                    if (isLockedSaved && resNum > 0 && betOnRes === 0) {
+                      const nk = String(resNum).padStart(2, '0');
+                      const fromJantri = Number(savedRec?.jantriMap?.[nk]) || 0;
+                      const ghMatch = gameHistory.find((g) => g.dateKey === activePlDateKey && g.category === cat);
+                      const fromGh = ghMatch && Array.isArray(ghMatch.entries)
+                        ? ghMatch.entries.reduce((s, e) => (Number(e.number) === resNum ? s + (Number(e.amount) || 0) : s), 0)
+                        : 0;
+                      const fromBatch = dayCatBatches.reduce(
+                        (s, b) => s + (b.items || []).reduce((ss, it) => (Number(it.number) === resNum ? ss + (Number(it.amount) || 0) : ss), 0),
+                        0
+                      );
+                      const recoveredHit = Math.max(fromJantri, fromGh, fromBatch);
+                      if (recoveredHit > 0) {
+                        betOnRes = recoveredHit;
+                        payout = Math.round(recoveredHit * usedRateMult);
+                      }
+                    }
+                    const net = isLockedSaved ? sale - payout : liveNet;
 
                     return {
                       cat,
