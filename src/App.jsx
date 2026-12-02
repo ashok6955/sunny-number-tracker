@@ -14623,9 +14623,23 @@ export default function App() {
                   plHistory.forEach((h) => { if (h?.dateKey) dateSet.add(h.dateKey); });
                   const allDateKeys = [...dateSet].sort((a, b) => b.localeCompare(a)).slice(0, 10);
 
-                  const saveDateResult = (cat, rawVal) => {
+                  const saveDateResult = (cat, rawVal, forcedDateKey = null) => {
                     const clean = String(rawVal || '').replace(/\D/g, '').slice(0, 2);
-                    if (activeDateKey === todayKey) {
+                    const nowH = new Date().getHours();
+                    const todayHasCatEntries = entries.some((e) => e.category === cat && Number(e.amount) > 0);
+                    const yestHasDsWork = customerBatches.some((b) => b.dateKey === yesterdayKey && b.category === 'DS');
+                    const yestHasDsRes = plHistory.some((h) => h.dateKey === yesterdayKey && h.category === 'DS');
+                    const autoRouteDsToYesterday =
+                      !forcedDateKey &&
+                      cat === 'DS' &&
+                      activeDateKey === todayKey &&
+                      !todayHasCatEntries &&
+                      nowH >= 5 &&
+                      nowH < 13 &&
+                      (yestHasDsWork || !yestHasDsRes);
+                    const targetDateKey = forcedDateKey || (autoRouteDsToYesterday ? yesterdayKey : activeDateKey);
+
+                    if (targetDateKey === todayKey) {
                       setGameResults((prev) => {
                         const next = { ...(prev || {}) };
                         if (clean.length === 2) next[cat] = normalizeJodiNumber(clean);
@@ -14635,13 +14649,13 @@ export default function App() {
                     }
                     if (clean.length !== 2) return;
                     const resNum = normalizeJodiNumber(clean);
-                    const gBatches = customerBatches.filter((b) => b.dateKey === activeDateKey && b.category === cat);
+                    const gBatches = customerBatches.filter((b) => b.dateKey === targetDateKey && b.category === cat);
                     const batchSale = gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
-                    const liveSale = activeDateKey === todayKey ? (Number(mainCategoryTotals?.[cat]) || 0) : 0;
+                    const liveSale = targetDateKey === todayKey ? (Number(mainCategoryTotals?.[cat]) || 0) : 0;
                     const finalSale = Math.max(batchSale, liveSale);
                     let gPayout = 0;
                     let gBet = 0;
-                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                    if (targetDateKey === todayKey && liveSale >= batchSale) {
                       gBet = entries.reduce(
                         (s, e) => (e.category === cat && e.number === resNum ? s + (Number(e.amount) || 0) : s),
                         0
@@ -14661,7 +14675,7 @@ export default function App() {
                     }
                     // Snapshot full Jantri for Hisab detail & result re-calculation
                     const jantriMap = {};
-                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                    if (targetDateKey === todayKey && liveSale >= batchSale) {
                       entries.forEach((e) => {
                         if (e.category === cat && Number(e.amount) > 0) {
                           const nk = String(e.number).padStart(2, '0');
@@ -14679,20 +14693,20 @@ export default function App() {
                         });
                       });
                     }
-                    const [dY, dM, dD] = activeDateKey.split('-').map(Number);
+                    const [dY, dM, dD] = targetDateKey.split('-').map(Number);
                     const dLabel = new Date(dY, dM - 1, dD).toLocaleDateString('en-IN', {
                       day: '2-digit',
                       month: 'short',
                       year: 'numeric',
                     });
                     const saveTs = Date.now();
-                    const newPlId = `${activeDateKey}_${cat}_${saveTs}`;
+                    const newPlId = `${targetDateKey}_${cat}_${saveTs}`;
                     setPlHistory((prev) => {
-                      const filtered = prev.filter((h) => !(h.dateKey === activeDateKey && h.category === cat));
+                      const filtered = prev.filter((h) => !(h.dateKey === targetDateKey && h.category === cat));
                       return [
                         {
                           id: newPlId,
-                          dateKey: activeDateKey,
+                          dateKey: targetDateKey,
                           dateLabel: dLabel,
                           category: cat,
                           totalSale: finalSale,
@@ -14710,7 +14724,7 @@ export default function App() {
                     });
                     // Snapshot full entries for Game History (so Main Screen can be cleared cleanly after result)
                     const archivedItems = [];
-                    if (activeDateKey === todayKey && liveSale >= batchSale) {
+                    if (targetDateKey === todayKey && liveSale >= batchSale) {
                       entries.forEach((e) => {
                         if (e.category === cat && Number(e.amount) > 0) {
                           const cid = batchToCustMap.get(e.batchId) || e.customerId || '';
@@ -14745,11 +14759,11 @@ export default function App() {
                     }
                     if (archivedItems.length > 0) {
                       setGameHistory((prev) => {
-                        const filtered = prev.filter((gh) => !(gh.dateKey === activeDateKey && gh.category === cat));
+                        const filtered = prev.filter((gh) => !(gh.dateKey === targetDateKey && gh.category === cat));
                         return [
                           {
-                            id: `gh_${activeDateKey}_${cat}_${Date.now()}`,
-                            dateKey: activeDateKey,
+                            id: `gh_${targetDateKey}_${cat}_${Date.now()}`,
+                            dateKey: targetDateKey,
                             dateLabel: dLabel,
                             category: cat,
                             resultNum: resNum,
@@ -14764,7 +14778,7 @@ export default function App() {
 
                     // Clear this game from Main Screen after result is declared (archived safely in Game History)
                     // Keep categoryClearAt strictly earlier than saveTs so savedRec stays visible in Profit/Loss!
-                    if (activeDateKey === todayKey) {
+                    if (targetDateKey === todayKey) {
                       categoryClearAtRef.current[cat] = saveTs - 10;
                       persistSyncMeta();
                       const nextEntries = entriesRef.current.filter((e) => e.category !== cat);
@@ -14776,7 +14790,11 @@ export default function App() {
 
                     setExpandedPlId(newPlId);
                     setPlBoxFilter('all');
-                    showToast(`✅ ${cat} [${String(resNum).padStart(2, '0')}] रिजल्ट सेव — Game History में शिफ्ट हो गया!`);
+                    showToast(
+                      autoRouteDsToYesterday
+                        ? `📅 DS [${String(resNum).padStart(2, '0')}] कल (${yesterdayKey}) के हिसाब में सेव — आज का DS खाली रहेगा!`
+                        : `✅ ${cat} [${String(resNum).padStart(2, '0')}] रिजल्ट सेव — Game History में शिफ्ट हो गया!`
+                    );
                   };
 
                   return (
@@ -14879,6 +14897,10 @@ export default function App() {
                                 const next = { ...prev };
                                 delete next[cat];
                                 return next;
+                              });
+                              pushDeltaSync([], {}, [], [], [], [], {
+                                gameResults: { [cat]: '' },
+                                gameResultsDate: todayKey,
                               });
                             }
                             setRdInputs((prev) => ({ ...prev, [rdKey]: '' }));
