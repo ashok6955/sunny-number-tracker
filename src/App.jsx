@@ -2457,111 +2457,17 @@ export default function App() {
     } catch {}
   }, []);
 
-  // Persist every piece of state locally
+  // Persist lightweight UI prefs immediately (<0.1ms) without touching heavy data
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
       localStorage.setItem(STORAGE_KEYS.CATEGORY, activeCategory);
       localStorage.setItem(STORAGE_KEYS.LOCKED, String(isLocked));
       localStorage.setItem(STORAGE_KEYS.DRAFT, inputText);
       localStorage.setItem(STORAGE_KEYS.COLUMNS, String(columns));
       localStorage.setItem(STORAGE_KEYS.THEME, themeMode);
-      localStorage.setItem(STORAGE_KEYS.BATCH_SOURCES, JSON.stringify(
-        Object.fromEntries(Object.entries(batchSources || {}).slice(-400))
-      ));
       localStorage.setItem('sunny_jodi_rate_v1', String(jodiRatePer10));
-      localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
-      localStorage.setItem('sunny_game_results_date_v1', getTodayDateKey());
-      localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
-      localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
-      localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
-      localStorage.setItem('sunny_copied_slips_v1', JSON.stringify(copiedSlips.slice(0, 100)));
       localStorage.setItem('sunny_khata_inactive_days_v1', String(khataInactiveDays));
-      saveKhataVault('entries', entries);
-      saveKhataVault('batchSources', batchSources);
-      saveKhataVault('copiedSlips', copiedSlips);
-      saveKhataVault('customers', customers);
-      saveKhataVault('customerBatches', customerBatches);
-      saveKhataVault('plHistory', plHistory);
-      saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
-      localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns.slice(0, 150)));
-      const backupPayload = JSON.stringify(
-        {
-          parserVersion: PARSER_VERSION,
-          updatedAt: new Date().toISOString(),
-          syncRoomId,
-          totalEntries: entries.length,
-          failedPatterns,
-        },
-        null,
-        2
-      );
-      window.SunnyNativeBridge?.saveFailedPatternsJson?.(backupPayload);
-      // Auto-backup snapshot for 5:30 AM AlarmManager (native only)
-      if (window.SunnyNativeBridge?.saveKhataSnapshot) {
-        try {
-          const rateValSnap = Number(jodiRatePer10) || 950;
-          const resLookup = new Map();
-          plHistory.forEach((h) => {
-            const k = `${h.dateKey}_${h.category}`;
-            const ex = resLookup.get(k);
-            if (!ex || (h.savedAt || 0) >= ex.savedAt) {
-              resLookup.set(k, { resultNum: h.resultNum, rateMult: Number(h.rateMult) || rateValSnap / 10, savedAt: h.savedAt || 0 });
-            }
-          });
-          const tKey = getTodayDateKey();
-          CATEGORIES.forEach((cat) => {
-            const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
-            if (r.length === 2) {
-              resLookup.set(`${tKey}_${cat}`, { resultNum: normalizeJodiNumber(r), rateMult: rateValSnap / 10, savedAt: Date.now() });
-            }
-          });
-          const customerSummary = customers.map((c) => {
-            const cBatches = customerBatches.filter((b) => b.customerId === c.id);
-            let sale = 0;
-            let payout = 0;
-            cBatches.forEach((b) => {
-              sale += Number(b.total) || 0;
-              const ri = resLookup.get(`${b.dateKey}_${b.category}`);
-              if (ri) {
-                const mult = c.ratePer10 ? Number(c.ratePer10) / 10 : ri.rateMult;
-                const hit = (b.items || []).reduce((s, it) => (it.number === ri.resultNum ? s + (Number(it.amount) || 0) : s), 0);
-                payout += Math.round(hit * mult);
-              }
-            });
-            const pays = Array.isArray(c.payments) ? c.payments : [];
-            const paid = pays.filter((p) => p.type === 'paid').reduce((s, p) => s + (Number(p.amount) || 0), 0);
-            const got = pays.filter((p) => p.type === 'received').reduce((s, p) => s + (Number(p.amount) || 0), 0);
-            const net = sale - payout;
-            return {
-              id: c.id,
-              name: c.name,
-              phone: c.phone || '',
-              totalSale: sale,
-              totalPayout: payout,
-              netProfitLoss: net,
-              totalPaid: paid,
-              totalGot: got,
-              remainingBalance: net - got + paid,
-            };
-          });
-          const snapshotPayload = JSON.stringify({
-            version: 2,
-            exportedAt: new Date().toISOString(),
-            customerSummary,
-            customers,
-            customerBatches,
-            plHistory,
-            gameResults,
-            entries,
-            batchSources: Object.fromEntries(Object.entries(batchSources || {}).slice(-300)),
-            jodiRatePer10,
-            khataInactiveDays,
-          });
-          window.SunnyNativeBridge.saveKhataSnapshot(snapshotPayload);
-        } catch { /* ignore */ }
-      }
       localStorage.setItem('sunny_tracker_auto_paste_v1', String(autoPasteEnabled));
       window.SunnyNativeBridge?.setAutoEnabled?.(autoPasteEnabled);
       localStorage.setItem('sunny_tracker_sync_room_v2', syncRoomId);
@@ -2569,7 +2475,141 @@ export default function App() {
     } catch {
       // ignore storage quota errors
     }
-  }, [entries, activeCategory, isLocked, inputText, columns, themeMode, chartOwnerName, failedPatterns, autoPasteEnabled, syncRoomId, syncEnabled, jodiRatePer10, gameResults, plHistory, customers, customerBatches, khataInactiveDays]);
+  }, [activeCategory, isLocked, inputText, columns, themeMode, jodiRatePer10, khataInactiveDays, chartOwnerName, autoPasteEnabled, syncRoomId, syncEnabled]);
+
+  // Persist heavy state (entries, khata, slips) debounced (450ms) so typing/tapping never lags
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
+        localStorage.setItem(
+          STORAGE_KEYS.BATCH_SOURCES,
+          JSON.stringify(Object.fromEntries(Object.entries(batchSources || {}).slice(-400)))
+        );
+        localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
+        localStorage.setItem('sunny_game_results_date_v1', getTodayDateKey());
+        localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
+        localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
+        localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
+        localStorage.setItem('sunny_copied_slips_v1', JSON.stringify(copiedSlips.slice(0, 100)));
+        saveKhataVault('entries', entries);
+        saveKhataVault('batchSources', batchSources);
+        saveKhataVault('copiedSlips', copiedSlips);
+        saveKhataVault('customers', customers);
+        saveKhataVault('customerBatches', customerBatches);
+        saveKhataVault('plHistory', plHistory);
+        saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [entries, batchSources, copiedSlips, gameResults, plHistory, customers, customerBatches]);
+
+  // Persist failedPatterns only when failedPatterns changes (debounced 600ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem('sunny_tracker_failed_patterns_v1', JSON.stringify(failedPatterns.slice(0, 150)));
+        if (window.SunnyNativeBridge?.saveFailedPatternsJson) {
+          const backupPayload = JSON.stringify(
+            {
+              parserVersion: PARSER_VERSION,
+              updatedAt: new Date().toISOString(),
+              syncRoomId,
+              totalEntries: (entriesRef.current || []).length,
+              failedPatterns,
+            },
+            null,
+            2
+          );
+          window.SunnyNativeBridge.saveFailedPatternsJson(backupPayload);
+        }
+      } catch {
+        // ignore
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [failedPatterns, syncRoomId]);
+
+  // Auto-backup snapshot for 5:30 AM AlarmManager (native only, debounced 2.5s & O(N) Map lookup)
+  useEffect(() => {
+    if (!window.SunnyNativeBridge?.saveKhataSnapshot) return;
+    const timer = setTimeout(() => {
+      try {
+        const rateValSnap = Number(jodiRatePer10) || 950;
+        const resLookup = new Map();
+        plHistory.forEach((h) => {
+          const k = `${h.dateKey}_${h.category}`;
+          const ex = resLookup.get(k);
+          if (!ex || (h.savedAt || 0) >= ex.savedAt) {
+            resLookup.set(k, { resultNum: h.resultNum, rateMult: Number(h.rateMult) || rateValSnap / 10, savedAt: h.savedAt || 0 });
+          }
+        });
+        const tKey = getTodayDateKey();
+        CATEGORIES.forEach((cat) => {
+          const r = String(gameResults?.[cat] ?? '').replace(/\D/g, '').slice(0, 2);
+          if (r.length === 2) {
+            resLookup.set(`${tKey}_${cat}`, { resultNum: normalizeJodiNumber(r), rateMult: rateValSnap / 10, savedAt: Date.now() });
+          }
+        });
+        const batchesByCust = new Map();
+        for (const b of customerBatches) {
+          if (!b?.customerId) continue;
+          let arr = batchesByCust.get(b.customerId);
+          if (!arr) {
+            arr = [];
+            batchesByCust.set(b.customerId, arr);
+          }
+          arr.push(b);
+        }
+        const customerSummary = customers.map((c) => {
+          const cBatches = batchesByCust.get(c.id) || [];
+          let sale = 0;
+          let payout = 0;
+          cBatches.forEach((b) => {
+            sale += Number(b.total) || 0;
+            const ri = resLookup.get(`${b.dateKey}_${b.category}`);
+            if (ri) {
+              const mult = c.ratePer10 ? Number(c.ratePer10) / 10 : ri.rateMult;
+              const hit = (b.items || []).reduce((s, it) => (it.number === ri.resultNum ? s + (Number(it.amount) || 0) : s), 0);
+              payout += Math.round(hit * mult);
+            }
+          });
+          const pays = Array.isArray(c.payments) ? c.payments : [];
+          const paid = pays.filter((p) => p.type === 'paid').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+          const got = pays.filter((p) => p.type === 'received').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+          const net = sale - payout;
+          return {
+            id: c.id,
+            name: c.name,
+            phone: c.phone || '',
+            totalSale: sale,
+            totalPayout: payout,
+            netProfitLoss: net,
+            totalPaid: paid,
+            totalGot: got,
+            remainingBalance: net - got + paid,
+          };
+        });
+        const snapshotPayload = JSON.stringify({
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          customerSummary,
+          customers,
+          customerBatches,
+          plHistory,
+          gameResults,
+          entries,
+          batchSources: Object.fromEntries(Object.entries(batchSources || {}).slice(-300)),
+          jodiRatePer10,
+          khataInactiveDays,
+        });
+        window.SunnyNativeBridge.saveKhataSnapshot(snapshotPayload);
+      } catch { /* ignore */ }
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [entries, customers, customerBatches, plHistory, gameResults, batchSources, jodiRatePer10, khataInactiveDays]);
 
   useEffect(() => {
     let cancelled = false;
@@ -3112,7 +3152,7 @@ export default function App() {
     }
     const timer = setTimeout(() => {
       pushSyncSnapshot(entries);
-    }, 80);
+    }, 300);
     return () => clearTimeout(timer);
   }, [entries, syncEnabled, cleanSyncTopic]);
 
@@ -4853,10 +4893,11 @@ export default function App() {
       copySlipId,
       overrideMode,
     } = pendingConfirm;
+    const isGroupOverride = overrideMode === 'group';
     commitParsedEntries(results, sourceLabel, rawText, targetCategories, {
-      customerId,
-      customerName,
-      customerPhone,
+      customerId: isGroupOverride ? null : customerId,
+      customerName: isGroupOverride ? '' : customerName,
+      customerPhone: isGroupOverride ? '' : customerPhone,
       copySlipId,
       overrideMode,
     });
@@ -18052,7 +18093,20 @@ export default function App() {
                         key={`mode-sw-${opt.id}`}
                         type="button"
                         onClick={() =>
-                          setPendingConfirm((prev) => (prev ? { ...prev, overrideMode: opt.id } : null))
+                          setPendingConfirm((prev) => {
+                            if (!prev) return null;
+                            if (opt.id === 'group') {
+                              return {
+                                ...prev,
+                                overrideMode: 'group',
+                                customerId: null,
+                                customerName: '',
+                                customerPhone: '',
+                                customerAutoDetected: false,
+                              };
+                            }
+                            return { ...prev, overrideMode: opt.id };
+                          })
                         }
                         style={{
                           background: active ? opt.col : t.inputBg,
