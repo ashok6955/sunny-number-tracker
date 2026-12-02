@@ -865,15 +865,23 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && getBridge() != null && getBridge().getWebView() != null) {
             long now = System.currentTimeMillis();
-            if (!forceReadClipboardOnResume && now - lastFocusClipCheckAt < 700L) {
+            if (!forceReadClipboardOnResume && now - lastFocusClipCheckAt < 250L) {
                 return;
             }
             lastFocusClipCheckAt = now;
-            getBridge().getWebView().post(() -> {
+            final boolean wasForced = forceReadClipboardOnResume;
+            forceReadClipboardOnResume = false;
+            WebView wv = getBridge().getWebView();
+            wv.post(() -> {
                 deliverPendingClipToWeb();
-                checkSystemClipboardFallback(forceReadClipboardOnResume);
-                forceReadClipboardOnResume = false;
+                checkSystemClipboardFallback(wasForced);
             });
+            // Island Work Profile cross-profile clipboard sync can lag 100-250ms after focus
+            wv.postDelayed(() -> {
+                if (hasWindowFocus()) {
+                    checkSystemClipboardFallback(false);
+                }
+            }, 320L);
         }
     }
 
@@ -995,7 +1003,6 @@ public class MainActivity extends BridgeActivity {
     private void checkSystemClipboardFallback(boolean force) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_AUTO_ENABLED, true)) return;
-        if (!force && prefs.getString(KEY_PENDING_CLIP, null) != null) return;
 
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip()) return;
@@ -1014,6 +1021,7 @@ public class MainActivity extends BridgeActivity {
         String lastClip = prefs.getString(KEY_LAST_CLIP, "");
         long lastClipTime = prefs.getLong(KEY_LAST_CLIP_TIME, 0L);
         boolean isNewTimestamp = clipTime > 0L && clipTime > lastClipTime;
+        if (!isNewTimestamp && !force && prefs.getString(KEY_PENDING_CLIP, null) != null) return;
         if (!isNewTimestamp && text.equals(lastClip)) return;
         if (!force && clipTime > 0L && clipTime <= lastClipTime) return;
         if (!text.matches("(?s).*\\d.*")) return;

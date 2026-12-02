@@ -738,7 +738,9 @@ function analyzeWhatsAppText(raw) {
     return { results, normalResults, specialPreviews, failed, lineBreakdown };
   }
 
-  const lines = raw.split(/\r?\n|;|\|/);
+  const lines = raw
+    .replace(/\*\s*\.\s{2,}\*/g, '*\n*')
+    .split(/\r?\n|;|\|/);
   let pendingNumbers = [];
   let pendingRawLines = [];
   let pendingLineRefs = [];
@@ -888,7 +890,7 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
     if (
-      /^(?:total|tol+a\s*\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]*\d)/i.test(
+      /^(?:total|ttoal|toatl|tol+a\s*\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]*\d)/i.test(
         line
       ) ||
       /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
@@ -921,7 +923,8 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/[,\s=]+(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|tolla)\s*$/gi, ' ')
       .replace(/^\s*(?:https?:\/\/\S+|t\d+(?:gl|gb|ds|fd|sg|db)|\*?total\s*rs\s*=\s*\d+\*?|\d+\s*tt)\s*$/i, '')
-      .replace(/\s+\bt\s*\d+(?:\.\d+)?\s*$/i, ' ')
+      .replace(/\s+\bt\s*\d+(?:\.\d+)?\s*(?=(?:gb|gl|gali|fd|fb|ds|sg|db|gzb|gz)?\s*$)/i, ' ')
+      .replace(/(=\s*\d+(?:\.\d+)?)\s*\/\/\s*\d+(?:\.\d+)?(?=\s*(?:plt|pl|palt|palat|\*|$))/gi, '$1')
       .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
         /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
@@ -2201,8 +2204,8 @@ export default function App() {
   const [toolsView, setToolsView] = useState(null); // null | 'menu' | 'moti_jodi' | 'share_image' | 'failed_patterns'
   const [failedPatterns, setFailedPatterns] = useState(() => {
     try {
-      if (!localStorage.getItem('sunny_failed_cleared_v13')) {
-        localStorage.setItem('sunny_failed_cleared_v13', '1');
+      if (!localStorage.getItem('sunny_failed_cleared_v14')) {
+        localStorage.setItem('sunny_failed_cleared_v14', '1');
         localStorage.removeItem('sunny_tracker_failed_patterns_v1');
         return [];
       }
