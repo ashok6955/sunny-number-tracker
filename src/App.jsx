@@ -861,6 +861,7 @@ function analyzeWhatsAppText(raw) {
       /<Media omitted>/i.test(line) ||
       /This message was deleted/i.test(line) ||
       /last\s*time|powered\s*by/i.test(line) ||
+      /^\s*https?:\/\/\S+\s*$/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
       /^(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()]/g, ''))
     ) {
@@ -891,7 +892,7 @@ function analyzeWhatsAppText(raw) {
         line
       ) ||
       /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
-      /^(?:db|sb|sg|s\.g|fd|fb|f\.b|f\.d|gb|gzb|gl|gali|ds|desawar|disawar)\s*[-:=.]*\s*\d+(?:\.\d+)?\s*(?:₹|rs\.?|inr|\/-)?\s*$/i.test(
+      /^(?:db|sb|sg|s\.g|fd|fb|f\.b|f\.d|gb|gzb|gz|gl|gali|ds|desawar|disawar)\s*[-:=.]*\s*\d+(?:\.\d+)?\s*(?:₹|rs\.?|inr|\/-)?\s*$/i.test(
         line
       ) ||
       /^#[a-z]+\s*\d+\s*$/i.test(line) ||
@@ -1507,7 +1508,7 @@ function analyzeWhatsAppText(raw) {
     } else if (!/(?:\*\*|#|@|×)/.test(cleaned) && /^[\d\s.,/_+\-\\*=]+$/.test(cleaned) && eqCount !== 1) {
       const candidateNums = extractJodiList(cleaned);
       // Do not defer a simple single "num * amt" pair (like "05*50") just because a later line has "(20)"
-      const isSingleStarPair = /^\d{1,3}\s*\*\s*\d+(?:\.\d+)?$/.test(cleaned);
+      const isSingleStarPair = !/\*\s*$/.test(originalLine) && /^\d{1,3}\s*\*\s*\d+(?:\.\d+)?$/.test(cleaned);
       if (candidateNums.length >= 2 && !isSingleStarPair) {
         for (let k = i + 1; k < lines.length; k++) {
           const nxt = lines[k].trim();
@@ -2200,8 +2201,8 @@ export default function App() {
   const [toolsView, setToolsView] = useState(null); // null | 'menu' | 'moti_jodi' | 'share_image' | 'failed_patterns'
   const [failedPatterns, setFailedPatterns] = useState(() => {
     try {
-      if (!localStorage.getItem('sunny_failed_cleared_v12')) {
-        localStorage.setItem('sunny_failed_cleared_v12', '1');
+      if (!localStorage.getItem('sunny_failed_cleared_v13')) {
+        localStorage.setItem('sunny_failed_cleared_v13', '1');
         localStorage.removeItem('sunny_tracker_failed_patterns_v1');
         return [];
       }
@@ -2886,7 +2887,11 @@ export default function App() {
               (rc.paymentsUpdatedAt || 0) >= (lc?.paymentsUpdatedAt || 0)
                 ? rc.payments ?? lc?.payments ?? []
                 : lc?.payments ?? [];
-            map.set(rc.id, { ...rc, payments: mergedPayments });
+            const preservedCash =
+              typeof rc.isCashPunter === 'boolean'
+                ? rc.isCashPunter
+                : Boolean(lc?.isCashPunter);
+            map.set(rc.id, { ...rc, isCashPunter: preservedCash, payments: mergedPayments });
           }
         }
         return [...map.values()];
@@ -4470,19 +4475,24 @@ export default function App() {
       const deltaCust = existingCust
         ? {
             ...existingCust,
-            isCashPunter: hasH2HCode ? true : Boolean(existingCust.isCashPunter),
-            forcePass: hasH2HCode ? true : existingCust.forcePass,
+            isCashPunter: effIsCashPunter,
+            forceSafe: hasH2HCode ? false : isOneTimeMorningOnCash ? existingCust.forceSafe : codeTier ? codeTier === 'profit' : existingCust.forceSafe,
+            forcePass: effForcePass,
+            manualTier: codeTier || existingCust.manualTier || null,
             lastActiveAt: now,
             totalGamesCount: (existingCust.totalGamesCount || 0) + catsToCommit.length,
             totalSaleAllTime: (existingCust.totalSaleAllTime || 0) + singleCatTotal * catsToCommit.length,
           }
         : {
             id: finalCustId,
-            name: finalCustName,
-            aliases: selName ? [selName] : [],
+            name: finalCustNameResolved,
+            aliases: cleanCustName ? [cleanCustName] : [],
             phone: selPhone || '',
             ratePer10: null,
-            manualTier: null,
+            isCashPunter: effIsCashPunter,
+            manualTier: codeTier,
+            forceSafe: codeTier === 'profit',
+            forcePass: effIsCashPunter || codeTier === 'loss',
             firstSeenAt: now,
             lastActiveAt: now,
             activeDays: [dateKey],
