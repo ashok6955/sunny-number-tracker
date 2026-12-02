@@ -2745,15 +2745,28 @@ export default function App() {
       if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > cooldown) {
         lastAutoHealAtRef.current = nowHeal;
         setTimeout(() => pushSyncSnapshotRef.current?.(localList), 100);
-        for (let idx = 0; idx < localList.length; idx += 120) {
-          const chunk = localList.slice(idx, idx + 120);
-          setTimeout(() => pushDeltaSync(chunk), 180 + Math.floor(idx / 120) * 140);
+        // Send the newest 250 entries first (2 fast chunks) so recent differences (e.g. ₹1,400) heal in <1s without flooding broker
+        const recentStart = Math.max(0, localList.length - 250);
+        const recentSlice = localList.slice(recentStart);
+        for (let idx = 0; idx < recentSlice.length; idx += 125) {
+          const chunk = recentSlice.slice(idx, idx + 125);
+          setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 125) * 180);
+        }
+        // Only send older history if peer is behind by more than 200 entries
+        if (peerCnt < localList.length - 200 && recentStart > 0) {
+          const olderSlice = localList.slice(0, recentStart);
+          for (let idx = 0; idx < olderSlice.length; idx += 150) {
+            const chunk = olderSlice.slice(idx, idx + 150);
+            setTimeout(() => pushDeltaSync(chunk), 600 + Math.floor(idx / 150) * 320);
+          }
         }
         if (needsKhataHeal) {
           const custSnap = customersRef.current || [];
-          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 100) {
-            const bChunk = localBatches.slice(bIdx, bIdx + 100);
-            setTimeout(() => pushDeltaSync([], {}, bIdx === 0 ? custSnap : [], bChunk), 220 + Math.floor(bIdx / 100) * 160);
+          const maxBatchesToSend = peerBatches < localBatches.length - 100 ? localBatches.length : Math.min(localBatches.length, 150);
+          const batchSlice = localBatches.slice(0, maxBatchesToSend);
+          for (let bIdx = 0; bIdx < batchSlice.length; bIdx += 100) {
+            const bChunk = batchSlice.slice(bIdx, bIdx + 100);
+            setTimeout(() => pushDeltaSync([], {}, bIdx === 0 ? custSnap : [], bChunk), 300 + Math.floor(bIdx / 100) * 240);
           }
         }
       }
@@ -2997,9 +3010,9 @@ export default function App() {
     });
 
     const isDeltaOrKhata = payload.type === 'SUNNY_DELTA_V1' || payload.type === 'SUNNY_KHATA_V1';
-    const localHasExtra = !isDeltaOrKhata && filtered.some((item) => !remoteIds.has(item.id));
+    const localHasExtra = !isDeltaOrKhata && filtered.slice(-350).some((item) => !remoteIds.has(item.id));
     if (localHasExtra) {
-      setTimeout(() => pushSyncSnapshot(filtered), 120);
+      setTimeout(() => pushSyncSnapshotRef.current?.(filtered), 180);
     }
 
     if (changed || byId.size !== prevCount || filtered.length !== entriesRef.current.length) {
@@ -3020,17 +3033,20 @@ export default function App() {
   const pushSyncSnapshot = async (customEntries) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     try {
+      const allEntries = customEntries || entriesRef.current || [];
+      // Keep retained /sync compact (<~60KB) with the latest 350 entries so public broker never drops it
+      const recentEntries = allEntries.slice(-350);
       const compactSources = Object.fromEntries(
         Object.entries(batchSourcesRef.current || {})
-          .slice(-60)
-          .map(([k, v]) => [k, typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v])
+          .slice(-35)
+          .map(([k, v]) => [k, typeof v === 'string' && v.length > 350 ? v.slice(0, 350) : v])
       );
       const syncBody = JSON.stringify({
         type: 'SUNNY_SYNC_V1',
         senderId: deviceId,
         sentAt: Date.now(),
-        entries: customEntries || entriesRef.current,
-        deletedIds: [...deletedIdsRef.current].slice(-400),
+        entries: recentEntries,
+        deletedIds: [...deletedIdsRef.current].slice(-300),
         categoryClearAt: categoryClearAtRef.current,
         activeCategory: activeCategoryRef.current,
         activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
@@ -3043,12 +3059,12 @@ export default function App() {
         senderId: deviceId,
         sentAt: Date.now(),
         customers: customersRef.current || [],
-        customerBatches: (customerBatchesRef.current || []).slice(0, 250),
+        customerBatches: (customerBatchesRef.current || []).slice(0, 120),
         plHistory: (plHistoryRef.current || []).slice(0, 40),
-        gameHistory: (gameHistoryRef.current || []).slice(0, 30),
+        gameHistory: (gameHistoryRef.current || []).slice(0, 25),
         gameResults: gameResultsRef.current || {},
         gameResultsDate: getTodayDateKey(),
-        copiedSlips: (copiedSlipsRef.current || []).slice(0, 40),
+        copiedSlips: (copiedSlipsRef.current || []).slice(0, 25),
       });
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 1 });
