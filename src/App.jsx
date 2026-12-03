@@ -958,8 +958,8 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
  */
 function tryParseCrossingLine(line) {
   if (!/\d/.test(line)) return null;
-  const isJodaCut = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut)\b/i.test(line);
-  const hasExplicitCrossing = /\b(?:cwj|cwz|wj|crocing|crossing)\b/i.test(line);
+  const isJodaCut = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|jodi\s*(?:nahi|nhi|na|not)(?:\s*hai)?|joda\s*(?:nahi|nhi|na|not)(?:\s*hai)?)\b/i.test(line);
+  const hasExplicitCrossing = /\b(?:cwj|cwz|wj|crocing|corsing|corssing|crosing|crossing)\b/i.test(line);
   const hasHarufHint =
     /\b(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
@@ -1195,7 +1195,7 @@ function analyzeWhatsAppText(raw) {
     // Skip Total / Balance / Grand Total lines (only when the line doesn't contain actual bet groups like "(200)" or "jc")
     const hasInlineBetSyntax = /\(\s*\d+|\bjc\b|\bse\b|\binto\b|\bintu\b/i.test(line);
     const nextNonEmptyForSkip = lines.slice(i + 1).find((l) => l.trim()) || '';
-    const nextIsCrossingLine = /\b(?:crossing|crosing|crocing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz)\b/i.test(nextNonEmptyForSkip);
+    const nextIsCrossingLine = /\b(?:crossing|crosing|crocing|corsing|corssing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|jodi\s*(?:nahi|nhi|na|not)(?:\s*hai)?|cwj|cwz)\b/i.test(nextNonEmptyForSkip);
     if (nextIsCrossingLine && /^\d{2,10}$/.test(line)) {
       const nextIdx = lines.findIndex((l, idx) => idx > i && l.trim());
       if (nextIdx !== -1) {
@@ -1340,7 +1340,7 @@ function analyzeWhatsAppText(raw) {
     // Do NOT skip if the next non-empty line is a Crossing/JC/Amount line (e.g. "790418\nCrocing 20into jc")
     const nextNonEmpty = lines.slice(i + 1).find((l) => l.trim()) || '';
     const nextIsCrossingOrAmt =
-      /\b(?:crossing|crosing|crocing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz)\b/i.test(nextNonEmpty);
+      /\b(?:crossing|crosing|crocing|corsing|corssing|cross|cr|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|jodi\s*(?:nahi|nhi|na|not)(?:\s*hai)?|cwj|cwz)\b/i.test(nextNonEmpty);
     if (nextIsCrossingOrAmt && /^\d{2,10}$/.test(line)) {
       const nextIdx = lines.findIndex((l, idx) => idx > i && l.trim());
       if (nextIdx !== -1) {
@@ -1433,7 +1433,7 @@ function analyzeWhatsAppText(raw) {
         results.push(...crossingEntries);
         lastPalatIndex = results.length;
         const cTotal = crossingEntries.reduce((s, x) => s + x.amount, 0);
-        const isJcExplicit = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut)\b/i.test(line);
+        const isJcExplicit = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|jodi\s*(?:nahi|nhi|na|not)(?:\s*hai)?|joda\s*(?:nahi|nhi|na|not)(?:\s*hai)?)\b/i.test(line);
         const digitsUsed = [...new Set(crossingEntries.map((x) => String(x.number === 100 ? '00' : x.number).padStart(2, '0')).join('').split('').map(Number))];
         specialPreviews.push({
           kind: 'crossing',
@@ -3480,6 +3480,7 @@ export default function App() {
         gameResultsDate: getTodayDateKey(),
         copiedSlips: (copiedSlipsRef.current || []).slice(0, 25),
       });
+      window.SunnyNativeBridge?.saveSyncCache?.(syncBody, khataBody);
       window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/sync`, syncBody, true);
       window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/khata`, khataBody, true);
       if (mqttClientRef.current && mqttClientRef.current.connected) {
@@ -3650,7 +3651,7 @@ export default function App() {
     setSyncStatus('connecting');
     window.SunnyNativeBridge?.startBackgroundSync?.(cleanSyncTopic, deviceId);
 
-    window.receiveSunnySyncPayload = (rawPayload) => {
+    window.receiveSunnySyncPayload = (rawPayload, immediate = false) => {
       try {
         const lines = String(rawPayload || '').split('\n').filter((l) => l.trim().startsWith('{'));
         if (lines.length === 0) return 'OK';
@@ -3674,7 +3675,7 @@ export default function App() {
         if (latestKhata) toMerge.push(latestKhata);
         if (latestCat) toMerge.push(latestCat);
         toMerge.push(...deltas);
-        setTimeout(() => {
+        const runMerge = () => {
           let anyMerged = false;
           for (const p of toMerge) {
             try {
@@ -3682,8 +3683,13 @@ export default function App() {
             } catch {}
           }
           setSyncStatus('live');
-          if (anyMerged) showToast('🟢 Background data synced');
-        }, 0);
+          if (anyMerged && !immediate) showToast('🟢 Background data synced');
+        };
+        if (immediate) {
+          runMerge();
+        } else {
+          setTimeout(runMerge, 0);
+        }
         return 'OK';
       } catch {
         return 'ERR';
@@ -3693,7 +3699,7 @@ export default function App() {
     try {
       const pendingBg = window.SunnyNativeBridge?.consumePendingBackgroundSync?.();
       if (pendingBg) {
-        window.receiveSunnySyncPayload(pendingBg);
+        window.receiveSunnySyncPayload(pendingBg, true);
       }
     } catch {
       // ignore

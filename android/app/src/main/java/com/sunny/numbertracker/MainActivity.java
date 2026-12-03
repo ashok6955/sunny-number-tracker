@@ -452,6 +452,22 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void saveSyncCache(String syncJson, String khataJson) {
+            try {
+                if (syncJson != null && !syncJson.isEmpty()) {
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_sync_cache.json"), false)) {
+                        fos.write(syncJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+                if (khataJson != null && !khataJson.isEmpty()) {
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_khata_cache.json"), false)) {
+                        fos.write(khataJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public String consumePendingBackgroundSync() {
             String fileRaw = readPendingSyncFile();
             if (fileRaw != null && !fileRaw.isEmpty()) {
@@ -874,8 +890,10 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         if (getBridge() != null && getBridge().getWebView() != null) {
+            String pendingClip = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_PENDING_CLIP, null);
+            boolean hasClip = pendingClip != null && !pendingClip.trim().isEmpty();
             getBridge().getWebView().post(() -> deliverPendingClipToWeb());
-            getBridge().getWebView().postDelayed(() -> {
+            Runnable deliverSync = () -> {
                 String fileSync = readPendingSyncFile();
                 if (fileSync != null && !fileSync.isEmpty()) {
                     deliverSyncPayloadToWeb(fileSync);
@@ -885,7 +903,12 @@ public class MainActivity extends BridgeActivity {
                         deliverSyncPayloadToWeb(bgSync);
                     }
                 }
-            }, 300L);
+            };
+            if (hasClip) {
+                getBridge().getWebView().postDelayed(deliverSync, 280L);
+            } else {
+                getBridge().getWebView().post(deliverSync);
+            }
         }
     }
 

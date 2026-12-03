@@ -49,6 +49,7 @@ public class SunnySyncService extends Service {
     private static final long HEARTBEAT_INTERVAL_MS = 20000L;
 
     private volatile boolean running = false;
+    private volatile long lastBgReplyAt = 0L;
     private Thread workerThread;
     private Socket activeSocket;
     private PowerManager.WakeLock wakeLock;
@@ -344,6 +345,9 @@ public class SunnySyncService extends Service {
                         }
                     } catch (Exception ignored) {}
                 }
+                if (msg.contains("SUNNY_SYNC_REQ_V1")) {
+                    republishCachedSnapshotIfNeeded(msg);
+                }
                 if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1") || msg.contains("SUNNY_BG_PING_V1") || msg.contains("SUNNY_SYNC_REQ_V1") || msg.contains("SUNNY_CAT_V1")) {
                     Intent b = new Intent(ACTION_SYNC_RECEIVED);
                     b.setPackage(getPackageName());
@@ -355,6 +359,55 @@ public class SunnySyncService extends Service {
                     sendBroadcast(b);
                 }
             }
+        }
+    }
+
+    private void republishCachedSnapshotIfNeeded(String reqMsg) {
+        try {
+            long now = System.currentTimeMillis();
+            if (now - lastBgReplyAt < 10000L) return;
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String topic = prefs.getString(KEY_SYNC_TOPIC, "");
+            String myDevId = prefs.getString(KEY_SYNC_DEVICE_ID, "");
+            if (topic.isEmpty()) return;
+            JSONObject obj = new JSONObject(reqMsg);
+            String sender = obj.optString("senderId", "");
+            if (!myDevId.isEmpty() && myDevId.equals(sender)) return;
+
+            String syncJson = readCacheFile("latest_sync_cache.json");
+            String khataJson = readCacheFile("latest_khata_cache.json");
+            Socket s = activeSocket;
+            if (s == null || !s.isConnected() || s.isClosed()) return;
+            lastBgReplyAt = now;
+            synchronized (s) {
+                OutputStream os = s.getOutputStream();
+                if (!syncJson.isEmpty()) {
+                    os.write(buildMqttPublishPacket(topic + "/sync", syncJson, true));
+                }
+                if (!khataJson.isEmpty()) {
+                    os.write(buildMqttPublishPacket(topic + "/khata", khataJson, true));
+                }
+                os.flush();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private String readCacheFile(String fileName) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), fileName);
+            if (!f.exists() || f.length() == 0L || f.length() > 200000L) return "";
+            byte[] buf = new byte[(int) f.length()];
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                int off = 0;
+                while (off < buf.length) {
+                    int r = fis.read(buf, off, buf.length - off);
+                    if (r < 0) break;
+                    off += r;
+                }
+            }
+            return new String(buf, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
         }
     }
 
