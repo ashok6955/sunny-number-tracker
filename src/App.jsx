@@ -2348,6 +2348,9 @@ export default function App() {
   isLockedRef.current = isLocked;
   const cashAlertDismissedRef = useRef(cashAlertDismissed);
   cashAlertDismissedRef.current = cashAlertDismissed;
+  const cashCutoffTimesRef = useRef(cashCutoffTimes);
+  cashCutoffTimesRef.current = cashCutoffTimes;
+  const cashCutoffUpdatedAtRef = useRef(Number(localStorage.getItem('sunny_cash_cutoff_ts_v1') || '0'));
 
   // Auto-save today's 2-digit gameResults into plHistory so day rollover at 5:30 AM never loses Yesterday's results
   useEffect(() => {
@@ -2835,6 +2838,23 @@ export default function App() {
       });
     }
 
+    if (
+      payload.cashCutoffTimes &&
+      typeof payload.cashCutoffTimes === 'object' &&
+      Number(payload.cashCutoffUpdatedAt || 0) > cashCutoffUpdatedAtRef.current
+    ) {
+      cashCutoffUpdatedAtRef.current = Number(payload.cashCutoffUpdatedAt);
+      setCashCutoffTimes((prev) => {
+        const merged = { ...prev, ...payload.cashCutoffTimes };
+        try {
+          localStorage.setItem('sunny_cash_cutoff_times_v2', JSON.stringify(merged));
+          localStorage.setItem('sunny_cash_cutoff_ts_v1', String(cashCutoffUpdatedAtRef.current));
+        } catch {}
+        return merged;
+      });
+      changed = true;
+    }
+
     if (payload.cashAlertDismissed && typeof payload.cashAlertDismissed === 'object') {
       const todayK = getTodayDateKey();
       setCashAlertDismissed((prev) => {
@@ -3052,6 +3072,8 @@ export default function App() {
         activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
         isLocked: isLockedRef.current,
         cashAlertDismissed: cashAlertDismissedRef.current,
+        cashCutoffTimes: cashCutoffTimesRef.current,
+        cashCutoffUpdatedAt: cashCutoffUpdatedAtRef.current,
         batchSources: compactSources,
       });
       const khataBody = JSON.stringify({
@@ -8086,11 +8108,19 @@ export default function App() {
                               value={cashCutoffTimes[c] || ''}
                               onChange={(e) => {
                                 const val = e.target.value;
+                                const nowTs = Date.now();
+                                cashCutoffUpdatedAtRef.current = nowTs;
                                 setCashCutoffTimes((prev) => {
                                   const next = { ...prev, [c]: val };
                                   try {
                                     localStorage.setItem('sunny_cash_cutoff_times_v2', JSON.stringify(next));
+                                    localStorage.setItem('sunny_cash_cutoff_ts_v1', String(nowTs));
                                   } catch {}
+                                  pushDeltaSync([], {}, [], [], [], [], {
+                                    cashCutoffTimes: next,
+                                    cashCutoffUpdatedAt: nowTs,
+                                  });
+                                  setTimeout(() => pushSyncSnapshot(entriesRef.current), 100);
                                   return next;
                                 });
                               }}
@@ -12729,11 +12759,19 @@ export default function App() {
                                       value={cashCutoffTimes[c] || ''}
                                       onChange={(e) => {
                                         const val = e.target.value;
+                                        const nowTs = Date.now();
+                                        cashCutoffUpdatedAtRef.current = nowTs;
                                         setCashCutoffTimes((prev) => {
                                           const next = { ...prev, [c]: val };
                                           try {
                                             localStorage.setItem('sunny_cash_cutoff_times_v2', JSON.stringify(next));
+                                            localStorage.setItem('sunny_cash_cutoff_ts_v1', String(nowTs));
                                           } catch {}
+                                          pushDeltaSync([], {}, [], [], [], [], {
+                                            cashCutoffTimes: next,
+                                            cashCutoffUpdatedAt: nowTs,
+                                          });
+                                          setTimeout(() => pushSyncSnapshot(entriesRef.current), 100);
                                           return next;
                                         });
                                       }}
