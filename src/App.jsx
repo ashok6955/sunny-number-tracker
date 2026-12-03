@@ -8945,13 +8945,13 @@ export default function App() {
                                               <span
                                                 key={`${expKey}-${num}`}
                                                 style={{
-                                                  background: 'rgba(245, 158, 11, 0.16)',
-                                                  border: '1px solid rgba(245, 158, 11, 0.4)',
+                                                  background: themeMode === 'light' ? '#fef3c7' : 'rgba(245, 158, 11, 0.22)',
+                                                  border: `1px solid ${themeMode === 'light' ? '#d97706' : 'rgba(245, 158, 11, 0.5)'}`,
                                                   borderRadius: '6px',
-                                                  padding: '2px 6px',
-                                                  fontSize: '10.5px',
+                                                  padding: '3px 7px',
+                                                  fontSize: '11px',
                                                   fontWeight: 800,
-                                                  color: '#fde68a',
+                                                  color: themeMode === 'light' ? '#78350f' : '#fef08a',
                                                 }}
                                               >
                                                 {String(num === 100 ? '00' : num).padStart(2, '0')}=₹{Math.round(amt)}
@@ -16752,40 +16752,55 @@ export default function App() {
                                     </div>
                                   )}
 
-                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: '3px' }}>
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '5px' }}>
                                     {Array.from({ length: 100 }, (_, idx) => {
                                       const n = idx + 1;
                                       const val = numTotals[n];
                                       const isWin = boxResNum === n;
                                       const isSel = selNum === n;
                                       const lbl = String(n === 100 ? '00' : n).padStart(2, '0');
+                                      const isLight = themeMode === 'light';
                                       return (
                                         <button
                                           key={`ch-box-${n}`}
                                           type="button"
                                           onClick={() => setCashHisabBoxNum(n)}
                                           style={{
+                                            minWidth: 0,
+                                            overflow: 'hidden',
                                             background: isWin
                                               ? '#059669'
                                               : isSel
                                                 ? '#0284c7'
                                                 : val > 0
-                                                  ? 'rgba(245, 158, 11, 0.22)'
+                                                  ? (isLight ? '#fef3c7' : 'rgba(245, 158, 11, 0.24)')
                                                   : t.inputBg,
                                             border: isSel
-                                              ? '1.5px solid #38bdf8'
+                                              ? '2px solid #0284c7'
                                               : isWin
-                                                ? '1.5px solid #34d399'
-                                                : `1px solid ${val > 0 ? 'rgba(245, 158, 11, 0.45)' : t.cardBorder}`,
-                                            borderRadius: '5px',
-                                            padding: '4px 1px',
+                                                ? '2px solid #10b981'
+                                                : `1.5px solid ${val > 0 ? (isLight ? '#d97706' : '#f59e0b') : t.cardBorder}`,
+                                            borderRadius: '7px',
+                                            padding: '6px 3px',
                                             textAlign: 'center',
                                             cursor: 'pointer',
-                                            color: isWin || isSel ? '#ffffff' : val > 0 ? '#fbbf24' : t.textMuted,
+                                            color: isWin || isSel ? '#ffffff' : val > 0 ? (isLight ? '#111827' : '#ffffff') : t.textMuted,
                                           }}
                                         >
-                                          <div style={{ fontSize: '9.5px', fontWeight: 900 }}>{lbl}</div>
-                                          <div style={{ fontSize: '8.5px', fontWeight: 700 }}>{val > 0 ? Math.round(val) : '-'}</div>
+                                          <div style={{ fontSize: '11.5px', fontWeight: 900, lineHeight: 1.15 }}>{lbl}</div>
+                                          <div
+                                            style={{
+                                              fontSize: '10px',
+                                              fontWeight: 800,
+                                              marginTop: '2px',
+                                              color: isWin || isSel ? '#ffffff' : val > 0 ? (isLight ? '#b45309' : '#fde68a') : t.textMuted,
+                                              whiteSpace: 'nowrap',
+                                              overflow: 'hidden',
+                                              textOverflow: 'ellipsis',
+                                            }}
+                                          >
+                                            {val > 0 ? `₹${Math.round(val)}` : '-'}
+                                          </div>
                                         </button>
                                       );
                                     })}
