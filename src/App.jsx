@@ -3149,7 +3149,7 @@ export default function App() {
 
   const mergeRemoteSyncPayload = (payload) => {
     if (!payload) return false;
-    if (payload.senderId) {
+    if (payload.senderId && payload.senderId !== 'firebase-rtdb') {
       const msgTs = Number(payload.sentAt) || Date.now();
       const prevInfo = peersRef.current.get(payload.senderId);
       const prevTs = typeof prevInfo === 'number' ? prevInfo : (prevInfo?.ts || 0);
@@ -3690,6 +3690,50 @@ export default function App() {
     setSyncStatus('connecting');
     let cancelled = false;
 
+    const updatePresencePeers = (presenceObj) => {
+      if (!presenceObj || typeof presenceObj !== 'object') return;
+      const now = Date.now();
+      for (const [pid, info] of Object.entries(presenceObj)) {
+        if (!pid || pid === 'firebase-rtdb' || !info || typeof info !== 'object') continue;
+        peersRef.current.set(pid, {
+          id: pid,
+          name: info.name || pid,
+          ts: Number(info.ts) || now,
+          entriesCount: typeof info.entriesCount === 'number' ? info.entriesCount : undefined,
+        });
+      }
+      let active = 1;
+      const list = [];
+      for (const [pid, info] of peersRef.current.entries()) {
+        if (pid === 'firebase-rtdb') continue;
+        const ts = typeof info === 'number' ? info : (info?.ts || 0);
+        if (pid !== deviceId && now - ts < 180000) active++;
+        if (pid !== deviceId) {
+          list.push({
+            id: pid,
+            name: (typeof info === 'object' ? info?.name : '') || pid,
+            ts,
+            online: now - ts < 180000,
+            entriesCount: typeof info === 'object' ? info?.entriesCount : undefined,
+          });
+        }
+      }
+      list.sort((a, b) => b.ts - a.ts);
+      setConnectedCount((prev) => (prev === active ? prev : active));
+      setConnectedPeers(list);
+    };
+
+    const sendPresenceBeat = () => {
+      fbPatch(cleanSyncTopic, 'presence', {
+        [deviceId]: {
+          id: deviceId,
+          name: (chartOwnerName || '').trim() || deviceId,
+          ts: Date.now(),
+          entriesCount: entriesRef.current?.length || 0,
+        },
+      });
+    };
+
     const applyFirebaseRoom = (roomData, allowSeedMissing = false) => {
       if (!roomData || typeof roomData !== 'object' || cancelled) return;
       const meta = roomData.meta && typeof roomData.meta === 'object' ? roomData.meta : {};
@@ -3700,6 +3744,10 @@ export default function App() {
       const fbCustomers = roomData.customers && typeof roomData.customers === 'object' ? Object.values(roomData.customers).filter((x) => x && x.id) : [];
       const fbBatches = roomData.batches && typeof roomData.batches === 'object' ? Object.values(roomData.batches).filter((x) => x && x.id) : [];
       const fbPl = roomData.plHistory && typeof roomData.plHistory === 'object' ? Object.values(roomData.plHistory).filter((x) => x && x.dateKey) : [];
+
+      if (roomData.presence && typeof roomData.presence === 'object') {
+        updatePresencePeers(roomData.presence);
+      }
 
       mergeRemoteSyncPayloadRef.current?.({
         type: 'SUNNY_DELTA_V1',
@@ -3797,6 +3845,10 @@ export default function App() {
     };
 
     syncFromFirebase(true);
+    sendPresenceBeat();
+    const presenceTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') sendPresenceBeat();
+    }, 45000);
 
     const unsub = fbSubscribeRoom(cleanSyncTopic, (_kind, path, data) => {
       if (cancelled || data === undefined) return;
@@ -3844,6 +3896,13 @@ export default function App() {
         if (list.length > 0) {
           mergeRemoteSyncPayloadRef.current?.({ type: 'SUNNY_DELTA_V1', senderId: 'firebase-rtdb', plHistory: list });
         }
+      } else if (path.startsWith('/presence') && data && typeof data === 'object') {
+        if (path === '/presence') {
+          updatePresencePeers(data);
+        } else {
+          const pid = path.replace('/presence/', '').split('/')[0];
+          if (pid) updatePresencePeers({ [pid]: data });
+        }
       } else if (path.startsWith('/meta') && data && typeof data === 'object') {
         if (path === '/meta/activeCategoryState' && data.type === 'SUNNY_CAT_V1') {
           mergeRemoteSyncPayloadRef.current?.(data);
@@ -3870,6 +3929,7 @@ export default function App() {
     const onResumeFb = () => {
       if (document.visibilityState === 'visible') {
         syncFromFirebase(true);
+        sendPresenceBeat();
       }
     };
     document.addEventListener('visibilitychange', onResumeFb);
@@ -3877,6 +3937,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      clearInterval(presenceTimer);
       unsub();
       document.removeEventListener('visibilitychange', onResumeFb);
       window.removeEventListener('focus', onResumeFb);
