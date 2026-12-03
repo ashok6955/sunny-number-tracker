@@ -448,7 +448,7 @@ async function copyTextReliable(text) {
   } catch {}
   try {
     if (navigator.clipboard?.writeText) {
-      await copyTextReliable(text);
+      await navigator.clipboard.writeText(text);
       return true;
     }
   } catch {}
@@ -8345,9 +8345,21 @@ export default function App() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             setBoxViewFilter('cash');
-                            setTimeout(() => handleCopySummary(), 80);
+                            const txt = getCashCopyTextForCat(cat);
+                            if (!txt) {
+                              showToast(`${cat} में कोई Cash नंबर नहीं है`);
+                              return;
+                            }
+                            const ok = await copyTextReliable(txt);
+                            if (ok) {
+                              setCopied(true);
+                              setTimeout(() => setCopied(false), 1800);
+                              showToast(`✅ ${cat} Cash काम कॉपी हो गया!`);
+                            } else {
+                              showToast('Could not copy');
+                            }
                           }}
                           style={{
                             width: '100%',
