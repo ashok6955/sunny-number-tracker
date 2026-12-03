@@ -299,7 +299,8 @@ public class SunnySyncService extends Service {
                 if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_CAT_V1")) {
                     try {
                         java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
-                        boolean append = !outFile.exists() || outFile.length() < 1500000L;
+                        boolean isSnapshot = msg.contains("SUNNY_SYNC_V1");
+                        boolean append = !isSnapshot && (!outFile.exists() || outFile.length() < 450000L);
                         String singleLine = msg.replace('\n', ' ').replace('\r', ' ') + "\n";
                         try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, append)) {
                             fos.write(singleLine.getBytes(StandardCharsets.UTF_8));

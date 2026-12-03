@@ -2748,6 +2748,16 @@ export default function App() {
       if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > cooldown) {
         lastAutoHealAtRef.current = nowHeal;
         setTimeout(() => pushSyncSnapshotRef.current?.(localList), 100);
+        // Always sync latest categoryClearAt & deletedIds first so cleared games clear on peers immediately
+        setTimeout(
+          () =>
+            pushDeltaSync([], {}, [], [], [], [...deletedIdsRef.current].slice(-300), {
+              categoryClearAt: categoryClearAtRef.current,
+              gameResults: gameResultsRef.current || {},
+              gameResultsDate: getTodayDateKey(),
+            }),
+          60
+        );
         // Send the newest 250 entries first (2 fast chunks) so recent differences (e.g. ₹1,400) heal in <1s without flooding broker
         const recentStart = Math.max(0, localList.length - 250);
         const recentSlice = localList.slice(recentStart);
@@ -3049,6 +3059,7 @@ export default function App() {
   const mqttClientRef = useRef(null);
   const lastCatSyncAtRef = useRef(0);
   const skipNextCatPushRef = useRef(false);
+  const pendingCatPushRef = useRef(null);
 
   const pushSyncSnapshot = async (customEntries) => {
     if (!syncEnabled || !cleanSyncTopic) return;
@@ -3338,11 +3349,26 @@ export default function App() {
       sendHeartbeat();
       setTimeout(() => {
         initialSyncDoneRef.current = true;
+        if (pendingCatPushRef.current && mqttClientRef.current?.connected) {
+          const pc = pendingCatPushRef.current;
+          pendingCatPushRef.current = null;
+          mqttClientRef.current.publish(
+            `${cleanSyncTopic}/category`,
+            JSON.stringify({
+              type: 'SUNNY_CAT_V1',
+              senderId: deviceId,
+              category: pc.category,
+              isLocked: pc.isLocked,
+              sentAt: pc.sentAt,
+            }),
+            { retain: true, qos: 1 }
+          );
+        }
         if (pendingPushRef.current) {
           pushSyncSnapshotRef.current?.(entriesRef.current);
         }
         requestSyncFromPeers();
-      }, 1200);
+      }, 600);
     });
 
     client.on('reconnect', () => setSyncStatus('connecting'));
@@ -3403,16 +3429,21 @@ export default function App() {
           if (pendingPushRef.current) {
             pushSyncSnapshotRef.current?.(entriesRef.current);
           } else {
-            // Re-subscribe to retained topics so opening/resuming phone gets latest game switch & clear within 1-2s
+            // Unsubscribe & re-subscribe so EMQX re-delivers retained /category & /sync on resume
+            const resumeTopics = [
+              `${cleanSyncTopic}/sync`,
+              `${cleanSyncTopic}/khata`,
+              `${cleanSyncTopic}/req`,
+              `${cleanSyncTopic}/dev/+`,
+              `${cleanSyncTopic}/dev_bg/+`,
+              `${cleanSyncTopic}/category`,
+            ];
             try {
-              mqttClientRef.current.subscribe([
-                `${cleanSyncTopic}/sync`,
-                `${cleanSyncTopic}/khata`,
-                `${cleanSyncTopic}/req`,
-                `${cleanSyncTopic}/dev/+`,
-                `${cleanSyncTopic}/dev_bg/+`,
-                `${cleanSyncTopic}/category`,
-              ]);
+              mqttClientRef.current.unsubscribe(resumeTopics, () => {
+                try {
+                  mqttClientRef.current?.subscribe(resumeTopics);
+                } catch {}
+              });
             } catch {}
           }
           requestSyncFromPeers();
@@ -3883,9 +3914,10 @@ export default function App() {
 
   const publishCategoryState = (cat, locked) => {
     if (!syncEnabled || !cleanSyncTopic) return;
+    const now = Date.now();
+    lastCatSyncAtRef.current = now;
     if (mqttClientRef.current && mqttClientRef.current.connected) {
-      const now = Date.now();
-      lastCatSyncAtRef.current = now;
+      pendingCatPushRef.current = null;
       mqttClientRef.current.publish(
         `${cleanSyncTopic}/category`,
         JSON.stringify({
@@ -3898,6 +3930,8 @@ export default function App() {
         { retain: true, qos: 1 }
       );
       setTimeout(() => pushSyncSnapshot(entriesRef.current), 120);
+    } else {
+      pendingCatPushRef.current = { category: cat, isLocked: locked, sentAt: now };
     }
   };
 
@@ -13279,10 +13313,11 @@ export default function App() {
                             groupStats.batches.length > 0 ? [...allStats, groupStats] : allStats;
                           const gameRows = pnlSource
                             .map((s) => {
-                              const matchingBatches =
-                                khataPnlGame === 'ALL'
-                                  ? s.batches
-                                  : s.batches.filter((b) => b.category === khataPnlGame);
+                              const matchingBatches = s.batches.filter(
+                                (b) =>
+                                  (khataPnlGame === 'ALL' || b.category === khataPnlGame) &&
+                                  (khataListDateFilter !== 'today' || b.dateKey === todayKey)
+                              );
                               if (matchingBatches.length === 0) return null;
                               let sale = 0;
                               let declaredSale = 0;
@@ -13414,6 +13449,12 @@ export default function App() {
                                       ) : (
                                         profitRows.map((r) => {
                                           const disp = getCustDisplay(r.cust);
+                                          const khataTag =
+                                            r.cust.id === '__GROUP__'
+                                              ? '👥 Group'
+                                              : r.cust.isCashPunter
+                                                ? '💵 Cash'
+                                                : '🌅 Morning';
                                           return (
                                             <button
                                               key={r.cust.id}
@@ -13426,7 +13467,7 @@ export default function App() {
                                                 background: t.inputBg,
                                                 border: '1px solid rgba(16, 185, 129, 0.25)',
                                                 borderRadius: '6px',
-                                                padding: '4px 6px',
+                                                padding: '5px 6px',
                                                 display: 'flex',
                                                 justifyContent: 'space-between',
                                                 alignItems: 'center',
@@ -13435,9 +13476,14 @@ export default function App() {
                                                 textAlign: 'left',
                                               }}
                                             >
-                                              <span style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {disp.primary}
-                                              </span>
+                                              <div style={{ minWidth: 0, flex: 1 }}>
+                                                <div style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                  {disp.primary}
+                                                </div>
+                                                <div style={{ fontSize: '8.5px', color: t.textSecondary, fontWeight: 700 }}>
+                                                  {khataTag} • Sale ₹{r.sale.toLocaleString('en-IN')}
+                                                </div>
+                                              </div>
                                               <span style={{ fontSize: '10px', fontWeight: 900, color: '#34d399', flexShrink: 0 }}>
                                                 +₹{r.net.toLocaleString('en-IN')}
                                               </span>
@@ -13473,6 +13519,12 @@ export default function App() {
                                       ) : (
                                         lossRows.map((r) => {
                                           const disp = getCustDisplay(r.cust);
+                                          const khataTag =
+                                            r.cust.id === '__GROUP__'
+                                              ? '👥 Group'
+                                              : r.cust.isCashPunter
+                                                ? '💵 Cash'
+                                                : '🌅 Morning';
                                           return (
                                             <button
                                               key={r.cust.id}
@@ -13485,7 +13537,7 @@ export default function App() {
                                                 background: t.inputBg,
                                                 border: '1px solid rgba(244, 63, 94, 0.3)',
                                                 borderRadius: '6px',
-                                                padding: '4px 6px',
+                                                padding: '5px 6px',
                                                 display: 'flex',
                                                 justifyContent: 'space-between',
                                                 alignItems: 'center',
@@ -13494,9 +13546,14 @@ export default function App() {
                                                 textAlign: 'left',
                                               }}
                                             >
-                                              <span style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {disp.primary}
-                                              </span>
+                                              <div style={{ minWidth: 0, flex: 1 }}>
+                                                <div style={{ fontSize: '10px', fontWeight: 700, color: t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                  {disp.primary}
+                                                </div>
+                                                <div style={{ fontSize: '8.5px', color: t.textSecondary, fontWeight: 700 }}>
+                                                  {khataTag} • Sale ₹{r.sale.toLocaleString('en-IN')} • Hit ₹{r.payout.toLocaleString('en-IN')}
+                                                </div>
+                                              </div>
                                               <span style={{ fontSize: '10px', fontWeight: 900, color: '#fb7185', flexShrink: 0 }}>
                                                 -₹{Math.abs(r.net).toLocaleString('en-IN')}
                                               </span>
@@ -14827,6 +14884,9 @@ export default function App() {
                       const nextEntries = entriesRef.current.filter((e) => e.category !== cat);
                       entriesRef.current = nextEntries;
                       setEntries(nextEntries);
+                      try {
+                        localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(nextEntries));
+                      } catch {}
                       pushDeltaSync([], {}, [], [], [], [], { categoryClearAt: categoryClearAtRef.current });
                       setTimeout(() => pushSyncSnapshot(nextEntries), 80);
                     }
