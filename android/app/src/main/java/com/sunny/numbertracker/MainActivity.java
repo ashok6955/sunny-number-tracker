@@ -463,18 +463,20 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void saveSyncCache(String syncJson, String khataJson) {
-            try {
-                if (syncJson != null && !syncJson.isEmpty()) {
-                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_sync_cache.json"), false)) {
-                        fos.write(syncJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            new Thread(() -> {
+                try {
+                    if (syncJson != null && !syncJson.isEmpty()) {
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_sync_cache.json"), false)) {
+                            fos.write(syncJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
                     }
-                }
-                if (khataJson != null && !khataJson.isEmpty()) {
-                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_khata_cache.json"), false)) {
-                        fos.write(khataJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    if (khataJson != null && !khataJson.isEmpty()) {
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "latest_khata_cache.json"), false)) {
+                            fos.write(khataJson.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
                     }
-                }
-            } catch (Exception ignored) {}
+                } catch (Exception ignored) {}
+            }).start();
         }
 
         @JavascriptInterface

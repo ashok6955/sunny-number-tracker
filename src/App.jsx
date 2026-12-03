@@ -2871,34 +2871,64 @@ export default function App() {
     }
   }, [activeCategory, isLocked, inputText, columns, themeMode, jodiRatePer10, khataInactiveDays, chartOwnerName, autoPasteEnabled, syncRoomId, syncEnabled]);
 
-  // Persist heavy state (entries, khata, slips) debounced (450ms) so typing/tapping never lags
+  // Persist each heavy store independently (debounced) so copying/syncing never re-serializes unchanged 2800+ entry arrays
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
+        saveKhataVault('entries', entries);
+      } catch {}
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [entries]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
         localStorage.setItem(
           STORAGE_KEYS.BATCH_SOURCES,
           JSON.stringify(Object.fromEntries(Object.entries(batchSources || {}).slice(-400)))
         );
+        saveKhataVault('batchSources', batchSources);
+      } catch {}
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [batchSources]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem('sunny_copied_slips_v1', JSON.stringify(copiedSlips.slice(0, 100)));
+        saveKhataVault('copiedSlips', copiedSlips);
+      } catch {}
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [copiedSlips]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
         localStorage.setItem('sunny_game_results_v1', JSON.stringify(gameResults));
         localStorage.setItem('sunny_game_results_date_v1', getTodayDateKey());
         localStorage.setItem('sunny_pl_history_v1', JSON.stringify(plHistory));
-        localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
-        localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
-        localStorage.setItem('sunny_copied_slips_v1', JSON.stringify(copiedSlips.slice(0, 100)));
-        saveKhataVault('entries', entries);
-        saveKhataVault('batchSources', batchSources);
-        saveKhataVault('copiedSlips', copiedSlips);
-        saveKhataVault('customers', customers);
-        saveKhataVault('customerBatches', customerBatches);
         saveKhataVault('plHistory', plHistory);
         saveKhataVault('gameResults', { dateKey: getTodayDateKey(), results: gameResults });
-      } catch {
-        // ignore storage quota errors
-      }
-    }, 450);
+      } catch {}
+    }, 900);
     return () => clearTimeout(timer);
-  }, [entries, batchSources, copiedSlips, gameResults, plHistory, customers, customerBatches]);
+  }, [gameResults, plHistory]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem('sunny_customers_v1', JSON.stringify(customers));
+        localStorage.setItem('sunny_customer_batches_v1', JSON.stringify(customerBatches));
+        saveKhataVault('customers', customers);
+        saveKhataVault('customerBatches', customerBatches);
+      } catch {}
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [customers, customerBatches]);
 
   // Persist failedPatterns only when failedPatterns changes (debounced 600ms)
   useEffect(() => {
@@ -3113,8 +3143,22 @@ export default function App() {
         }
       }
       list.sort((a, b) => b.ts - a.ts);
-      setConnectedCount(active);
-      setConnectedPeers(list);
+      setConnectedCount((prev) => (prev === active ? prev : active));
+      setConnectedPeers((prev) => {
+        if (
+          prev.length === list.length &&
+          prev.every(
+            (p, idx) =>
+              p.id === list[idx].id &&
+              p.online === list[idx].online &&
+              p.entriesCount === list[idx].entriesCount &&
+              p.grandTotal === list[idx].grandTotal
+          )
+        ) {
+          return prev;
+        }
+        return list;
+      });
     }
     if (payload.type === 'SUNNY_BG_PING_V1') {
       return false;
@@ -3307,15 +3351,26 @@ export default function App() {
     }
 
     if (payload.batchSources && typeof payload.batchSources === 'object') {
-      setBatchSources((prev) => ({ ...(prev || {}), ...payload.batchSources }));
+      setBatchSources((prev) => {
+        const cur = prev || {};
+        let bsChanged = false;
+        for (const [k, v] of Object.entries(payload.batchSources)) {
+          if (cur[k] !== v) {
+            bsChanged = true;
+            break;
+          }
+        }
+        return bsChanged ? { ...cur, ...payload.batchSources } : prev;
+      });
     }
     if (Array.isArray(payload.customers) && payload.customers.length > 0) {
       setCustomers((prev) => {
         const map = new Map(prev.map((c) => [c.id, c]));
+        let custChanged = false;
         for (const rc of payload.customers) {
           if (!rc?.id) continue;
           const lc = map.get(rc.id);
-          if (!lc || (rc.lastActiveAt || 0) >= (lc.lastActiveAt || 0)) {
+          if (!lc || (rc.lastActiveAt || 0) > (lc.lastActiveAt || 0) || (rc.paymentsUpdatedAt || 0) > (lc.paymentsUpdatedAt || 0) || (typeof rc.isCashPunter === 'boolean' && rc.isCashPunter !== lc.isCashPunter)) {
             const mergedPayments =
               (rc.paymentsUpdatedAt || 0) >= (lc?.paymentsUpdatedAt || 0)
                 ? rc.payments ?? lc?.payments ?? []
@@ -3325,18 +3380,23 @@ export default function App() {
                 ? rc.isCashPunter
                 : Boolean(lc?.isCashPunter);
             map.set(rc.id, { ...rc, isCashPunter: preservedCash, payments: mergedPayments });
+            custChanged = true;
           }
         }
-        return [...map.values()];
+        return custChanged ? [...map.values()] : prev;
       });
     }
     if (Array.isArray(payload.customerBatches) && payload.customerBatches.length > 0) {
       setCustomerBatches((prev) => {
         const map = new Map(prev.map((b) => [b.id, b]));
+        let batchChanged = false;
         for (const rb of payload.customerBatches) {
-          if (rb?.id && !map.has(rb.id)) map.set(rb.id, rb);
+          if (rb?.id && !map.has(rb.id)) {
+            map.set(rb.id, rb);
+            batchChanged = true;
+          }
         }
-        return [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        return batchChanged ? [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)) : prev;
       });
     }
     if (Array.isArray(payload.plHistory) && payload.plHistory.length > 0) {
@@ -3389,16 +3449,20 @@ export default function App() {
     if (Array.isArray(payload.copiedSlips) && payload.copiedSlips.length > 0) {
       setCopiedSlips((prev) => {
         const map = new Map(prev.map((s) => [s.id, s]));
+        let slipChanged = false;
         for (const rs of payload.copiedSlips) {
           if (!rs?.id || deletedIdsRef.current.has(rs.id)) continue;
           const ls = map.get(rs.id);
           if (!ls || (!ls.batchId && rs.batchId)) {
             map.set(rs.id, rs);
+            slipChanged = true;
           }
         }
-        return [...map.values()]
-          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-          .slice(0, 120);
+        return slipChanged
+          ? [...map.values()]
+              .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+              .slice(0, 120)
+          : prev;
       });
     }
 
