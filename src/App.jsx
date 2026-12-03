@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { fbGetRoom, fbPatch, fbFlushOfflineQueue, fbSubscribeRoom } from './firebaseSync';
+import { fbGetRoom, fbGetSub, fbPatch, fbFlushOfflineQueue, fbSubscribeRoom } from './firebaseSync';
 import {
   ClipboardPaste,
   Plus,
@@ -3128,7 +3128,7 @@ export default function App() {
     };
   }, []);
 
-  // Free 4-Phone Live Sync via ntfy.sh (₹0, no account, real-time SSE + poll)
+  // 100% Firebase Realtime Database Live Sync (real-time SSE + delta patch)
   const cleanSyncTopic = useMemo(() => {
     const cleaned = syncRoomId.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     return cleaned ? `sunny_jnt_${cleaned}` : '';
@@ -5110,51 +5110,47 @@ export default function App() {
       return next.slice(0, 150);
     });
 
-    // Push failed patterns to shared 4-phone backup room (₹0, no account)
-    const roomClean = (syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    if (roomClean) {
+    // Push failed patterns to Firebase Realtime Database (permanent, synced across all phones)
+    const targetRoom = cleanSyncTopic || `sunny_jnt_${(syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+    if (targetRoom) {
+      const fpPatch = {};
       for (const rec of newRecords) {
-        fetch(`https://ntfy.sh/sunny_jnt_failed_${roomClean}`, {
-          method: 'POST',
-          body: JSON.stringify({ type: 'SUNNY_FAILED_V1', ...rec }),
-        }).catch(() => {});
+        if (rec?.id) fpPatch[rec.id] = { type: 'SUNNY_FAILED_V1', ...rec };
+      }
+      if (Object.keys(fpPatch).length > 0) {
+        fbPatch(targetRoom, 'failedPatterns', fpPatch);
       }
     }
     return itemsToSave.length;
   };
 
   const pullFailedBackup = async (showNotice = true) => {
-    const roomClean = (syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    if (!roomClean) return;
+    const targetRoom = cleanSyncTopic || `sunny_jnt_${(syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+    if (!targetRoom) return;
     try {
-      const res = await fetch(`https://ntfy.sh/sunny_jnt_failed_${roomClean}/json?poll=1&since=72h`);
-      const text = await res.text();
-      const remoteList = [];
-      for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
-        try {
-          const evt = JSON.parse(line);
-          if (evt && evt.message) {
-            const p = JSON.parse(evt.message);
-            if (p && p.type === 'SUNNY_FAILED_V1' && p.rawLine) {
-              remoteList.push(p);
-            }
-          }
-        } catch {
-          // ignore
+      const fpObj = await fbGetSub(targetRoom, 'failedPatterns');
+      const remoteList = fpObj && typeof fpObj === 'object' ? Object.values(fpObj).filter((p) => p && p.rawLine) : [];
+      const fixedNullPatch = {};
+      const pendingRemote = [];
+      for (const p of remoteList) {
+        if (isPatternFixedNow(p.rawLine || '')) {
+          if (p.id) fixedNullPatch[p.id] = null;
+        } else {
+          pendingRemote.push(p);
         }
       }
-      if (remoteList.length > 0) {
-        setFailedPatterns((prev) => {
-          const byId = new Map(prev.map((x) => [x.id, x]));
-          for (const r of remoteList) {
-            if (!byId.has(r.id) && !isPatternFixedNow(r.rawLine || '')) byId.set(r.id, r);
-          }
-          return [...byId.values()].filter((fp) => !isPatternFixedNow(fp?.rawLine || '')).slice(0, 200);
-        });
+      if (Object.keys(fixedNullPatch).length > 0) {
+        fbPatch(targetRoom, 'failedPatterns', fixedNullPatch);
       }
+      setFailedPatterns((prev) => {
+        const byId = new Map(prev.filter((fp) => !isPatternFixedNow(fp?.rawLine || '')).map((x) => [x.id, x]));
+        for (const r of pendingRemote) {
+          if (r?.id && !byId.has(r.id)) byId.set(r.id, r);
+        }
+        return [...byId.values()].slice(0, 200);
+      });
       if (showNotice) {
-        showToast(remoteList.length > 0 ? `🔄 ${remoteList.length} Failed Patterns synced from 4 phones` : 'No new Failed Patterns found');
+        showToast(pendingRemote.length > 0 ? `🔄 ${pendingRemote.length} Failed Patterns synced from Firebase` : '✅ All Failed Patterns clear / fixed');
       }
     } catch {
       if (showNotice) showToast('Check internet connection');
@@ -17357,6 +17353,12 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
+                            const targetRoom = cleanSyncTopic || `sunny_jnt_${(syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+                            if (targetRoom && failedPatterns.length > 0) {
+                              const nullPatch = {};
+                              failedPatterns.forEach((p) => { if (p?.id) nullPatch[p.id] = null; });
+                              if (Object.keys(nullPatch).length > 0) fbPatch(targetRoom, 'failedPatterns', nullPatch);
+                            }
                             setFailedPatterns([]);
                             showToast('Failed Patterns History cleared');
                           }}
@@ -17451,6 +17453,12 @@ export default function App() {
                                   type="button"
                                   onClick={() => {
                                     const fixedIds = new Set(evaluated.filter((x) => x.isFixed).map((x) => x.fp.id));
+                                    const targetRoom = cleanSyncTopic || `sunny_jnt_${(syncRoomId || DEFAULT_SYNC_ROOM).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')}`;
+                                    if (targetRoom && fixedIds.size > 0) {
+                                      const nullPatch = {};
+                                      fixedIds.forEach((id) => { if (id) nullPatch[id] = null; });
+                                      fbPatch(targetRoom, 'failedPatterns', nullPatch);
+                                    }
                                     setFailedPatterns((prev) => prev.filter((p) => !fixedIds.has(p.id)));
                                     showToast(`✅ ${fixedCount} Fixed पैटर्न लिस्ट से हटा दिए गए`);
                                   }}

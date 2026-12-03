@@ -28,6 +28,16 @@ export async function fbGetRoom(room) {
   return res.json();
 }
 
+export async function fbGetSub(room, subPath) {
+  if (!room) return null;
+  const cleanSub = subPath ? `/${subPath.replace(/^\/+/, '')}` : '';
+  const res = await fetch(`${FIREBASE_DB_URL}/rooms/${encodeURIComponent(room)}${cleanSub}.json`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export async function fbPatch(room, subPath, data) {
   if (!room || !data || typeof data !== 'object') return false;
   const cleanSub = subPath ? `/${subPath.replace(/^\/+/, '')}` : '';
