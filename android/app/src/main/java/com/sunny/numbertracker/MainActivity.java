@@ -804,14 +804,24 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {}
     }
 
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
+        @Override
+        public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().getDecorView().setBackgroundColor(0xFF0F172A);
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setBackgroundColor(0xFF0F172A);
             getBridge().getWebView().addJavascriptInterface(new SunnyNativeBridge(), "SunnyNativeBridge");
         }
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.addPrimaryClipChangedListener(() -> {
+                    if (hasWindowFocus()) {
+                        checkSystemClipboardFallback(false);
+                    }
+                });
+            }
+        } catch (Exception ignored) {}
         IntentFilter filter = new IntentFilter(ACTION_CLIP_COPIED);
         filter.addAction(SunnySyncService.ACTION_SYNC_RECEIVED);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -896,12 +906,19 @@ public class MainActivity extends BridgeActivity {
                 deliverPendingClipToWeb();
                 checkSystemClipboardFallback(wasForced);
             });
-            // Island Work Profile cross-profile clipboard sync can lag 100-250ms after focus
+            // Island Work Profile cross-profile clipboard sync can lag 100-500ms after focus
             wv.postDelayed(() -> {
                 if (hasWindowFocus()) {
+                    deliverPendingClipToWeb();
                     checkSystemClipboardFallback(false);
                 }
-            }, 320L);
+            }, 280L);
+            wv.postDelayed(() -> {
+                if (hasWindowFocus()) {
+                    deliverPendingClipToWeb();
+                    checkSystemClipboardFallback(false);
+                }
+            }, 650L);
         }
     }
 
@@ -953,12 +970,14 @@ public class MainActivity extends BridgeActivity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         prefs.edit()
             .putString(KEY_PENDING_CLIP, text)
-            .putString(KEY_LAST_CLIP, text.trim())
-            .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis())
             .apply();
     }
 
     private void deliverPendingClipToWeb() {
+        deliverPendingClipToWeb(0);
+    }
+
+    private void deliverPendingClipToWeb(int attempt) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_AUTO_ENABLED, true)) return;
 
@@ -972,6 +991,8 @@ public class MainActivity extends BridgeActivity {
         webView.post(() -> webView.evaluateJavascript(js, value -> {
             if (value != null && value.contains("OK")) {
                 prefs.edit().remove(KEY_PENDING_CLIP).apply();
+            } else if ((value == null || value.contains("WAIT")) && attempt < 6) {
+                webView.postDelayed(() -> deliverPendingClipToWeb(attempt + 1), 400L);
             }
         }));
     }
