@@ -3146,8 +3146,8 @@ export default function App() {
           const chunk = recentSlice.slice(idx, idx + 125);
           setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 125) * 180);
         }
-        // Only send older history if peer is behind by more than 200 entries
-        if (peerCnt < localList.length - 200 && recentStart > 0) {
+        // Send older history whenever peer is behind or totals differ so even 1 missing older entry heals automatically
+        if ((peerCnt < localList.length || localTot !== peerTot) && recentStart > 0) {
           const olderSlice = localList.slice(0, recentStart);
           for (let idx = 0; idx < olderSlice.length; idx += 150) {
             const chunk = olderSlice.slice(idx, idx + 150);

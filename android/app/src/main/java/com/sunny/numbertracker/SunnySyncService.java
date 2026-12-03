@@ -46,7 +46,7 @@ public class SunnySyncService extends Service {
     private static final String KEY_SYNC_TOPIC = "bg_sync_topic";
     private static final String KEY_SYNC_DEVICE_ID = "bg_sync_device_id";
     private static final String KEY_PENDING_SYNC_JSON = "bg_pending_sync_json";
-    private static final long HEARTBEAT_INTERVAL_MS = 40000L;
+    private static final long HEARTBEAT_INTERVAL_MS = 20000L;
 
     private volatile boolean running = false;
     private Thread workerThread;
@@ -239,7 +239,8 @@ public class SunnySyncService extends Service {
                     sock = new Socket();
                     activeSocket = sock;
                     sock.connect(new InetSocketAddress(MQTT_HOST, MQTT_PORT), 12000);
-                    sock.setSoTimeout(50000);
+                    sock.setTcpNoDelay(true);
+                    sock.setSoTimeout(45000);
                     OutputStream out = sock.getOutputStream();
                     InputStream in = sock.getInputStream();
 

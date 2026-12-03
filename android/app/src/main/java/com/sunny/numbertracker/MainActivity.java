@@ -833,6 +833,7 @@ public class MainActivity extends BridgeActivity {
         // Schedule daily 5:30 AM auto-backup & catch up if phone was off at 5:30 AM
         SunnyBackupReceiver.scheduleNextAlarm(this);
         SunnyBackupReceiver.triggerCatchUpIfMissed(this, "App Open Catch-up");
+        requestBatteryExemptionOnce();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
