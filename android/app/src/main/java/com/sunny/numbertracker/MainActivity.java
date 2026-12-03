@@ -56,7 +56,12 @@ public class MainActivity extends BridgeActivity {
     public class SunnyNativeBridge {
         @JavascriptInterface
         public void returnToPreviousApp() {
-            runOnUiThread(() -> moveTaskToBack(true));
+            runOnUiThread(() -> {
+                boolean moved = moveTaskToBack(true);
+                if (!moved) {
+                    finish();
+                }
+            });
         }
 
         @JavascriptInterface
