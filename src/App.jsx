@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import mqtt from 'mqtt';
+import { fbGetRoom, fbPatch, fbFlushOfflineQueue, fbSubscribeRoom } from './firebaseSync';
 import {
   ClipboardPaste,
   Plus,
@@ -3592,6 +3593,53 @@ export default function App() {
       } else {
         pendingPushRef.current = true;
       }
+      // 1-by-1 Firebase Realtime Database sync (authoritative cloud DB)
+      if (Array.isArray(newItems) && newItems.length > 0) {
+        const entryPatch = {};
+        for (const it of newItems) {
+          if (it?.id) entryPatch[it.id] = it;
+        }
+        if (Object.keys(entryPatch).length > 0) fbPatch(cleanSyncTopic, 'entries', entryPatch);
+      }
+      if (Array.isArray(extraDeletedIds) && extraDeletedIds.length > 0) {
+        const nullPatch = {};
+        const delMetaPatch = {};
+        for (const did of extraDeletedIds) {
+          if (did) {
+            nullPatch[did] = null;
+            delMetaPatch[did] = 1;
+          }
+        }
+        if (Object.keys(nullPatch).length > 0) {
+          fbPatch(cleanSyncTopic, 'entries', nullPatch);
+          fbPatch(cleanSyncTopic, 'meta/deletedIds', delMetaPatch);
+        }
+      }
+      if (Array.isArray(extraCustomers) && extraCustomers.length > 0) {
+        const custPatch = {};
+        for (const c of extraCustomers) {
+          if (c?.id) custPatch[c.id] = c;
+        }
+        if (Object.keys(custPatch).length > 0) fbPatch(cleanSyncTopic, 'customers', custPatch);
+      }
+      if (Array.isArray(extraBatches) && extraBatches.length > 0) {
+        const bPatch = {};
+        for (const b of extraBatches) {
+          if (b?.id) bPatch[b.id] = b;
+        }
+        if (Object.keys(bPatch).length > 0) fbPatch(cleanSyncTopic, 'batches', bPatch);
+      }
+      if (extraMeta && Object.keys(extraMeta).length > 0) {
+        const { plHistory: metaPl, ...restMeta } = extraMeta;
+        if (Array.isArray(metaPl) && metaPl.length > 0) {
+          const plObj = {};
+          for (const h of metaPl.slice(0, 60)) {
+            if (h?.dateKey && h?.category) plObj[`${h.dateKey}_${h.category}`] = h;
+          }
+          if (Object.keys(plObj).length > 0) fbPatch(cleanSyncTopic, 'plHistory', plObj);
+        }
+        if (Object.keys(restMeta).length > 0) fbPatch(cleanSyncTopic, 'meta', restMeta);
+      }
     } catch {
       pendingPushRef.current = true;
     }
@@ -3706,6 +3754,192 @@ export default function App() {
     }, 120);
     return () => clearTimeout(timer);
   }, [gameResults, plHistory, syncEnabled, cleanSyncTopic]);
+
+  // Firebase Realtime Database 1-by-1 Cloud Sync (Authoritative DB + SSE Live Updates)
+  useEffect(() => {
+    if (!syncEnabled || !cleanSyncTopic) return;
+    let cancelled = false;
+
+    const applyFirebaseRoom = (roomData, allowSeedMissing = false) => {
+      if (!roomData || typeof roomData !== 'object' || cancelled) return;
+      const meta = roomData.meta && typeof roomData.meta === 'object' ? roomData.meta : {};
+      const delIdsObj = meta.deletedIds && typeof meta.deletedIds === 'object' ? meta.deletedIds : {};
+      const fbDeletedIds = Object.keys(delIdsObj);
+      const fbEntriesObj = roomData.entries && typeof roomData.entries === 'object' ? roomData.entries : {};
+      const fbEntries = Object.values(fbEntriesObj).filter((x) => x && x.id);
+      const fbCustomers = roomData.customers && typeof roomData.customers === 'object' ? Object.values(roomData.customers).filter((x) => x && x.id) : [];
+      const fbBatches = roomData.batches && typeof roomData.batches === 'object' ? Object.values(roomData.batches).filter((x) => x && x.id) : [];
+      const fbPl = roomData.plHistory && typeof roomData.plHistory === 'object' ? Object.values(roomData.plHistory).filter((x) => x && x.dateKey) : [];
+
+      mergeRemoteSyncPayloadRef.current?.({
+        type: 'SUNNY_DELTA_V1',
+        senderId: 'firebase-rtdb',
+        sentAt: Date.now(),
+        entries: fbEntries,
+        customers: fbCustomers,
+        customerBatches: fbBatches,
+        plHistory: fbPl,
+        deletedIds: fbDeletedIds,
+        categoryClearAt: meta.categoryClearAt,
+        gameResults: meta.gameResults,
+        gameResultsDate: meta.gameResultsDate,
+        cashAlertDismissed: meta.cashAlertDismissed,
+        cashCutoffTimes: meta.cashCutoffTimes,
+        cashCutoffUpdatedAt: meta.cashCutoffUpdatedAt,
+      });
+
+      if (allowSeedMissing) {
+        const missingEntries = {};
+        for (const le of entriesRef.current || []) {
+          if (le?.id && !fbEntriesObj[le.id] && !deletedIdsRef.current.has(le.id)) {
+            const clr = Number((meta.categoryClearAt || categoryClearAtRef.current)?.[le.category] || 0);
+            if (!(clr > 0 && Number(le.createdAt || 0) <= clr)) {
+              missingEntries[le.id] = le;
+            }
+          }
+        }
+        if (Object.keys(missingEntries).length > 0) {
+          fbPatch(cleanSyncTopic, 'entries', missingEntries);
+        }
+        const fbBatchIds = new Set(fbBatches.map((b) => b.id));
+        const missingBatches = {};
+        for (const lb of customerBatchesRef.current || []) {
+          if (lb?.id && !fbBatchIds.has(lb.id) && !deletedIdsRef.current.has(lb.id)) {
+            missingBatches[lb.id] = lb;
+          }
+        }
+        if (Object.keys(missingBatches).length > 0) {
+          fbPatch(cleanSyncTopic, 'batches', missingBatches);
+        }
+      }
+    };
+
+    const syncFromFirebase = async (allowSeedMissing = true) => {
+      try {
+        await fbFlushOfflineQueue();
+        const roomData = await fbGetRoom(cleanSyncTopic);
+        if (cancelled) return;
+        if (!roomData) {
+          const entryObj = {};
+          for (const e of entriesRef.current || []) {
+            if (e?.id && !deletedIdsRef.current.has(e.id)) entryObj[e.id] = e;
+          }
+          const custObj = {};
+          for (const c of customersRef.current || []) {
+            if (c?.id) custObj[c.id] = c;
+          }
+          const batchObj = {};
+          for (const b of customerBatchesRef.current || []) {
+            if (b?.id) batchObj[b.id] = b;
+          }
+          const plObj = {};
+          for (const h of plHistoryRef.current || []) {
+            if (h?.dateKey && h?.category) plObj[`${h.dateKey}_${h.category}`] = h;
+          }
+          const delObj = {};
+          for (const d of [...deletedIdsRef.current].slice(-400)) delObj[d] = 1;
+          await fbPatch(cleanSyncTopic, '', {
+            entries: entryObj,
+            customers: custObj,
+            batches: batchObj,
+            plHistory: plObj,
+            meta: {
+              categoryClearAt: categoryClearAtRef.current || {},
+              deletedIds: delObj,
+              gameResults: gameResultsRef.current || {},
+              gameResultsDate: getTodayDateKey(),
+              cashCutoffTimes: cashCutoffTimesRef.current || {},
+              cashCutoffUpdatedAt: cashCutoffUpdatedAtRef.current || 0,
+              cashAlertDismissed: cashAlertDismissedRef.current || {},
+            },
+          });
+        } else {
+          applyFirebaseRoom(roomData, allowSeedMissing);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    syncFromFirebase(true);
+
+    const unsub = fbSubscribeRoom(cleanSyncTopic, (_kind, path, data) => {
+      if (cancelled || data === undefined) return;
+      if (path === '/') {
+        applyFirebaseRoom(data, false);
+        return;
+      }
+      if (path.startsWith('/entries')) {
+        if (path === '/entries' && data && typeof data === 'object') {
+          const added = [];
+          const removed = [];
+          for (const [k, v] of Object.entries(data)) {
+            if (v === null) removed.push(k);
+            else if (v && v.id) added.push(v);
+          }
+          mergeRemoteSyncPayloadRef.current?.({
+            type: 'SUNNY_DELTA_V1',
+            senderId: 'firebase-rtdb',
+            entries: added,
+            deletedIds: removed,
+          });
+        } else {
+          const id = path.replace('/entries/', '').split('/')[0];
+          if (id) {
+            mergeRemoteSyncPayloadRef.current?.({
+              type: 'SUNNY_DELTA_V1',
+              senderId: 'firebase-rtdb',
+              entries: data && data.id ? [data] : [],
+              deletedIds: data === null ? [id] : [],
+            });
+          }
+        }
+      } else if (path.startsWith('/customers') && data && typeof data === 'object') {
+        const list = path === '/customers' ? Object.values(data).filter((x) => x && x.id) : data.id ? [data] : [];
+        if (list.length > 0) {
+          mergeRemoteSyncPayloadRef.current?.({ type: 'SUNNY_DELTA_V1', senderId: 'firebase-rtdb', customers: list });
+        }
+      } else if (path.startsWith('/batches') && data && typeof data === 'object') {
+        const list = path === '/batches' ? Object.values(data).filter((x) => x && x.id) : data.id ? [data] : [];
+        if (list.length > 0) {
+          mergeRemoteSyncPayloadRef.current?.({ type: 'SUNNY_DELTA_V1', senderId: 'firebase-rtdb', customerBatches: list });
+        }
+      } else if (path.startsWith('/plHistory') && data && typeof data === 'object') {
+        const list = path === '/plHistory' ? Object.values(data).filter((x) => x && x.dateKey) : data.dateKey ? [data] : [];
+        if (list.length > 0) {
+          mergeRemoteSyncPayloadRef.current?.({ type: 'SUNNY_DELTA_V1', senderId: 'firebase-rtdb', plHistory: list });
+        }
+      } else if (path.startsWith('/meta') && data && typeof data === 'object') {
+        const metaObj = path === '/meta' ? data : {};
+        mergeRemoteSyncPayloadRef.current?.({
+          type: 'SUNNY_DELTA_V1',
+          senderId: 'firebase-rtdb',
+          deletedIds: metaObj.deletedIds ? Object.keys(metaObj.deletedIds) : undefined,
+          categoryClearAt: metaObj.categoryClearAt,
+          gameResults: metaObj.gameResults,
+          gameResultsDate: metaObj.gameResultsDate,
+          cashAlertDismissed: metaObj.cashAlertDismissed,
+          cashCutoffTimes: metaObj.cashCutoffTimes,
+          cashCutoffUpdatedAt: metaObj.cashCutoffUpdatedAt,
+        });
+      }
+    });
+
+    const onResumeFb = () => {
+      if (document.visibilityState === 'visible') {
+        syncFromFirebase(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onResumeFb);
+    window.addEventListener('focus', onResumeFb);
+
+    return () => {
+      cancelled = true;
+      unsub();
+      document.removeEventListener('visibilitychange', onResumeFb);
+      window.removeEventListener('focus', onResumeFb);
+    };
+  }, [syncEnabled, cleanSyncTopic]);
 
   // Real-time SSE listener + 24/7 native background service sync
   const prevSyncEnabledRef = useRef(syncEnabled);
