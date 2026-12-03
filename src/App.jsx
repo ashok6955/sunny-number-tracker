@@ -429,6 +429,328 @@ function generateCustomerBillDataUrl({
   }
 }
 
+function buildDetailedGameBreakdown(items = []) {
+  const map = Array(101).fill(0);
+  (items || []).forEach((it) => {
+    const n = Number(it?.number);
+    const amt = Number(it?.amount) || 0;
+    if (n >= 1 && n <= 100 && amt > 0) {
+      map[n] = Math.round((map[n] + amt) * 100) / 100;
+    }
+  });
+  const fmtNum = (n) => String(n === 100 ? 0 : n).padStart(2, '0');
+
+  const baharHarufs = [];
+  for (let d = 0; d <= 9; d++) {
+    const nums = [];
+    for (let t = 0; t <= 9; t++) {
+      const val = t * 10 + d;
+      nums.push(val === 0 ? 100 : val);
+    }
+    const minAmt = Math.min(...nums.map((n) => map[n]));
+    if (minAmt > 0) {
+      const rate = Math.round(minAmt * 100) / 100;
+      baharHarufs.push({
+        type: 'बाहर हरुफ',
+        digit: d,
+        rate,
+        count: 10,
+        total: Math.round(rate * 10 * 100) / 100,
+        nums: nums.map(fmtNum),
+      });
+      nums.forEach((n) => {
+        map[n] = Math.max(0, Math.round((map[n] - rate) * 100) / 100);
+      });
+    }
+  }
+
+  const anderHarufs = [];
+  for (let d = 0; d <= 9; d++) {
+    const nums = [];
+    for (let u = 0; u <= 9; u++) {
+      const val = d * 10 + u;
+      nums.push(val === 0 ? 100 : val);
+    }
+    const minAmt = Math.min(...nums.map((n) => map[n]));
+    if (minAmt > 0) {
+      const rate = Math.round(minAmt * 100) / 100;
+      anderHarufs.push({
+        type: 'अंदर हरुफ',
+        digit: d,
+        rate,
+        count: 10,
+        total: Math.round(rate * 10 * 100) / 100,
+        nums: nums.map(fmtNum),
+      });
+      nums.forEach((n) => {
+        map[n] = Math.max(0, Math.round((map[n] - rate) * 100) / 100);
+      });
+    }
+  }
+
+  const byAmt = new Map();
+  for (let n = 1; n <= 100; n++) {
+    if (map[n] > 0) {
+      const amt = Math.round(map[n] * 100) / 100;
+      if (!byAmt.has(amt)) byAmt.set(amt, []);
+      byAmt.get(amt).push(fmtNum(n));
+    }
+  }
+  const jodiGroups = [...byAmt.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([amt, nums]) => ({
+      amt,
+      count: nums.length,
+      total: Math.round(amt * nums.length * 100) / 100,
+      nums,
+    }));
+
+  return { jodiGroups, baharHarufs, anderHarufs };
+}
+
+function generateDetailedGameBillDataUrl({
+  partyName,
+  partyPhone,
+  customerType = 'morning',
+  dateKey,
+  rangeLabel,
+  rows = [],
+}) {
+  try {
+    const playedRows = (rows || []).filter((r) => (Number(r.sale) || 0) > 0);
+    const W = 1280;
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+    if (!mCtx) return '';
+
+    const wrapNums = (nums, maxW, font) => {
+      mCtx.font = font;
+      const lines = [];
+      let cur = '';
+      for (const n of nums) {
+        const next = cur ? `${cur}, ${n}` : n;
+        if (mCtx.measureText(next).width > maxW && cur) {
+          lines.push(cur);
+          cur = n;
+        } else {
+          cur = next;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+
+    const numFont = '800 18px system-ui, -apple-system, sans-serif';
+    const blocks = playedRows.map((r) => {
+      const bd = buildDetailedGameBreakdown(r.playedItems || []);
+      const lines = [];
+      bd.jodiGroups.forEach((g) => {
+        lines.push({
+          kind: 'jodi',
+          label: `₹${g.amt.toLocaleString('en-IN')} × ${g.count} जोड़ी = ₹${g.total.toLocaleString('en-IN')}`,
+          numLines: wrapNums(g.nums, 720, numFont),
+        });
+      });
+      bd.baharHarufs.forEach((h) => {
+        lines.push({
+          kind: 'bahar',
+          label: `बाहर हरुफ [${h.digit}] • ₹${h.rate}×10 = ₹${h.total.toLocaleString('en-IN')}`,
+          numLines: wrapNums(h.nums, 720, numFont),
+        });
+      });
+      bd.anderHarufs.forEach((h) => {
+        lines.push({
+          kind: 'ander',
+          label: `अंदर हरुफ [${h.digit}] • ₹${h.rate}×10 = ₹${h.total.toLocaleString('en-IN')}`,
+          numLines: wrapNums(h.nums, 720, numFont),
+        });
+      });
+      let blockH = 54; // game header
+      lines.forEach((ln) => {
+        blockH += Math.max(38, ln.numLines.length * 24 + 14);
+      });
+      if (lines.length === 0) blockH += 38;
+      blockH += 16;
+      return { ...r, lines, blockH };
+    });
+
+    const headerH = 210;
+    const footerH = 88;
+    const contentH = blocks.length > 0 ? blocks.reduce((s, b) => s + b.blockH + 14, 0) : 90;
+    const H = headerH + contentH + footerH + 36;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    const rRect = (x, y, w, h, r = 12) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    };
+
+    ctx.fillStyle = '#eff6ff';
+    ctx.fillRect(0, 0, W, H);
+    rRect(24, 20, W - 48, H - 40, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#bfdbfe';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Header banner
+    ctx.save();
+    rRect(24, 20, W - 48, 90, 18);
+    ctx.clip();
+    const grad = ctx.createLinearGradient(24, 20, W - 24, 110);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(0.55, '#1d4ed8');
+    grad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(24, 20, W - 48, 90);
+    ctx.restore();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+    ctx.fillText('SUNNY GROUP — DETAIL HISAB (कैसे खेला)', 54, 68);
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText('छोटी जोड़ी से बड़ी जोड़ी • बाहर हरुफ पहले • पूरा नंबर ब्रेकअप', 54, 94);
+
+    const isH2H = customerType === 'h2h';
+    rRect(W - 350, 42, 296, 38, 10);
+    ctx.fillStyle = isH2H ? '#059669' : '#0284c7';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 15px system-ui, -apple-system, sans-serif';
+    ctx.fillText(isH2H ? '★ HAND TO HAND PAYMENT ★' : '★ MORNING HISAB ★', W - 202, 66);
+
+    // Party info bar
+    rRect(44, 124, W - 88, 72, 12);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText('PARTY / CUSTOMER NAME', 66, 148);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 24px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${partyName || 'Customer'}${partyPhone ? ` (${partyPhone})` : ''}`, 66, 180);
+
+    const [yy, mm, dd] = (dateKey || '').split('-');
+    const dateDisp = yy && mm && dd ? `${dd}/${mm}/${yy}` : dateKey || '';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`DATE: ${dateDisp} • ${rangeLabel || 'DB TO DS'}`, W - 66, 152);
+    const grandSale = playedRows.reduce((s, r) => s + (Number(r.sale) || 0), 0);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`TOTAL SALE: ₹${grandSale.toLocaleString('en-IN')}`, W - 66, 182);
+
+    let y = headerH + 6;
+    if (blocks.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+      ctx.fillText('इस तारीख में कोई गेम नहीं खेली गई', W / 2, y + 48);
+      y += 90;
+    } else {
+      for (const blk of blocks) {
+        rRect(44, y, W - 88, blk.blockH, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Game bar header
+        ctx.save();
+        rRect(44, y, W - 88, 46, 14);
+        ctx.clip();
+        ctx.fillStyle = '#dbeafe';
+        ctx.fillRect(44, y, W - 88, 46);
+        ctx.restore();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#1e3a8a';
+        ctx.font = '900 20px system-ui, -apple-system, sans-serif';
+        ctx.fillText(`${blk.gameName} (${blk.cat})`, 64, y + 30);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 19px system-ui, -apple-system, sans-serif';
+        const resTag = blk.resNum
+          ? `Result: [${String(blk.resNum === 100 ? 0 : blk.resNum).padStart(2, '0')}]${blk.winAmt > 0 ? ` • पास ₹${blk.winAmt.toLocaleString('en-IN')}` : ''}   |   `
+          : '';
+        ctx.fillText(`${resTag}कुल टोटल: ₹${blk.sale.toLocaleString('en-IN')}`, W - 64, y + 30);
+
+        let ly = y + 54;
+        blk.lines.forEach((ln, idx) => {
+          const rowH = Math.max(38, ln.numLines.length * 24 + 14);
+          if (idx % 2 === 1) {
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(46, ly - 4, W - 92, rowH);
+          }
+          // Left badge (rate & count = subtotal)
+          const badgeBg = ln.kind === 'bahar' ? '#fef3c7' : ln.kind === 'ander' ? '#e0e7ff' : '#ecfdf5';
+          const badgeCol = ln.kind === 'bahar' ? '#92400e' : ln.kind === 'ander' ? '#3730a3' : '#065f46';
+          rRect(62, ly + 2, 370, 30, 8);
+          ctx.fillStyle = badgeBg;
+          ctx.fill();
+          ctx.textAlign = 'left';
+          ctx.fillStyle = badgeCol;
+          ctx.font = '900 16px system-ui, -apple-system, sans-serif';
+          ctx.fillText(ln.label, 74, ly + 22);
+
+          // Right numbers list
+          ctx.fillStyle = '#0f172a';
+          ctx.font = numFont;
+          ln.numLines.forEach((txtLine, li) => {
+            ctx.fillText(txtLine, 450, ly + 22 + li * 24);
+          });
+          ly += rowH;
+        });
+
+        y += blk.blockH + 14;
+      }
+    }
+
+    // Footer Total Bar
+    rRect(44, y + 4, W - 88, 62, 12);
+    ctx.fillStyle = '#1e3a8a';
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = '800 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`खेल का पूरा विवरण (${playedRows.length} गेम्स)`, 66, y + 41);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 24px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`GRAND TOTAL: ₹${grandSale.toLocaleString('en-IN')}`, W - 66, y + 43);
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
 function formatGameJodisCopy(cat, items, labelSuffix = '') {
   const gameTitle = (CATEGORY_NAMES[cat] || cat || '').toUpperCase();
   const total = Math.round(
@@ -19551,7 +19873,7 @@ export default function App() {
 
         {/* Customer SUNNY GROUP Bill Image Generator Modal */}
         {billReportModal && (() => {
-          const { cust, partyName, partyPhone, customerType = cust?.isCashPunter ? 'h2h' : 'morning', dateKey, fromCat = 'DB', toCat = 'DS', openingBal, custPaidAmt, wePaidAmt } = billReportModal;
+          const { cust, partyName, partyPhone, customerType = cust?.isCashPunter ? 'h2h' : 'morning', billMode = 'simple', dateKey, fromCat = 'DB', toCat = 'DS', openingBal, custPaidAmt, wePaidAmt } = billReportModal;
           const todayK = getTodayDateKey();
           const custRatePer10 = Number(cust?.ratePer10) || Number(jodiRatePer10) || 950;
           const rateMult = custRatePer10 / 10;
@@ -19588,6 +19910,7 @@ export default function App() {
             );
             let sale = 0;
             let dara = 0;
+            const playedItems = [];
             const resNum = resMap[cat] || 0;
             cBatches.forEach((b) => {
               if (b.batchId && deletedIdsRef.current?.has(b.batchId)) return;
@@ -19595,10 +19918,9 @@ export default function App() {
               const itemsToCount =
                 liveItems && liveItems.length > 0
                   ? liveItems
-                  : dateKey === todayK
-                    ? []
-                    : (b.items || []).filter((it) => !it?.id || !deletedIdsRef.current?.has(it.id));
+                  : (b.items || []).filter((it) => !it?.id || !deletedIdsRef.current?.has(it.id));
               if (itemsToCount.length === 0) return;
+              itemsToCount.forEach((it) => playedItems.push(it));
               sale += itemsToCount.reduce((s, it) => s + (Number(it.amount) || 0), 0);
               if (resNum > 0) {
                 itemsToCount.forEach((it) => {
@@ -19618,25 +19940,37 @@ export default function App() {
               dara,
               winAmt,
               finalAmt,
+              playedItems,
             };
           });
 
-          const imgDataUrl = generateCustomerBillDataUrl({
-            partyName,
-            partyPhone,
-            customerType,
-            dateKey,
-            rangeLabel,
-            openingBal,
-            custPaidAmt,
-            wePaidAmt,
-            ratePer10: custRatePer10,
-            rows: billRows,
-          });
+          const imgDataUrl =
+            billMode === 'detail'
+              ? generateDetailedGameBillDataUrl({
+                  partyName,
+                  partyPhone,
+                  customerType,
+                  dateKey,
+                  rangeLabel,
+                  rows: billRows,
+                })
+              : generateCustomerBillDataUrl({
+                  partyName,
+                  partyPhone,
+                  customerType,
+                  dateKey,
+                  rangeLabel,
+                  openingBal,
+                  custPaidAmt,
+                  wePaidAmt,
+                  ratePer10: custRatePer10,
+                  rows: billRows,
+                });
 
           const saveBillToGallery = () => {
             if (!imgDataUrl) return;
-            const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${dateKey}.png`;
+            const suffix = billMode === 'detail' ? '_Detail' : '';
+            const fileName = `SunnyGroup_${(partyName || 'Bill').replace(/[^a-zA-Z0-9_-]+/g, '_')}_${dateKey}${suffix}.png`;
             if (window.SunnyNativeBridge?.saveImageToGallery) {
               const ok = window.SunnyNativeBridge.saveImageToGallery(imgDataUrl, fileName);
               if (ok) {
@@ -19716,6 +20050,35 @@ export default function App() {
                   >
                     <X size={18} />
                   </button>
+                </div>
+
+                {/* 2 Hisab Mode Switcher: Simple Hisab vs Detail Hisab (कैसे खेला) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  {[
+                    { id: 'simple', label: '📄 1. Simple Hisab' },
+                    { id: 'detail', label: '🧾 2. Detail (कैसे खेला)' },
+                  ].map((bm) => {
+                    const active = billMode === bm.id;
+                    return (
+                      <button
+                        key={bm.id}
+                        type="button"
+                        onClick={() => setBillReportModal((p) => (p ? { ...p, billMode: bm.id } : null))}
+                        style={{
+                          background: active ? '#1d4ed8' : t.inputBg,
+                          border: `1.5px solid ${active ? '#3b82f6' : t.cardBorder}`,
+                          color: active ? '#ffffff' : t.textPrimary,
+                          borderRadius: '9px',
+                          padding: '8px 6px',
+                          fontSize: '11.5px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {bm.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Editable Name, Phone, Opening Balance & Scope */}
