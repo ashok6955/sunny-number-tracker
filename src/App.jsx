@@ -3707,13 +3707,14 @@ export default function App() {
       for (const [pid, info] of peersRef.current.entries()) {
         if (pid === 'firebase-rtdb') continue;
         const ts = typeof info === 'number' ? info : (info?.ts || 0);
-        if (pid !== deviceId && now - ts < 180000) active++;
+        const isOnline = now - ts < 65000;
+        if (pid !== deviceId && isOnline) active++;
         if (pid !== deviceId) {
           list.push({
             id: pid,
             name: (typeof info === 'object' ? info?.name : '') || pid,
             ts,
-            online: now - ts < 180000,
+            online: isOnline,
             entriesCount: typeof info === 'object' ? info?.entriesCount : undefined,
           });
         }
@@ -3847,8 +3848,12 @@ export default function App() {
     syncFromFirebase(true);
     sendPresenceBeat();
     const presenceTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') sendPresenceBeat();
-    }, 45000);
+      sendPresenceBeat();
+      updatePresencePeers({});
+    }, 25000);
+    const presencePruneTimer = setInterval(() => {
+      updatePresencePeers({});
+    }, 15000);
 
     const unsub = fbSubscribeRoom(cleanSyncTopic, (_kind, path, data) => {
       if (cancelled || data === undefined) return;
@@ -3938,6 +3943,7 @@ export default function App() {
     return () => {
       cancelled = true;
       clearInterval(presenceTimer);
+      clearInterval(presencePruneTimer);
       unsub();
       document.removeEventListener('visibilitychange', onResumeFb);
       window.removeEventListener('focus', onResumeFb);
