@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v10';
+const PARSER_VERSION = 'v11';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -999,7 +999,7 @@ function tryParseCrossingLine(line) {
     /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz|crocing|corsing|corssing|crosing|crossing)\b\s*[.=*:\s]*(\d+(?:\.\d+)?)/i
   );
   const beforeIntoAmt = normLine.match(
-    /(?:^|[\s.,\-=*\/])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|rs\.?|inr|rupe)\b/i
+    /(?:^|[\s.,\-=*\/_])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|rs\.?|inr|rupe)\b/i
   );
 
   if (parenAmt) {
@@ -1129,19 +1129,21 @@ function analyzeWhatsAppText(raw) {
       i++;
     }
 
-    // Normalize ",,,,,,,,5" (3+ commas before amount) -> " into 5", and "inti" -> "into"
+    // Normalize ",,,,,,,,5" (3+ commas before amount) -> " into 5", and common "into" typos ("inti", "jnyi", "inyi", "onto")
     line = line
       .replace(/,{3,}\s*(\d+(?:\.\d+)?)\b/g, ' into $1')
-      .replace(/\binti\b/gi, 'into');
+      .replace(/(?:\b|(?<=\d))(?:inti|jnyi|inyi|onto)\b/gi, ' into ')
+      .replace(/(\(\s*\d+(?:\.\d+)?\s*(?:rs\.?|inr)?\s*\)|into\s+\d+(?:\.\d+)?)\s*=+\s*\d+(?:\.\d+)?(?=[.\s]+\d)/gi, '$1 ');
 
     // Split multiple inline "nums=amt into [jc]" segments on a single line (e.g. "14679=10into jc 17.71=50into 38.83.33.88=10into")
     if (
       /(?:into|intu|ento|int0|nto|inti)\b.*?\d.*?(?:into|intu|ento|int0|nto|inti)\b/i.test(line) &&
       !/\(\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)/i.test(line)
     ) {
-      const segs = line.match(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi);
+      const segRe = /[\d.,\-/*]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:palt|palat|plt)\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)?)?(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi;
+      const segs = line.match(segRe);
       if (segs && segs.length >= 2) {
-        const rest = line.replace(/[\d.,\-/]+\s*=?\s*\d+(?:\.\d+)?\s*(?:into|intu|ento|int0|nto|inti)(?:\s*(?:jc|j\.c|crossing|crocing|cwj|cwz|ab|[ab]))?/gi, '').trim();
+        const rest = line.replace(segRe, '').trim();
         line = segs[0];
         for (let si = segs.length - 1; si >= 1; si--) {
           lines.splice(i + 1, 0, segs[si]);
@@ -1193,7 +1195,8 @@ function analyzeWhatsAppText(raw) {
       /last\s*time|powered\s*by/i.test(line) ||
       /^\s*https?:\/\/\S+\s*$/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
-      /^(?:@?[\u2066-\u2069\u200e\u200f]*)(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()@\u2066-\u2069\u200e\u200f]/g, ''))
+      (!/^\d{2}(?:\s+\d{2}){4}$/.test(line) &&
+        /^(?:@?[\u2066-\u2069\u200e\u200f]*)(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()@\u2066-\u2069\u200e\u200f]/g, '')))
     ) {
       continue;
     }
@@ -1262,29 +1265,33 @@ function analyzeWhatsAppText(raw) {
       .replace(/\bint\b/gi, 'into')
       .replace(/\binto\s*(\d+(?:\.\d+)?)\s*(?:plt|pl|palt|palat)\s*(\d+(?:\.\d+)?)\b/gi, 'into $1 plt $2')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\)\s*(?:plt|pl|palt|palat)\s*\(\s*(\d+(?:\.\d+)?)\s*\)/gi, ' into $1 plt $2')
-      .replace(/~+/g, ' ')
+      .replace(/~+|_+$/g, ' ')
+      .replace(/_{2,}(?=[a-zA-Z])/g, ' ')
       .replace(/(?<=\d)\s*\|\s*(?=\d)/g, ' ')
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
-        /\b(?:gb|gl|gli|galli|gali|ds+|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
+        /\b(?:gb|gl|gli|galli|gali|ds+|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|shri\.?\s*ganes[h]?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
-        /(?<=\d)(?:gb|gl|gli|galli|gali|ds+|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
+        /(?<=\d)(?:gb|gl|gli|galli|gali|ds+|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|shri\.?\s*ganes[h]?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
         ' '
       )
       .replace(/^[,.\]\s=+/]+/, '')
       .replace(
-        /^(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
+        /^(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|shri\.?\s*ganes[h]?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)(?=\d)/i,
         ''
       )
       .replace(/["'!]/g, ' ')
+      .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
+      .replace(/(\d+(?:\.\d+)?)\s+(?:into|intu|ento|intoo)\s*$/i, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
       .replace(/=(\d+(?:\.\d+)?)\s*into\b/gi, ' into $1')
       .replace(/^[,.\]\s=+/]+/, '')
+      .replace(/[.,_\s]+$/, '')
       .trim();
     if (!line) continue;
 
@@ -1324,8 +1331,8 @@ function analyzeWhatsAppText(raw) {
       }
     }
 
-    if (/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i.test(line)) {
-      const segs = line.split(/(?<=\bplt\s+\d+(?:\.\d+)?|\))\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
+    if (/(?<=(?:\b(?:plt|palt|palat)\s+\d+(?:\.\d+)?(?:\s*(?:into|intu|rs))?|\)))\s+(?=\d)/i.test(line)) {
+      const segs = line.split(/(?<=(?:\b(?:plt|palt|palat)\s+\d+(?:\.\d+)?(?:\s*(?:into|intu|rs))?|\)))\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
       if (segs.length > 1) {
         lines.splice(i, 1, ...segs);
         i--;
@@ -1503,6 +1510,15 @@ function analyzeWhatsAppText(raw) {
         i++;
       }
     }
+    // Split "91.200 53.20 20.20 111.30" when mixed jodi.amt and repeated-digit haruf.amt tokens appear on one line
+    if (/^\s*(?:\d{2,3}\.\d+\s+){1,}\d{2,3}\.\d+\s*$/.test(line) && /\b(\d)\1{2,}\.\d+/.test(line)) {
+      const dotPairParts = line.trim().split(/\s+/);
+      if (dotPairParts.length >= 2) {
+        lines.splice(i, 1, ...dotPairParts);
+        i--;
+        continue;
+      }
+    }
     // Also split multi-side Haruf on the same line (e.g. "A /111/100    B. /111/100")
     const multiHarufParts = line.split(/(?=(?:^|\s)[AB]\s*[./]\s*\d+)/i).map((s) => s.trim()).filter(Boolean);
     const harufPartsToTry = multiHarufParts.length > 1 ? multiHarufParts : [line];
@@ -1607,7 +1623,15 @@ function analyzeWhatsAppText(raw) {
     // 2. Clean common noise words & currency symbols
     line = line.replace(/\s*(\d*)\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' $1 into $2').trim();
 
-    if (pendingNumbers.length >= 2 && /^[\d\s._,\-]+$/.test(line)) {
+    const isMultiDotJodi = /^\d{2}(?:\.\d{2}){2,}[.,\s]*$/.test(line);
+    const isZeroPaddedJodiLine = /\b0\d\b/.test(line) && /^\d{2}(?:[.,\s]+\d{2})+[.,\s]*$/.test(line);
+    const hasUpcomingAmtAfter = lines.slice(i + 1).some((l) => {
+      const lt = l.trim();
+      if (!lt) return false;
+      if (/^(?:total|tot|tol|ttl|tt|t|gt|टोटल|कुल)\b/i.test(lt)) return false;
+      return /(?:in\s*to|intu|ento|intoo|nitu|inti|jnyi|inyi|onto|rupe|rupay|rs|@|plt|palat)\b|\(\s*\d+/i.test(lt);
+    });
+    if (pendingNumbers.length >= 2 && !isMultiDotJodi && !isZeroPaddedJodiLine && !hasUpcomingAmtAfter && /^[\d\s._,\-]+$/.test(line)) {
       const amtTokens = line.split(/[\s._,\-]+/).filter(Boolean).map(Number);
       if (amtTokens.length === pendingNumbers.length && amtTokens.every((a) => !Number.isNaN(a) && a > 0)) {
         const pairedNums = [...pendingNumbers];
@@ -1758,7 +1782,7 @@ function analyzeWhatsAppText(raw) {
         const lt = l.trim();
         if (!lt) return false;
         if (/^(?:total|tot|tol|ttl|tt|t|gt|टोटल|कुल)\b/i.test(lt)) return false;
-        return /(?:into|intu|ento|intoo|rupe|rupay|rs|@|plt|palat)\b|\(\s*\d+/i.test(lt);
+        return /(?:in\s*to|intu|ento|intoo|rupe|rupay|rs|@|plt|palat)\b|\(\s*\d+/i.test(lt);
       });
     const compactAmts =
       !(isDotOrCommaJodiList && (/\./.test(cleaned) || hasUpcomingAmtLine)) && /^[\d,.\s]+$/.test(cleaned)
@@ -1890,13 +1914,14 @@ function analyzeWhatsAppText(raw) {
       deferToBuffer = true;
     } else if (!/(?:\*\*|#|@|×)/.test(cleaned) && /^[\d\s.,/_+\-\\*=]+$/.test(cleaned) && eqCount !== 1) {
       const candidateNums = extractJodiList(cleaned);
-      // Do not defer a simple single "num * amt" pair (like "05*50") just because a later line has "(20)"
-      const isSingleStarPair = !/\*\s*$/.test(originalLine) && /^\d{1,3}\s*\*\s*\d+(?:\.\d+)?$/.test(cleaned);
+      // Do not defer a simple single "num * amt" or "num - amt" pair (like "05*50" or "21-10")
+      const isSingleStarPair = !/\*\s*$/.test(originalLine) && /^\d{1,3}\s*[*=:\-]\s*\d+(?:\.\d+)?$/.test(cleaned);
       if (candidateNums.length >= 2 && !isSingleStarPair) {
         for (let k = i + 1; k < lines.length; k++) {
           const nxt = lines[k].trim();
           if (!nxt) continue;
           if (/^(?:total|tot|tol|ttl|tt|t|gt|टोटल|कुल)\b/i.test(nxt)) break;
+          if (/\b(?:crossing|crosing|crocing|corsing|corssing|cross|jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz)\b/i.test(nxt)) break;
           if (/(?:into|intu|ento|intoo|nitu|int|in|rs|r)\s*[.=*:\s,(]*\d+|\d+\s*(?:into|intu|ento|intoo|nitu|int)|#\s*\d+|\(\s*@?\s*\d+\s*(?:into|in|rs)?\s*(?:\)|$)/i.test(nxt)) {
             deferToBuffer = true;
             break;
@@ -2014,7 +2039,7 @@ function extractDeclaredTotal(raw) {
   if (!raw) return null;
   const matches = [
     ...raw.matchAll(
-      /(?:टोटल|कुल|grand\s*total|\bgt\b|total|tot|ttl|sum|\bto\.|\bt)\s*[-:=*>₹.\s]*(\d+(?:\.\d+)?)/gi
+      /(?:टोटल|कुल|grand\s*total|\bgt\b|total|tot|ttl|sum|\bto\.|\bt)\s*[-:=*>₹.,\s]*(\d+(?:\.\d+)?)/gi
     ),
   ];
   if (matches.length === 0) return null;
@@ -2036,6 +2061,14 @@ function extractDeclaredTotal(raw) {
 
 function parseWhatsAppText(raw) {
   return analyzeWhatsAppText(raw).results;
+}
+
+function isPatternFixedNow(rawLine) {
+  if (!rawLine || !rawLine.trim()) return false;
+  const parsed = analyzeWhatsAppText(rawLine);
+  const tot = Math.round(parsed.results.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  const decl = extractDeclaredTotal(rawLine);
+  return parsed.results.length > 0 && parsed.failed.length === 0 && (decl === null || Math.abs(tot - decl) < 0.01);
 }
 
 const THEMES = {
@@ -2598,7 +2631,8 @@ export default function App() {
         return [];
       }
       const raw = localStorage.getItem('sunny_tracker_failed_patterns_v1');
-      return raw ? JSON.parse(raw) : [];
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list.filter((fp) => !isPatternFixedNow(fp?.rawLine || '')) : [];
     } catch {
       return [];
     }
@@ -5114,9 +5148,9 @@ export default function App() {
         setFailedPatterns((prev) => {
           const byId = new Map(prev.map((x) => [x.id, x]));
           for (const r of remoteList) {
-            if (!byId.has(r.id)) byId.set(r.id, r);
+            if (!byId.has(r.id) && !isPatternFixedNow(r.rawLine || '')) byId.set(r.id, r);
           }
-          return [...byId.values()].slice(0, 200);
+          return [...byId.values()].filter((fp) => !isPatternFixedNow(fp?.rawLine || '')).slice(0, 200);
         });
       }
       if (showNotice) {
