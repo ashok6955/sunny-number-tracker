@@ -263,7 +263,7 @@ public class MainActivity extends BridgeActivity {
                 // Prevent auto-paste from re-triggering on text we just copied ourselves
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                         .putString(KEY_LAST_CLIP, text.trim())
-                        .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis() + 3000L)
+                        .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis())
                         .apply();
                 return true;
             } catch (Exception e) {
@@ -802,7 +802,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setBackgroundColor(0xFF0F172A);
         if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(0xFF0F172A);
             getBridge().getWebView().addJavascriptInterface(new SunnyNativeBridge(), "SunnyNativeBridge");
         }
         IntentFilter filter = new IntentFilter(ACTION_CLIP_COPIED);
@@ -1049,8 +1051,9 @@ public class MainActivity extends BridgeActivity {
                 SharedPreferences.Editor ed = prefs.edit().putString(KEY_LAST_CLIP, text);
                 if (finalClipTime > 0L) ed.putLong(KEY_LAST_CLIP_TIME, finalClipTime);
                 ed.apply();
-            } else if (force) {
+            } else if (value == null || !value.contains("LOCKED")) {
                 storePendingClip(text);
+                webView.postDelayed(this::deliverPendingClipToWeb, 450L);
             }
         });
     }
