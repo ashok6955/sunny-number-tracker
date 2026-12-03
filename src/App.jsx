@@ -2371,14 +2371,14 @@ export default function App() {
         if (rawRes.length !== 2) continue;
         const resNum = normalizeJodiNumber(rawRes);
         const sale = entries.reduce(
-          (s, e) => (e.category === cat ? s + (Number(e.amount) || 0) : s),
+          (s, e) => (e.category === cat && entryMatchesBoxFilter(e, 'all') ? s + (Number(e.amount) || 0) : s),
           0
         );
         const k = `${todayKey}_${cat}`;
         const ex = byDayCat.get(k);
-        if (sale <= 0 && !ex) continue;
+        if (sale <= 0) continue; // Never overwrite saved plHistory with 0 after game entries are cleared!
         const betOnRes = entries.reduce(
-          (s, e) => (e.category === cat && e.number === resNum ? s + (Number(e.amount) || 0) : s),
+          (s, e) => (e.category === cat && e.number === resNum && entryMatchesBoxFilter(e, 'all') ? s + (Number(e.amount) || 0) : s),
           0
         );
         const payout = Math.round(betOnRes * rateMult);
@@ -14687,7 +14687,12 @@ export default function App() {
                     }
                     if (clean.length !== 2) return;
                     const resNum = normalizeJodiNumber(clean);
-                    const gBatches = customerBatches.filter((b) => b.dateKey === targetDateKey && b.category === cat);
+                    const gBatches = customerBatches.filter(
+                      (b) =>
+                        b.dateKey === targetDateKey &&
+                        b.category === cat &&
+                        !(b.customerId && cashCustIdSet.has(b.customerId) && !b.forceMorningBatch)
+                    );
                     const batchSale = gBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
                     const liveSale = targetDateKey === todayKey ? (Number(mainCategoryTotals?.[cat]) || 0) : 0;
                     const finalSale = Math.max(batchSale, liveSale);
@@ -14695,7 +14700,7 @@ export default function App() {
                     let gBet = 0;
                     if (targetDateKey === todayKey && liveSale >= batchSale) {
                       gBet = entries.reduce(
-                        (s, e) => (e.category === cat && e.number === resNum ? s + (Number(e.amount) || 0) : s),
+                        (s, e) => (e.category === cat && e.number === resNum && entryMatchesBoxFilter(e, 'all') ? s + (Number(e.amount) || 0) : s),
                         0
                       );
                       gPayout = Math.round(gBet * rateMult);
@@ -14715,7 +14720,7 @@ export default function App() {
                     const jantriMap = {};
                     if (targetDateKey === todayKey && liveSale >= batchSale) {
                       entries.forEach((e) => {
-                        if (e.category === cat && Number(e.amount) > 0) {
+                        if (e.category === cat && Number(e.amount) > 0 && entryMatchesBoxFilter(e, 'all')) {
                           const nk = String(e.number).padStart(2, '0');
                           jantriMap[nk] = (jantriMap[nk] || 0) + Number(e.amount);
                         }
@@ -15236,14 +15241,17 @@ export default function App() {
                     const hasLiveResult = isPlToday && rawRes.length === 2;
                     const liveResNum = hasLiveResult ? normalizeJodiNumber(rawRes) : '';
                     const dayCatBatches = customerBatches.filter(
-                      (b) => b.dateKey === activePlDateKey && b.category === cat
+                      (b) =>
+                        b.dateKey === activePlDateKey &&
+                        b.category === cat &&
+                        !(b.customerId && cashCustIdSet.has(b.customerId) && !b.forceMorningBatch)
                     );
                     const batchSale = dayCatBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
                     const liveSale = isPlToday ? (Number(mainCategoryTotals?.[cat]) || 0) : batchSale;
                     const liveBetOnRes = hasLiveResult
                       ? entries.reduce(
                           (sum, e) =>
-                            e.category === cat && e.number === liveResNum
+                            e.category === cat && e.number === liveResNum && entryMatchesBoxFilter(e, 'all')
                               ? sum + (Number(e.amount) || 0)
                               : sum,
                           0
