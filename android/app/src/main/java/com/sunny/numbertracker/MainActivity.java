@@ -105,7 +105,7 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             } catch (Exception ignored) {}
-            ed.apply();
+            ed.commit();
         }
 
         @JavascriptInterface
@@ -420,14 +420,24 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void publishMqttNative(String topic, String payload, boolean retain) {
             if (topic == null || topic.trim().isEmpty() || payload == null) return;
-            try {
-                Intent svc = new Intent(MainActivity.this, SunnySyncService.class);
-                svc.setAction(SunnySyncService.ACTION_PUBLISH);
-                svc.putExtra("pub_topic", topic.trim());
-                svc.putExtra("pub_payload", payload);
-                svc.putExtra("pub_retain", retain);
-                startService(svc);
-            } catch (Exception ignored) {}
+            new Thread(() -> {
+                try {
+                    Intent svc = new Intent(MainActivity.this, SunnySyncService.class);
+                    svc.setAction(SunnySyncService.ACTION_PUBLISH);
+                    svc.putExtra("pub_topic", topic.trim());
+                    svc.putExtra("pub_retain", retain);
+                    if (payload.length() > 16000) {
+                        String fname = "pub_" + System.currentTimeMillis() + "_" + Math.abs(topic.hashCode()) + ".json";
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), fname), false)) {
+                            fos.write(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                        svc.putExtra("pub_file", fname);
+                    } else {
+                        svc.putExtra("pub_payload", payload);
+                    }
+                    startService(svc);
+                } catch (Exception ignored) {}
+            }).start();
         }
 
         @JavascriptInterface

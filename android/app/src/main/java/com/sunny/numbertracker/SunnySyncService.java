@@ -94,7 +94,13 @@ public class SunnySyncService extends Service {
 
         if (ACTION_PUBLISH.equals(action)) {
             final String pubTopic = intent != null ? intent.getStringExtra("pub_topic") : null;
-            final String pubPayload = intent != null ? intent.getStringExtra("pub_payload") : null;
+            final String pubFile = intent != null ? intent.getStringExtra("pub_file") : null;
+            String rawPubPayload = intent != null ? intent.getStringExtra("pub_payload") : null;
+            if ((rawPubPayload == null || rawPubPayload.isEmpty()) && pubFile != null && !pubFile.isEmpty()) {
+                rawPubPayload = readCacheFile(pubFile);
+                try { new java.io.File(getFilesDir(), pubFile).delete(); } catch (Exception ignored) {}
+            }
+            final String pubPayload = rawPubPayload;
             final boolean pubRetain = intent != null && intent.getBooleanExtra("pub_retain", false);
             if (pubTopic != null && !pubTopic.isEmpty() && pubPayload != null) {
                 new Thread(() -> {

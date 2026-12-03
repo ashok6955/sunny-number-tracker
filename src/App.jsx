@@ -959,7 +959,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
 function tryParseCrossingLine(line) {
   if (!/\d/.test(line)) return null;
   const isJodaCut = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|jodi\s*(?:nahi|nhi|na|not)(?:\s*hai)?|joda\s*(?:nahi|nhi|na|not)(?:\s*hai)?)\b/i.test(line);
-  const hasExplicitCrossing = /\b(?:cwj|cwz|wj|crocing|corsing|corssing|crosing|crossing)\b/i.test(line);
+  const hasExplicitCrossing = /\b(?:cwj|cwz|wj|crocing|corsing|corssing|crosing|crossing|with\s*jod[ai]|joda\s*sahit)\b/i.test(line);
   const hasHarufHint =
     /\b(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
@@ -1252,7 +1252,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/[,\s=]+(?:टोटल|कुल|grand\s*total|total(?:\s+amount)?|tolla)\s*$/gi, ' ')
       .replace(/^\s*(?:https?:\/\/\S+|t\d+(?:gl|gb|ds|fd|sg|db)|\*?total\s*rs\s*=\s*\d+\*?|\d+\s*tt)\s*$/i, '')
       .replace(/\s+\bt\s*\d+(?:\.\d+)?\s*(?=(?:gb|gl|gali|fd|fb|ds|sg|db|gzb|gz)?\s*$)/i, ' ')
-      .replace(/(=\s*\d+(?:\.\d+)?)\s*\/\/\s*\d+(?:\.\d+)?(?=\s*(?:plt|pl|palt|palat|\*|$))/gi, '$1')
+      .replace(/(=\s*\d+(?:\.\d+)?)\s*\/\/\s*\d+(?:\.\d+)?(?=\s*(?:plt|pl|palt|palat|with\s*jod|jc|crossing|\*|$))/gi, '$1')
       .replace(/[.\s]*\btt\s*\d+\b.*$/gi, ' ')
       .replace(
         /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
@@ -1670,7 +1670,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/\s*\brs\s*=\s*\d+(?:\.\d+)?\s*$/i, '')
       .replace(/^(.+\))\s*(?:[a-z]{1,5}\s+)?(?:rs\.?|inr)\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Strip trailing "=lineTotal" when an amount operator (into/@/*/paren) already precedes it (e.g. "17 71 into 50=100", "(83 38)*15=60", "94*@50=50")
-      .replace(/^(.+?(?:into|intu|ento|intoo|in|@|\*|\))\s*[.=*:\s]*\d+(?:\.\d+)?)\s*=\s*\d+(?:\.\d+)?\s*$/i, '$1')
+      .replace(/^(.+?(?:into|intu|ento|intoo|in|rs\.?|inr|@|\*|\))\s*[.=*:\s]*\d+(?:\.\d+)?)\s*=\s*\d+(?:\.\d+)?\s*$/i, '$1')
       // Normalize "(nums)*amt" into "nums into amt"
       .replace(/^\(([\d\s.,/_+\-\\*]+)\)\s*\*\s*(\d+(?:\.\d+)?)\s*$/, '$1 into $2')
       // Strip orphan trailing "into" with no amount after it (e.g. "39.93.49.94..into")
