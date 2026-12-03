@@ -33,6 +33,7 @@ public class SunnySyncService extends Service {
     public static final String ACTION_STOP = "com.sunny.numbertracker.SYNC_STOP";
     public static final String ACTION_UPDATE_STATS = "com.sunny.numbertracker.UPDATE_STATS";
     public static final String ACTION_SYNC_RECEIVED = "com.sunny.numbertracker.SYNC_DATA_RECEIVED";
+    public static final String ACTION_PUBLISH = "com.sunny.numbertracker.MQTT_PUBLISH";
 
     private static final String MQTT_HOST = "broker.emqx.io";
     private static final int MQTT_PORT = 1883;
@@ -86,6 +87,41 @@ public class SunnySyncService extends Service {
                 Intent b = new Intent("com.sunny.numbertracker.LIVE_STATS");
                 b.putExtra("summary", summary.trim());
                 sendBroadcast(b);
+            }
+            return START_STICKY;
+        }
+
+        if (ACTION_PUBLISH.equals(action)) {
+            final String pubTopic = intent != null ? intent.getStringExtra("pub_topic") : null;
+            final String pubPayload = intent != null ? intent.getStringExtra("pub_payload") : null;
+            final boolean pubRetain = intent != null && intent.getBooleanExtra("pub_retain", false);
+            if (pubTopic != null && !pubTopic.isEmpty() && pubPayload != null) {
+                new Thread(() -> {
+                    try {
+                        Socket s = activeSocket;
+                        if (s != null && s.isConnected() && !s.isClosed()) {
+                            synchronized (s) {
+                                OutputStream os = s.getOutputStream();
+                                os.write(buildMqttPublishPacket(pubTopic, pubPayload, pubRetain));
+                                os.flush();
+                            }
+                            return;
+                        }
+                        // Fallback short-lived TCP publish if background socket is reconnecting
+                        try (Socket tmp = new Socket()) {
+                            tmp.connect(new InetSocketAddress(MQTT_HOST, MQTT_PORT), 6000);
+                            tmp.setSoTimeout(6000);
+                            OutputStream os = tmp.getOutputStream();
+                            InputStream is = tmp.getInputStream();
+                            os.write(buildMqttConnectPacket("sunny_pub_" + (System.currentTimeMillis() % 100000)));
+                            os.flush();
+                            if (readMqttPacketType(is) == 2) {
+                                os.write(buildMqttPublishPacket(pubTopic, pubPayload, pubRetain));
+                                os.flush();
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }).start();
             }
             return START_STICKY;
         }

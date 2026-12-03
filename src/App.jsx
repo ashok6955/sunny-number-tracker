@@ -637,7 +637,7 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
 function tryParseCrossingLine(line) {
   if (!/\d/.test(line)) return null;
   const isJodaCut = /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut)\b/i.test(line);
-  const hasExplicitCrossing = /\b(?:cwj|cwz|crocing|crossing)\b/i.test(line);
+  const hasExplicitCrossing = /\b(?:cwj|cwz|wj|crocing|crossing)\b/i.test(line);
   const hasHarufHint =
     /\b(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
@@ -894,7 +894,7 @@ function analyzeWhatsAppText(raw) {
         line
       ) ||
       /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
-      /^(?:db|sb|sg|s\.g|fd|fb|f\.b|f\.d|gb|gzb|gz|gl|gali|ds|desawar|disawar)\s*[-:=.]*\s*\d+(?:\.\d+)?\s*(?:₹|rs\.?|inr|\/-)?\s*$/i.test(
+      /^(?:db|sb|sg|s\.g|fd|fb|f\.b|f\.d|gb|gzb|gz|gl|gali|ds|desawar|disawar)\s*[-:=.(\s]*\d+(?:\.\d+)?\s*(?:₹|rs\.?|inr|\/-|\))*\s*$/i.test(
         line
       ) ||
       /^#[a-z]+\s*\d+\s*$/i.test(line) ||
@@ -2204,8 +2204,8 @@ export default function App() {
   const [toolsView, setToolsView] = useState(null); // null | 'menu' | 'moti_jodi' | 'share_image' | 'failed_patterns'
   const [failedPatterns, setFailedPatterns] = useState(() => {
     try {
-      if (!localStorage.getItem('sunny_failed_cleared_v14')) {
-        localStorage.setItem('sunny_failed_cleared_v14', '1');
+      if (!localStorage.getItem('sunny_failed_cleared_v15')) {
+        localStorage.setItem('sunny_failed_cleared_v15', '1');
         localStorage.removeItem('sunny_tracker_failed_patterns_v1');
         return [];
       }
@@ -3916,19 +3916,20 @@ export default function App() {
     if (!syncEnabled || !cleanSyncTopic) return;
     const now = Date.now();
     lastCatSyncAtRef.current = now;
+    const catPayload = JSON.stringify({
+      type: 'SUNNY_CAT_V1',
+      senderId: deviceId,
+      category: cat,
+      isLocked: locked,
+      sentAt: now,
+    });
+    // Always publish via native 24/7 TCP socket so dead/idle WebView WebSockets never drop a tab switch
+    try {
+      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/category`, catPayload, true);
+    } catch {}
     if (mqttClientRef.current && mqttClientRef.current.connected) {
       pendingCatPushRef.current = null;
-      mqttClientRef.current.publish(
-        `${cleanSyncTopic}/category`,
-        JSON.stringify({
-          type: 'SUNNY_CAT_V1',
-          senderId: deviceId,
-          category: cat,
-          isLocked: locked,
-          sentAt: now,
-        }),
-        { retain: true, qos: 1 }
-      );
+      mqttClientRef.current.publish(`${cleanSyncTopic}/category`, catPayload, { retain: true, qos: 1 });
       setTimeout(() => pushSyncSnapshot(entriesRef.current), 120);
     } else {
       pendingCatPushRef.current = { category: cat, isLocked: locked, sentAt: now };

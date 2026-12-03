@@ -413,6 +413,19 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void publishMqttNative(String topic, String payload, boolean retain) {
+            if (topic == null || topic.trim().isEmpty() || payload == null) return;
+            try {
+                Intent svc = new Intent(MainActivity.this, SunnySyncService.class);
+                svc.setAction(SunnySyncService.ACTION_PUBLISH);
+                svc.putExtra("pub_topic", topic.trim());
+                svc.putExtra("pub_payload", payload);
+                svc.putExtra("pub_retain", retain);
+                startService(svc);
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public void updateLiveNotificationStats(String summary) {
             if (summary == null || summary.trim().isEmpty()) return;
             String clean = summary.trim();
