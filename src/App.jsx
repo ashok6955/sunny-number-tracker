@@ -3602,6 +3602,9 @@ export default function App() {
           cashCutoffTimes: meta.cashCutoffTimes,
           cashCutoffUpdatedAt: meta.cashCutoffUpdatedAt,
         });
+        if (meta.activeCategoryState && meta.activeCategoryState.type === 'SUNNY_CAT_V1') {
+          mergeRemoteSyncPayloadRef.current?.(meta.activeCategoryState);
+        }
       }
       if (syncEnabled) setSyncStatus('live');
       if (showNotice) showToast('🔄 Firebase Live Sync Complete ✓');
@@ -3678,6 +3681,9 @@ export default function App() {
         cashCutoffTimes: meta.cashCutoffTimes,
         cashCutoffUpdatedAt: meta.cashCutoffUpdatedAt,
       });
+      if (meta.activeCategoryState && meta.activeCategoryState.type === 'SUNNY_CAT_V1') {
+        mergeRemoteSyncPayloadRef.current?.(meta.activeCategoryState);
+      }
 
       if (allowSeedMissing) {
         const missingEntries = {};
@@ -4282,24 +4288,15 @@ export default function App() {
     if (!syncEnabled || !cleanSyncTopic) return;
     const now = Date.now();
     lastCatSyncAtRef.current = now;
-    const catPayload = JSON.stringify({
-      type: 'SUNNY_CAT_V1',
-      senderId: deviceId,
-      category: cat,
-      isLocked: locked,
-      sentAt: now,
+    fbPatch(cleanSyncTopic, 'meta', {
+      activeCategoryState: {
+        type: 'SUNNY_CAT_V1',
+        senderId: deviceId,
+        category: cat,
+        isLocked: locked,
+        sentAt: now,
+      },
     });
-    // Always publish via native 24/7 TCP socket so dead/idle WebView WebSockets never drop a tab switch
-    try {
-      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/category`, catPayload, true);
-    } catch {}
-    if (mqttClientRef.current && mqttClientRef.current.connected) {
-      pendingCatPushRef.current = null;
-      mqttClientRef.current.publish(`${cleanSyncTopic}/category`, catPayload, { retain: true, qos: 1 });
-      setTimeout(() => pushSyncSnapshot(entriesRef.current), 120);
-    } else {
-      pendingCatPushRef.current = { category: cat, isLocked: locked, sentAt: now };
-    }
   };
 
   const lastLiveSummaryRef = useRef('');
