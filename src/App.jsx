@@ -10252,6 +10252,86 @@ export default function App() {
                     </div>
                   )}
 
+                  {window.SunnyNativeBridge?.getBackupHistory && (
+                    <div
+                      style={{
+                        background: t.inputBg,
+                        border: `1px solid ${t.cardBorder}`,
+                        borderRadius: '11px',
+                        padding: '10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 900, color: '#38bdf8' }}>
+                          📋 Backup History (कब और कितना KB अपलोड हुआ)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={refreshBackupHistory}
+                          style={{
+                            background: t.cardBg,
+                            border: `1px solid ${t.cardBorder}`,
+                            color: t.textSecondary,
+                            borderRadius: '6px',
+                            padding: '3px 8px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ↻ Refresh
+                        </button>
+                      </div>
+                      <div style={{ fontSize: '10px', color: t.textSecondary, lineHeight: 1.4 }}>
+                        नया बैकअप अपलोड होते ही पिछली फाइल (`sunny-khata-backup.json`) अपने आप Drive/OneDrive से डिलीट/रिप्लेस हो जाती है — सिर्फ लेटेस्ट 1 फाइल ही सेव रहती है।
+                      </div>
+                      {backupHistory.length === 0 ? (
+                        <div style={{ fontSize: '11px', color: t.textMuted, padding: '4px 0' }}>
+                          अभी तक कोई बैकअप रिकॉर्ड नहीं है। ऊपर "Backup Now" दबाकर चेक करें।
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '180px', overflowY: 'auto' }}>
+                          {backupHistory.slice(0, 15).map((bh, idx) => {
+                            const ok = bh.status === 'Success';
+                            return (
+                              <div
+                                key={`cb-${bh.ts}_${idx}`}
+                                style={{
+                                  background: t.cardBg,
+                                  border: `1px solid ${ok ? 'rgba(16, 185, 129, 0.4)' : 'rgba(244, 63, 94, 0.45)'}`,
+                                  borderRadius: '8px',
+                                  padding: '6px 9px',
+                                  fontSize: '10.5px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontWeight: 800, color: ok ? '#34d399' : '#fb7185' }}>
+                                    {ok ? '✅' : '❌'} {bh.target} • {bh.status} ({bh.trigger})
+                                  </div>
+                                  {bh.detail && (
+                                    <div style={{ fontSize: '9.5px', color: t.textSecondary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {bh.detail}
+                                    </div>
+                                  )}
+                                </div>
+                                <span style={{ fontSize: '9.5px', color: t.textMuted, fontWeight: 700, flexShrink: 0 }}>
+                                  {bh.timeStr || ''}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
                     <button
                       onClick={() => {
