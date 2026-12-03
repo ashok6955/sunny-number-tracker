@@ -336,7 +336,7 @@ public class SunnySyncService extends Service {
                     try {
                         java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
                         // Always append queued deltas/snapshots until WebView consumes them, rotating only if file grows >450KB
-                        boolean append = !outFile.exists() || outFile.length() < 450000L;
+                        boolean append = !outFile.exists() || outFile.length() < 180000L;
                         String singleLine = msg.replace('\n', ' ').replace('\r', ' ') + "\n";
                         try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, append)) {
                             fos.write(singleLine.getBytes(StandardCharsets.UTF_8));

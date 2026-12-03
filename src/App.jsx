@@ -3632,21 +3632,37 @@ export default function App() {
     window.receiveSunnySyncPayload = (rawPayload) => {
       try {
         const lines = String(rawPayload || '').split('\n').filter((l) => l.trim().startsWith('{'));
-        let anyMerged = false;
+        if (lines.length === 0) return 'OK';
+        // Deduplicate queued background messages: keep only the latest SYNC/KHATA/CAT snapshot + DELTAs
+        let latestSync = null;
+        let latestKhata = null;
+        let latestCat = null;
+        const deltas = [];
         for (const line of lines) {
           try {
-            const payload = JSON.parse(line);
-            if (mergeRemoteSyncPayloadRef.current?.(payload)) {
-              anyMerged = true;
-            }
-          } catch {
-            // ignore bad line
+            const p = JSON.parse(line);
+            if (!p || !p.type) continue;
+            if (p.type === 'SUNNY_SYNC_V1') latestSync = p;
+            else if (p.type === 'SUNNY_KHATA_V1') latestKhata = p;
+            else if (p.type === 'SUNNY_CAT_V1') latestCat = p;
+            else deltas.push(p);
+          } catch {}
+        }
+        const toMerge = [];
+        if (latestSync) toMerge.push(latestSync);
+        if (latestKhata) toMerge.push(latestKhata);
+        if (latestCat) toMerge.push(latestCat);
+        toMerge.push(...deltas);
+        setTimeout(() => {
+          let anyMerged = false;
+          for (const p of toMerge) {
+            try {
+              if (mergeRemoteSyncPayloadRef.current?.(p)) anyMerged = true;
+            } catch {}
           }
-        }
-        setSyncStatus('live');
-        if (anyMerged) {
-          showToast('🟢 Background data synced');
-        }
+          setSyncStatus('live');
+          if (anyMerged) showToast('🟢 Background data synced');
+        }, 0);
         return 'OK';
       } catch {
         return 'ERR';

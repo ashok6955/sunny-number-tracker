@@ -873,8 +873,8 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().post(() -> {
-                deliverPendingClipToWeb();
+            getBridge().getWebView().post(() -> deliverPendingClipToWeb());
+            getBridge().getWebView().postDelayed(() -> {
                 String fileSync = readPendingSyncFile();
                 if (fileSync != null && !fileSync.isEmpty()) {
                     deliverSyncPayloadToWeb(fileSync);
@@ -884,7 +884,7 @@ public class MainActivity extends BridgeActivity {
                         deliverSyncPayloadToWeb(bgSync);
                     }
                 }
-            });
+            }, 300L);
         }
     }
 
