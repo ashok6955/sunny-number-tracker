@@ -1286,7 +1286,7 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
-      .replace(/(\d+(?:\.\d+)?)\s+(?:into|intu|ento|intoo)\s*$/i, ' into $1')
+      .replace(/(?<=\s)(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b/gi, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
       .replace(/=(\d+(?:\.\d+)?)\s*into\b/gi, ' into $1')
@@ -2375,7 +2375,9 @@ export default function App() {
     const n = Number(localStorage.getItem('sunny_khata_inactive_days_v1') || '3');
     return Number.isFinite(n) && n >= 1 ? n : 3;
   });
-  const [khataTab, setKhataTab] = useState('daily'); // 'daily' | 'new' | 'occasional' | 'pnl' | 'all'
+  const [khataTab, setKhataTab] = useState('all'); // 'all' | 'daily' | 'new' | 'occasional' | 'pnl'
+  const [cashHisabBoxCat, setCashHisabBoxCat] = useState(null);
+  const [cashHisabBoxNum, setCashHisabBoxNum] = useState(null);
   const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
   const [khataPnlGame, setKhataPnlGame] = useState('ALL'); // 'ALL' | 'DB' | 'SG' | 'FB' | 'GB' | 'GL' | 'DS'
   const [aagePassBookTab, setAagePassBookTab] = useState('pass'); // 'pass' | 'main' | 'combined'
@@ -11358,13 +11360,14 @@ export default function App() {
                     });
 
                     const enrichedBatches = batches.map((b) => {
+                      const bDateKey = b.dateKey || (b.createdAt ? getTodayDateKey(b.createdAt) : todayKey);
                       const sale = Number(b.total) || 0;
                       totalSale += sale;
                       if (byCat[b.category]) {
                         byCat[b.category].sale += sale;
                         byCat[b.category].count += 1;
                       }
-                      const resInfo = resultMap.get(`${b.dateKey}_${b.category}`);
+                      const resInfo = resultMap.get(`${bDateKey}_${b.category}`);
                       let payout = 0;
                       let betOnWin = 0;
                       if (resInfo) {
@@ -11383,6 +11386,7 @@ export default function App() {
                       }
                       return {
                         ...b,
+                        dateKey: bDateKey,
                         resNum: resInfo?.resultNum || null,
                         betOnWin,
                         payout,
@@ -11836,6 +11840,21 @@ export default function App() {
                                 >
                                   {tierLabel}
                                 </span>
+                                {cust.isCashPunter && (
+                                  <span
+                                    style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 900,
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      background: 'rgba(245, 158, 11, 0.2)',
+                                      color: themeMode === 'light' ? '#b45309' : '#fbbf24',
+                                      border: '1px solid rgba(245, 158, 11, 0.5)',
+                                    }}
+                                  >
+                                    💵 Cash Punter (आगे भेजा)
+                                  </span>
+                                )}
                               </div>
                               {(disp.subPhone || cust.phone) && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px' }}>
@@ -12063,6 +12082,23 @@ export default function App() {
                             🧾 Bill Image (SUNNY GROUP Report) भेजें
                           </button>
                         </div>
+
+                        {cust.isCashPunter && (
+                          <div
+                            style={{
+                              background: 'rgba(245, 158, 11, 0.12)',
+                              border: '1px solid rgba(245, 158, 11, 0.45)',
+                              borderRadius: '10px',
+                              padding: '8px 10px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: themeMode === 'light' ? '#92400e' : '#fde68a',
+                              lineHeight: 1.4,
+                            }}
+                          >
+                            💵 <strong>Cash Punter हिसाब:</strong> इनका काम आगे भेजा गया है — Profit/Loss Cash के हिसाब से है। ऊपर से <strong>"💵 Cash Punter ✓"</strong> हटाते ही यह वापस Normal हिसाब में आ जाएगा।
+                          </div>
+                        )}
 
                         {/* Customer Lifetime P&L Summary */}
                         {(() => {
@@ -16127,7 +16163,8 @@ export default function App() {
                         });
                         if (activeDateKey === todayKey) {
                           Object.entries(gameResults || {}).forEach(([c, rn]) => {
-                            if (rn) resByCat[c] = Number(rn);
+                            const normRn = normalizeJodiNumber(String(rn ?? '').replace(/\D/g, '').slice(0, 2));
+                            if (normRn) resByCat[c] = normRn;
                           });
                         }
 
@@ -16317,11 +16354,19 @@ export default function App() {
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                               {gameRows.map((gr) => (
-                                <div
+                                <button
                                   key={`cg-${gr.cat}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setCashHisabBoxCat((prev) => (prev === gr.cat ? null : gr.cat));
+                                    setCashHisabBoxNum(gr.resNum || null);
+                                  }}
                                   style={{
-                                    background: t.inputBg,
-                                    border: `1px solid ${gr.sent > 0 ? 'rgba(245, 158, 11, 0.4)' : t.cardBorder}`,
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                    background: cashHisabBoxCat === gr.cat ? 'rgba(245, 158, 11, 0.18)' : t.inputBg,
+                                    border: `1.5px solid ${cashHisabBoxCat === gr.cat ? '#f59e0b' : gr.sent > 0 ? 'rgba(245, 158, 11, 0.4)' : t.cardBorder}`,
                                     borderRadius: '9px',
                                     padding: '7px 10px',
                                     fontSize: '11px',
@@ -16332,7 +16377,7 @@ export default function App() {
                                 >
                                   <div>
                                     <div style={{ fontWeight: 800, color: gr.sent > 0 ? '#fbbf24' : t.textMuted }}>
-                                      {gr.cat} {gr.resNum ? `[${String(gr.resNum).padStart(2, '0')}]` : ''} • भेजा: ₹{gr.sent.toLocaleString('en-IN')}
+                                      {gr.cat} {gr.resNum ? `[${String(gr.resNum === 100 ? '00' : gr.resNum).padStart(2, '0')}]` : ''} • भेजा: ₹{gr.sent.toLocaleString('en-IN')}
                                     </div>
                                     {gr.sent > 0 && (
                                       <div style={{ fontSize: '9.5px', color: t.textSecondary }}>
@@ -16341,15 +16386,169 @@ export default function App() {
                                     )}
                                   </div>
                                   <div style={{ textAlign: 'right', fontWeight: 900, fontSize: '10.5px', color: gr.sent === 0 ? t.textMuted : gr.partnerSettle >= 0 ? '#fbbf24' : '#38bdf8' }}>
-                                    {gr.sent === 0
-                                      ? '-'
-                                      : gr.partnerSettle >= 0
-                                        ? `देना ₹${gr.partnerSettle.toLocaleString('en-IN')}`
-                                        : `लेना ₹${Math.abs(gr.partnerSettle).toLocaleString('en-IN')}`}
+                                    <div>
+                                      {gr.sent === 0
+                                        ? '-'
+                                        : gr.partnerSettle >= 0
+                                          ? `देना ₹${gr.partnerSettle.toLocaleString('en-IN')}`
+                                          : `लेना ₹${Math.abs(gr.partnerSettle).toLocaleString('en-IN')}`}
+                                    </div>
+                                    <div style={{ fontSize: '9px', color: '#38bdf8', marginTop: '2px' }}>
+                                      {cashHisabBoxCat === gr.cat ? '▲ Box बंद' : '📦 Box देखें ›'}
+                                    </div>
                                   </div>
-                                </div>
+                                </button>
                               ))}
                             </div>
+
+                            {cashHisabBoxCat && (() => {
+                              const boxBatches = cashBatchesForDate.filter((b) => b.category === cashHisabBoxCat);
+                              const boxResNum = resByCat[cashHisabBoxCat] || 0;
+                              const numTotals = Array(101).fill(0);
+                              const numPlayers = Array.from({ length: 101 }, () => new Map());
+                              const custMapById = new Map((customers || []).map((c) => [c.id, c]));
+                              boxBatches.forEach((b) => {
+                                const cObj = custMapById.get(b.customerId);
+                                const cName = (cObj?.name || cObj?.phone || b.customerName || 'Cash Punter').trim();
+                                (b.items || []).forEach((it) => {
+                                  const num = Number(it.number);
+                                  const amt = Number(it.amount) || 0;
+                                  if (num >= 1 && num <= 100 && amt > 0) {
+                                    numTotals[num] += amt;
+                                    const prev = numPlayers[num].get(b.customerId) || { id: b.customerId, name: cName, amt: 0 };
+                                    prev.amt += amt;
+                                    numPlayers[num].set(b.customerId, prev);
+                                  }
+                                });
+                              });
+                              const selNum = cashHisabBoxNum;
+                              const selList = selNum ? [...numPlayers[selNum].values()].sort((a, b) => b.amt - a.amt) : [];
+                              const selLabel = selNum ? String(selNum === 100 ? '00' : selNum).padStart(2, '0') : '';
+                              return (
+                                <div
+                                  style={{
+                                    background: t.cardBg,
+                                    border: '1.5px solid #f59e0b',
+                                    borderRadius: '12px',
+                                    padding: '10px',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '8px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <div style={{ fontSize: '12px', fontWeight: 900, color: '#fbbf24' }}>
+                                      📦 {CATEGORY_NAMES[cashHisabBoxCat] || cashHisabBoxCat} ({cashHisabBoxCat}) — Cash Main Box
+                                      {boxResNum ? ` • 🏆 [${String(boxResNum === 100 ? '00' : boxResNum).padStart(2, '0')}]` : ''}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCashHisabBoxCat(null);
+                                        setCashHisabBoxNum(null);
+                                      }}
+                                      style={{
+                                        background: t.inputBg,
+                                        border: `1px solid ${t.cardBorder}`,
+                                        color: t.textSecondary,
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        fontSize: '10px',
+                                        fontWeight: 800,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      ✕ बंद करें
+                                    </button>
+                                  </div>
+
+                                  {selNum && (
+                                    <div
+                                      style={{
+                                        background: boxResNum === selNum ? 'rgba(16, 185, 129, 0.16)' : 'rgba(56, 189, 248, 0.12)',
+                                        border: `1px solid ${boxResNum === selNum ? '#10b981' : '#38bdf8'}`,
+                                        borderRadius: '9px',
+                                        padding: '8px 10px',
+                                      }}
+                                    >
+                                      <div style={{ fontSize: '11.5px', fontWeight: 900, color: boxResNum === selNum ? '#34d399' : '#38bdf8', marginBottom: '5px' }}>
+                                        नंबर {selLabel} • कुल भेजा: ₹{Math.round(numTotals[selNum]).toLocaleString('en-IN')}
+                                        {boxResNum === selNum ? ' 🏆 (लगी हुई जोड़ी!)' : ''}
+                                      </div>
+                                      {selList.length === 0 ? (
+                                        <div style={{ fontSize: '10.5px', color: t.textMuted }}>
+                                          इस नंबर पर किसी Cash Punter ने काम नहीं लगाया।
+                                        </div>
+                                      ) : (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                          {selList.map((pl) => (
+                                            <div
+                                              key={`ch-pl-${pl.id}`}
+                                              style={{
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                fontSize: '11px',
+                                                padding: '4px 6px',
+                                                background: t.inputBg,
+                                                borderRadius: '6px',
+                                              }}
+                                            >
+                                              <span style={{ fontWeight: 800, color: t.textPrimary }}>👤 {pl.name}</span>
+                                              <span style={{ fontWeight: 900, color: boxResNum === selNum ? '#34d399' : '#fbbf24' }}>
+                                                ₹{Math.round(pl.amt).toLocaleString('en-IN')}
+                                                {boxResNum === selNum
+                                                  ? ` → लगी ₹${Math.round(pl.amt * uRate).toLocaleString('en-IN')}`
+                                                  : ''}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: '3px' }}>
+                                    {Array.from({ length: 100 }, (_, idx) => {
+                                      const n = idx + 1;
+                                      const val = numTotals[n];
+                                      const isWin = boxResNum === n;
+                                      const isSel = selNum === n;
+                                      const lbl = String(n === 100 ? '00' : n).padStart(2, '0');
+                                      return (
+                                        <button
+                                          key={`ch-box-${n}`}
+                                          type="button"
+                                          onClick={() => setCashHisabBoxNum(n)}
+                                          style={{
+                                            background: isWin
+                                              ? '#059669'
+                                              : isSel
+                                                ? '#0284c7'
+                                                : val > 0
+                                                  ? 'rgba(245, 158, 11, 0.22)'
+                                                  : t.inputBg,
+                                            border: isSel
+                                              ? '1.5px solid #38bdf8'
+                                              : isWin
+                                                ? '1.5px solid #34d399'
+                                                : `1px solid ${val > 0 ? 'rgba(245, 158, 11, 0.45)' : t.cardBorder}`,
+                                            borderRadius: '5px',
+                                            padding: '4px 1px',
+                                            textAlign: 'center',
+                                            cursor: 'pointer',
+                                            color: isWin || isSel ? '#ffffff' : val > 0 ? '#fbbf24' : t.textMuted,
+                                          }}
+                                        >
+                                          <div style={{ fontSize: '9.5px', fontWeight: 900 }}>{lbl}</div>
+                                          <div style={{ fontSize: '8.5px', fontWeight: 700 }}>{val > 0 ? Math.round(val) : '-'}</div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         );
                       })() : plTab === 'today' ? (
@@ -19979,7 +20178,8 @@ export default function App() {
           });
           if (dateKey === todayK) {
             Object.entries(gameResults || {}).forEach(([c, rn]) => {
-              if (rn) resMap[c] = Number(rn);
+              const normRn = normalizeJodiNumber(String(rn ?? '').replace(/\D/g, '').slice(0, 2));
+              if (normRn) resMap[c] = normRn;
             });
           }
 
@@ -19992,9 +20192,10 @@ export default function App() {
           });
 
           const billRows = activeCats.map((cat) => {
-            const cBatches = (customerBatches || []).filter(
-              (b) => b.customerId === cust.id && b.dateKey === dateKey && b.category === cat
-            );
+            const cBatches = (customerBatches || []).filter((b) => {
+              const bDate = b.dateKey || (b.createdAt ? getTodayDateKey(b.createdAt) : '');
+              return b.customerId === cust.id && bDate === dateKey && b.category === cat;
+            });
             let sale = 0;
             let dara = 0;
             const playedItems = [];
