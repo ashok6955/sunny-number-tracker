@@ -5406,9 +5406,11 @@ export default function App() {
     if (window.SunnyNativeBridge?.markClipHandled) {
       window.SunnyNativeBridge.markClipHandled(rawText || '');
     }
-    setPendingConfirm(null);
     if (fromBridge && window.SunnyNativeBridge?.returnToPreviousApp) {
-      setTimeout(() => window.SunnyNativeBridge.returnToPreviousApp(), 250);
+      window.SunnyNativeBridge.returnToPreviousApp();
+      setTimeout(() => setPendingConfirm(null), 120);
+    } else {
+      setPendingConfirm(null);
     }
   };
 
