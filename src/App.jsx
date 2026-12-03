@@ -996,7 +996,10 @@ function tryParseCrossingLine(line) {
     /(?:=|into|intu|ento|in|rs|r|@|×|x)\s*[.=*:\s]*(\d+(?:\.\d+)?)/i
   );
   const afterKwAmt = normLine.match(
-    /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz|crocing|crossing)\b\s*[.=*:\s]*(\d+(?:\.\d+)?)/i
+    /\b(?:jc|j\.c|joda\s*cut|jode\s*cat|jodi\s*cut|cwj|cwz|crocing|corsing|corssing|crosing|crossing)\b\s*[.=*:\s]*(\d+(?:\.\d+)?)/i
+  );
+  const beforeIntoAmt = normLine.match(
+    /(?:^|[\s.,\-=*\/])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo|rs\.?|inr|rupe)\b/i
   );
 
   if (parenAmt) {
@@ -1008,6 +1011,9 @@ function tryParseCrossingLine(line) {
   } else if (afterKwAmt) {
     amt = parseFloat(afterKwAmt[1]);
     digitPart = normLine.slice(0, afterKwAmt.index);
+  } else if (beforeIntoAmt) {
+    amt = parseFloat(beforeIntoAmt[1]);
+    digitPart = normLine.slice(0, beforeIntoAmt.index);
   } else {
     const trailingAmt = normLine.match(/(\d+(?:\.\d+)?)\s*$/);
     if (trailingAmt) {
