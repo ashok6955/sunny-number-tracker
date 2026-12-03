@@ -250,8 +250,8 @@ public class SunnySyncService extends Service {
                     int connAck = readMqttPacketType(in);
                     if (connAck != 2) throw new Exception("CONNACK=" + connAck);
 
-                    // 2. MQTT SUBSCRIBE to topic/sync, topic/delta, topic/khata, topic/dev/+, topic/dev_bg/+, topic/category, and topic/stats
-                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/delta", topic + "/khata", topic + "/dev/+", topic + "/dev_bg/+", topic + "/category", topic + "/stats"}));
+                    // 2. MQTT SUBSCRIBE to topic/sync, topic/delta, topic/khata, topic/req, topic/dev/+, topic/dev_bg/+, topic/category, and topic/stats
+                    out.write(buildMqttSubscribePacket(1, new String[]{topic + "/sync", topic + "/delta", topic + "/khata", topic + "/req", topic + "/dev/+", topic + "/dev_bg/+", topic + "/category", topic + "/stats"}));
                     out.flush();
 
                     updateLiveNotification("🟢 लाइव सिंक जुड़ा है (" + topic.replace("sunny_jnt_", "") + ")");
@@ -335,15 +335,15 @@ public class SunnySyncService extends Service {
                 if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_CAT_V1")) {
                     try {
                         java.io.File outFile = new java.io.File(getFilesDir(), "pending_sync_queue.jsonl");
-                        boolean isSnapshot = msg.contains("SUNNY_SYNC_V1");
-                        boolean append = !isSnapshot && (!outFile.exists() || outFile.length() < 450000L);
+                        // Always append queued deltas/snapshots until WebView consumes them, rotating only if file grows >450KB
+                        boolean append = !outFile.exists() || outFile.length() < 450000L;
                         String singleLine = msg.replace('\n', ' ').replace('\r', ' ') + "\n";
                         try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile, append)) {
                             fos.write(singleLine.getBytes(StandardCharsets.UTF_8));
                         }
                     } catch (Exception ignored) {}
                 }
-                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1") || msg.contains("SUNNY_BG_PING_V1") || msg.contains("SUNNY_CAT_V1")) {
+                if (msg.contains("SUNNY_SYNC_V1") || msg.contains("SUNNY_DELTA_V1") || msg.contains("SUNNY_KHATA_V1") || msg.contains("SUNNY_PING_V1") || msg.contains("SUNNY_BG_PING_V1") || msg.contains("SUNNY_SYNC_REQ_V1") || msg.contains("SUNNY_CAT_V1")) {
                     Intent b = new Intent(ACTION_SYNC_RECEIVED);
                     b.setPackage(getPackageName());
                     if (msg.length() < 100000) {

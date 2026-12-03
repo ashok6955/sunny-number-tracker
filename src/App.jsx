@@ -2742,9 +2742,9 @@ export default function App() {
       const peerBatches = typeof payload.batchesCount === 'number' ? Number(payload.batchesCount) : localBatches.length;
       const peerPl = typeof payload.plCount === 'number' ? Number(payload.plCount) : localPl.length;
       const nowHeal = Date.now();
-      const needsEntryHeal = localList.length > peerCnt || (localList.length === peerCnt && localTot !== peerTot);
+      const needsEntryHeal = localList.length > peerCnt || localTot !== peerTot;
       const needsKhataHeal = localBatches.length > peerBatches || localPl.length > peerPl;
-      const cooldown = payload.type === 'SUNNY_SYNC_REQ_V1' ? 6000 : 20000;
+      const cooldown = payload.type === 'SUNNY_SYNC_REQ_V1' ? 4000 : 15000;
       if ((needsEntryHeal || needsKhataHeal) && nowHeal - lastAutoHealAtRef.current > cooldown) {
         lastAutoHealAtRef.current = nowHeal;
         setTimeout(() => pushSyncSnapshotRef.current?.(localList), 100);
@@ -3099,6 +3099,8 @@ export default function App() {
         gameResultsDate: getTodayDateKey(),
         copiedSlips: (copiedSlipsRef.current || []).slice(0, 25),
       });
+      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/sync`, syncBody, true);
+      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/khata`, khataBody, true);
       if (mqttClientRef.current && mqttClientRef.current.connected) {
         mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 1 });
         mqttClientRef.current.publish(`${cleanSyncTopic}/khata`, khataBody, { retain: true, qos: 1 });
@@ -3118,7 +3120,6 @@ export default function App() {
 
   const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = [], extraMeta = {}) => {
     if (!syncEnabled || !cleanSyncTopic) return;
-    if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
     try {
       const deltaBody = JSON.stringify({
         type: 'SUNNY_DELTA_V1',
@@ -3132,34 +3133,38 @@ export default function App() {
         deletedIds: extraDeletedIds,
         ...extraMeta,
       });
-      mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
+      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/delta`, deltaBody, false);
+      if (mqttClientRef.current && mqttClientRef.current.connected) {
+        mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
+      } else {
+        pendingPushRef.current = true;
+      }
     } catch {
-      // ignore
+      pendingPushRef.current = true;
     }
   };
 
   const requestSyncFromPeers = () => {
     if (!syncEnabled || !cleanSyncTopic) return;
-    if (!mqttClientRef.current || !mqttClientRef.current.connected) return;
     try {
       const localList = entriesRef.current || [];
       const localBatches = customerBatchesRef.current || [];
       const localPl = plHistoryRef.current || [];
       const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
-      mqttClientRef.current.publish(
-        `${cleanSyncTopic}/req`,
-        JSON.stringify({
-          type: 'SUNNY_SYNC_REQ_V1',
-          senderId: deviceId,
-          senderName: deviceNameRef.current || 'Phone',
-          entriesCount: localList.length,
-          grandTotal: localTot,
-          batchesCount: localBatches.length,
-          plCount: localPl.length,
-          sentAt: Date.now(),
-        }),
-        { retain: false, qos: 1 }
-      );
+      const reqPayload = JSON.stringify({
+        type: 'SUNNY_SYNC_REQ_V1',
+        senderId: deviceId,
+        senderName: deviceNameRef.current || 'Phone',
+        entriesCount: localList.length,
+        grandTotal: localTot,
+        batchesCount: localBatches.length,
+        plCount: localPl.length,
+        sentAt: Date.now(),
+      });
+      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/req`, reqPayload, false);
+      if (mqttClientRef.current && mqttClientRef.current.connected) {
+        mqttClientRef.current.publish(`${cleanSyncTopic}/req`, reqPayload, { retain: false, qos: 1 });
+      }
     } catch {
       // ignore
     }
@@ -3446,8 +3451,8 @@ export default function App() {
               });
             } catch {}
           }
-          requestSyncFromPeers();
         }
+        requestSyncFromPeers();
         sendHeartbeat();
       }
     };
@@ -3965,14 +3970,18 @@ export default function App() {
       window.SunnyNativeBridge?.updateLiveNotificationStats?.(summary);
       if (summary === lastLiveSummaryRef.current) return;
       // Do NOT overwrite retained Heliboard /stats with stale local entries before initial sync arrives!
-      if (syncEnabled && cleanSyncTopic && mqttClientRef.current && mqttClientRef.current.connected) {
+      if (syncEnabled && cleanSyncTopic) {
         if (!initialSyncDoneRef.current) return;
         lastLiveSummaryRef.current = summary;
-        mqttClientRef.current.publish(
-          `${cleanSyncTopic}/stats`,
-          JSON.stringify({ summary, category: activeCategory, total: catTot, updatedAt: Date.now() }),
-          { retain: true, qos: 0 }
-        );
+        const statsPayload = JSON.stringify({ summary, category: activeCategory, total: catTot, updatedAt: Date.now() });
+        window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/stats`, statsPayload, true);
+        if (mqttClientRef.current && mqttClientRef.current.connected) {
+          mqttClientRef.current.publish(
+            `${cleanSyncTopic}/stats`,
+            statsPayload,
+            { retain: true, qos: 0 }
+          );
+        }
       } else {
         lastLiveSummaryRef.current = summary;
       }
