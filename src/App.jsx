@@ -1633,13 +1633,13 @@ function analyzeWhatsAppText(raw) {
         (_, p1, p2) => (/[=*@]/.test(p1) ? `${p1} ${p2}` : `${p1} into ${p2}`)
       )
       .replace(/\bF\b|\bm\b/gi, ' ')
-      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|ok|okk|ookk|clear|ji|bro|bhai|sir|plz|please|h2h|s2h|s2s|m2h)\b/gi, ' ')
+      .replace(/\b(?:rs\.?|inr)(?!\s*[.=*:\s,(]*\d)\b|\b(?:rupy|ru|ki|ka|me|mai|main|mein|se|tak|all|ok|okk|ookk|clear|ji|bro|bhai|sir|plz|please|h2h|s2h|s2s|m2h)\b/gi, ' ')
       .replace(/(^|[^a-zA-Z])(?:pp|ll)(?=$|[^a-zA-Z])/gi, '$1 ')
       .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)(?=\s|$)/g, ' into $1')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
       .replace(/\)+/g, ')')
-      .replace(/\)(?=\d)/g, ') ')
+      .replace(/\)(?=[\daAbB])/g, ') ')
       .replace(/\(+/g, '(')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\(\s*$/g, '($1)')
       // Strip trailing "(Total 200)" / "(ttl 500)"
@@ -1777,6 +1777,44 @@ function analyzeWhatsAppText(raw) {
       }
     }
 
+    // 2d. Extract inline Haruf-paren tokens like "A3.4(250) A5(300)" mixed with jodis (e.g. "61(300)97(200)A3.4(250)A5(300)")
+    const inlineHarufParenRe = /\b(ab|ba|[ab])\s*([\d.,\s]+?)\(\s*@?\s*\.?\s*(\d+(?:\.\d+)?)\s*\)/gi;
+    if (inlineHarufParenRe.test(cleaned)) {
+      inlineHarufParenRe.lastIndex = 0;
+      const leftoverAfterHaruf = cleaned.replace(inlineHarufParenRe, (full, sideRaw, digsRaw, amtRaw) => {
+        const sLow = sideRaw.toLowerCase();
+        const side = sLow === 'ab' || sLow === 'ba' ? 'AB' : sLow === 'a' ? 'A' : 'B';
+        const amt = parseFloat(amtRaw);
+        const digitChars = digsRaw.replace(/[^\d]/g, '').split('');
+        if (amt > 0 && digitChars.length > 0) {
+          const perJodi = Math.round((amt / 10) * 100) / 100;
+          for (const ch of digitChars) {
+            const d = Number(ch);
+            const hItems = [];
+            if (side === 'A' || side === 'AB') {
+              for (let k = 0; k <= 9; k++) hItems.push({ number: d === 0 && k === 0 ? 100 : d * 10 + k, amount: perJodi });
+            }
+            if (side === 'B' || side === 'AB') {
+              for (let t = 0; t <= 9; t++) hItems.push({ number: t === 0 && d === 0 ? 100 : t * 10 + d, amount: perJodi });
+            }
+            results.push(...hItems);
+            specialPreviews.push({
+              kind: 'haruf',
+              raw: full.trim(),
+              count: hItems.length,
+              perAmt: perJodi,
+              total: hItems.reduce((s, x) => s + x.amount, 0),
+              items: [...hItems].sort((a, b) => a.number - b.number),
+            });
+          }
+          return ' ';
+        }
+        return full;
+      }).trim();
+      cleaned = leftoverAfterHaruf;
+      if (!cleaned) continue;
+    }
+
     // 3. Inline "(amount)" groups (supports (10*), (.10), (30r), (100rs into), (200 nitu), (100)=200, 26=(100), (20.), and unclosed trailing "(300")
     const parenGroups = [...cleaned.matchAll(/([\d\s.,:/_+\-\\*!&=]+?)\(\s*@?\s*\.?\s*(\d+(?:\.\d+)?)\s*\.?\s*(?:(?:\*|into|intu|ento|intoo|int0|inti|nitu|nto|in|rs|r)\s*)*(?:\)|$)/gi)];
     if (parenGroups.length > 0) {
@@ -1872,7 +1910,7 @@ function analyzeWhatsAppText(raw) {
     const nextIsAmountOnly =
       /^(?:into|intu|ento|intoo|int|in|rs|r|@|×|x)\s*[.=*:\s]*\d+/i.test(nextLine) ||
       /^\(\s*@?\s*(?:into|intu|ento|in|rs)?\s*\d+(?:\.\d+)?\s*(?:into|in|rs)?\s*\)$/i.test(nextLine);
-    const singleSpaceMatch = (!deferToBuffer || pendingNumbers.length > 0) && !nextIsAmountOnly && cleaned.match(/^(\d{1,3})\s+(\d+(?:\.\d+)?)$/);
+    const singleSpaceMatch = !deferToBuffer && !nextIsAmountOnly && cleaned.match(/^(\d{1,3})\s+(\d+(?:\.\d+)?)$/);
     if (singleSpaceMatch) {
       const num = normalizeJodiNumber(singleSpaceMatch[1]);
       const amt = parseFloat(singleSpaceMatch[2]);
