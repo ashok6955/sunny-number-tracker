@@ -31,7 +31,8 @@ public class SunnyBootReceiver extends BroadcastReceiver {
                 context.startService(svc);
             }
         }
-        // Re-schedule the daily 6 AM auto-backup alarm after reboot
+        // Re-schedule the daily 5:30 AM auto-backup alarm & catch up if missed after reboot
         SunnyBackupReceiver.scheduleNextAlarm(context);
+        SunnyBackupReceiver.triggerCatchUpIfMissed(context, "Phone On Catch-up");
     }
 }

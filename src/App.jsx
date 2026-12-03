@@ -2865,7 +2865,7 @@ export default function App() {
       localStorage.setItem('sunny_tracker_owner_v1', chartOwnerName);
       localStorage.setItem('sunny_tracker_auto_paste_v1', String(autoPasteEnabled));
       window.SunnyNativeBridge?.setAutoEnabled?.(autoPasteEnabled);
-      localStorage.setItem('sunny_tracker_sync_room_v2', syncRoomId);
+      localStorage.setItem('sunny_tracker_sync_room_v2', (syncRoomId || '').trim() || DEFAULT_SYNC_ROOM);
       localStorage.setItem('sunny_tracker_sync_v2_enabled', String(syncEnabled));
     } catch {
       // ignore storage quota errors
@@ -10381,7 +10381,7 @@ export default function App() {
                         onClick={() => {
                           let activeCode = syncRoomId.trim();
                           if (!activeCode && !syncEnabled) {
-                            activeCode = `sunny-${Math.floor(1000 + Math.random() * 9000)}`;
+                            activeCode = DEFAULT_SYNC_ROOM;
                             setSyncRoomId(activeCode);
                           }
                           const next = !syncEnabled;
