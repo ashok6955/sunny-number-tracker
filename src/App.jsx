@@ -1601,6 +1601,19 @@ function analyzeWhatsAppText(raw) {
     // 2. Clean common noise words & currency symbols
     line = line.replace(/\s*(\d*)\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' $1 into $2').trim();
 
+    if (pendingNumbers.length >= 2 && /^[\d\s._,\-]+$/.test(line)) {
+      const amtTokens = line.split(/[\s._,\-]+/).filter(Boolean).map(Number);
+      if (amtTokens.length === pendingNumbers.length && amtTokens.every((a) => !Number.isNaN(a) && a > 0)) {
+        const pairedNums = [...pendingNumbers];
+        pendingNumbers = [];
+        pendingRawLines = [];
+        pairedNums.forEach((num, idx) => {
+          pushEntries([num], amtTokens[idx], separatePalatAmt ?? (hasSamePalat ? amtTokens[idx] : 0));
+        });
+        continue;
+      }
+    }
+
     const repeatedAmtMatch = line.match(
       /^\s*(\d+(?:\.\d+)?)\s*[.\-_*=,\s]{2,}\1(?:\s*(?:into|intu|ento|intoo|rs\.?|inr|₹))?\s*$/i
     );
@@ -1880,6 +1893,14 @@ function analyzeWhatsAppText(raw) {
           if (/(?:into|intu|ento|intoo|nitu|int|in|rs|r)\s*[.=*:\s,(]*\d+|\d+\s*(?:into|intu|ento|intoo|nitu|int)|#\s*\d+|\(\s*@?\s*\d+\s*(?:into|in|rs)?\s*(?:\)|$)/i.test(nxt)) {
             deferToBuffer = true;
             break;
+          }
+          const nxtCleaned = nxt.replace(/\b(?:gb|gl|gali|fd|fbd|fb|ds|sg|db|gzb|gz)\b/gi, ' ').replace(/[-_]+$/g, '').trim();
+          if (/^[\d\s._,\-]+$/.test(nxtCleaned)) {
+            const nxtTokens = nxtCleaned.split(/[\s._,\-]+/).filter(Boolean);
+            if (nxtTokens.length === candidateNums.length) {
+              deferToBuffer = true;
+              break;
+            }
           }
           if (!/^[\d\s.,/_+\-\\*=]+$/.test(nxt)) break;
         }
