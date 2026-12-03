@@ -42,6 +42,11 @@ public class MainActivity extends BridgeActivity {
                     deliverPendingClipToWeb();
                 }
             } else if (SunnySyncService.ACTION_SYNC_RECEIVED.equals(act)) {
+                if (hasWindowFocus()) {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(KEY_PENDING_SYNC_JSON).apply();
+                    clearPendingSyncFile();
+                    return;
+                }
                 String payload = intent.getStringExtra("payload");
                 if ((payload == null || payload.isEmpty()) && intent.getBooleanExtra("from_file", false)) {
                     payload = readPendingSyncFile();
@@ -95,16 +100,18 @@ public class MainActivity extends BridgeActivity {
             if (text != null && !text.trim().isEmpty()) {
                 ed.putString(KEY_LAST_CLIP, text.trim());
             }
+            long recordedTs = System.currentTimeMillis();
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null && cm.hasPrimaryClip()) {
                     ClipData clip = cm.getPrimaryClip();
                     if (clip != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && clip.getDescription() != null) {
                         long ts = clip.getDescription().getTimestamp();
-                        if (ts > 0L) ed.putLong(KEY_LAST_CLIP_TIME, ts);
+                        if (ts > recordedTs) recordedTs = ts;
                     }
                 }
             } catch (Exception ignored) {}
+            ed.putLong(KEY_LAST_CLIP_TIME, recordedTs);
             ed.commit();
         }
 

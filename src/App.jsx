@@ -1218,7 +1218,7 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
     if (
-      /^(?:total|ttoal|toatl|tol+a\s*\d*|totel|totl|toatal|tot|tol|ttl|tlt|tt\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]*\d)/i.test(
+      /^(?:total|ttoal|toatl|tol+a\s*\d*|totel|totl|toatal|tot|tol|ttl|tlt|t{2,}\d*|t\d+|t|gt|all\s*total|hisab|balance|blnce|grand\s*total|टोटल|कुल)(?:\b|[.\s:=]*\d)/i.test(
         line
       ) ||
       /^to\s*\(+\s*\d+(?:\.\d+)?\s*\)?\s*$/i.test(line) ||
@@ -1267,7 +1267,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
-        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
+        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
@@ -1640,6 +1640,7 @@ function analyzeWhatsAppText(raw) {
 
     let cleaned = line
       .replace(/[₹]/g, ' ')
+      .replace(/\[(\s*@?\s*\.?\s*\d+(?:\.\d+)?\s*)\)/g, '($1)')
       .replace(/\[+/g, ' ')
       .replace(/(^|[\s.,/\-*=]|\d)(?:int0|into|intu|ento|intoo|nitu|nto|inti)(?=[\s.,/\-*=:(]*\d)/gi, '$1 into ')
       .replace(/\binto\s*\.\s*(?=\d)/gi, 'into ')
@@ -3753,7 +3754,6 @@ export default function App() {
             } catch {}
           }
           setSyncStatus('live');
-          if (anyMerged && !immediate) showToast('🟢 Background data synced');
         };
         if (immediate) {
           runMerge();
@@ -3869,9 +3869,7 @@ export default function App() {
           }
           return;
         }
-        if (mergeRemoteSyncPayloadRef.current?.(payload)) {
-          showToast('🟢 New data synced from another phone');
-        }
+        mergeRemoteSyncPayloadRef.current?.(payload);
       } catch {
         // ignore non-json messages
       }
