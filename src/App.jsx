@@ -3809,6 +3809,10 @@ export default function App() {
           mergeRemoteSyncPayloadRef.current?.({ type: 'SUNNY_DELTA_V1', senderId: 'firebase-rtdb', plHistory: list });
         }
       } else if (path.startsWith('/meta') && data && typeof data === 'object') {
+        if (path === '/meta/activeCategoryState' && data.type === 'SUNNY_CAT_V1') {
+          mergeRemoteSyncPayloadRef.current?.(data);
+          return;
+        }
         const metaObj = path === '/meta' ? data : {};
         mergeRemoteSyncPayloadRef.current?.({
           type: 'SUNNY_DELTA_V1',
@@ -3821,6 +3825,9 @@ export default function App() {
           cashCutoffTimes: metaObj.cashCutoffTimes,
           cashCutoffUpdatedAt: metaObj.cashCutoffUpdatedAt,
         });
+        if (metaObj.activeCategoryState && metaObj.activeCategoryState.type === 'SUNNY_CAT_V1') {
+          mergeRemoteSyncPayloadRef.current?.(metaObj.activeCategoryState);
+        }
       }
     });
 
