@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import mqtt from 'mqtt';
 import { fbGetRoom, fbPatch, fbFlushOfflineQueue, fbSubscribeRoom } from './firebaseSync';
 import {
   ClipboardPaste,
@@ -1194,7 +1193,7 @@ function analyzeWhatsAppText(raw) {
       /last\s*time|powered\s*by/i.test(line) ||
       /^\s*https?:\/\/\S+\s*$/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
-      /^(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()]/g, ''))
+      /^(?:@?[\u2066-\u2069\u200e\u200f]*)(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()@\u2066-\u2069\u200e\u200f]/g, ''))
     ) {
       continue;
     }
@@ -1231,7 +1230,7 @@ function analyzeWhatsAppText(raw) {
         !(pendingNumbers.length > 0 && /^\d{4,16}$/.test(line) && line.length % 2 === 0 && line.length / 2 === pendingNumbers.length) &&
         (/[₹*()+=]/.test(line) ||
           (line.replace(/\D/g, '').length >= 3 && line.trim() !== '100'))) ||
-      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=|\b\d{3,}\s*[-–—]{2,}\s*\d+\b/.test(line.replace(/['"]/g, '')) || /\b\d+\s*\+{2,}/.test(line))) ||
+      (!hasInlineBetSyntax && (/\b\d{3,}\s*[-+]\s*\d+\s*=|\d+\s*\+\s*\d+\s*=|\b\d{3,}\s*[-–—]{2,}\s*\d+\b|^\s*\d{3,}\s*[-–—]\s*\d{2,}\s*[=_]\s*\d+\s*$/.test(line.replace(/['"]/g, '')) || /\b\d+\s*\+{2,}/.test(line))) ||
       /^\s*[+]+\d+/.test(line)
     ) {
       pendingNumbers = [];
@@ -1268,12 +1267,12 @@ function analyzeWhatsAppText(raw) {
       .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
-        /\b(?:gb|gl|gli|galli|gali|dss|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
+        /\b(?:gb|gl|gli|galli|gali|ds+|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
         ' '
       )
       .replace(/\*+/g, (m, off, str) => (off === 0 || off + m.length === str.length ? ' ' : m))
       .replace(
-        /(?<=\d)(?:gb|gl|gli|galli|gali|dss|ds|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
+        /(?<=\d)(?:gb|gl|gli|galli|gali|ds+|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fb|faridabad|sg|shree?\s*ganesh(?:\s+m)?|siri\s*ganesh|db|dl|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\.?/gi,
         ' '
       )
       .replace(/^[,.\]\s=+/]+/, '')
@@ -3514,85 +3513,17 @@ export default function App() {
   const skipNextCatPushRef = useRef(false);
   const pendingCatPushRef = useRef(null);
 
-  const pushSyncSnapshot = async (customEntries) => {
-    if (!syncEnabled || !cleanSyncTopic) return;
-    try {
-      const allEntries = customEntries || entriesRef.current || [];
-      // Keep retained /sync compact (<~60KB) with the latest 350 entries so public broker never drops it
-      const recentEntries = allEntries.slice(-350);
-      const compactSources = Object.fromEntries(
-        Object.entries(batchSourcesRef.current || {})
-          .slice(-35)
-          .map(([k, v]) => [k, typeof v === 'string' && v.length > 350 ? v.slice(0, 350) : v])
-      );
-      const syncBody = JSON.stringify({
-        type: 'SUNNY_SYNC_V1',
-        senderId: deviceId,
-        sentAt: Date.now(),
-        entries: recentEntries,
-        deletedIds: [...deletedIdsRef.current].slice(-300),
-        categoryClearAt: categoryClearAtRef.current,
-        activeCategory: activeCategoryRef.current,
-        activeCategoryAt: lastCatSyncAtRef.current || Date.now(),
-        isLocked: isLockedRef.current,
-        cashAlertDismissed: cashAlertDismissedRef.current,
-        cashCutoffTimes: cashCutoffTimesRef.current,
-        cashCutoffUpdatedAt: cashCutoffUpdatedAtRef.current,
-        batchSources: compactSources,
-      });
-      const khataBody = JSON.stringify({
-        type: 'SUNNY_KHATA_V1',
-        senderId: deviceId,
-        sentAt: Date.now(),
-        customers: customersRef.current || [],
-        customerBatches: (customerBatchesRef.current || []).slice(0, 120),
-        plHistory: (plHistoryRef.current || []).slice(0, 40),
-        gameHistory: (gameHistoryRef.current || []).slice(0, 25),
-        gameResults: gameResultsRef.current || {},
-        gameResultsDate: getTodayDateKey(),
-        copiedSlips: (copiedSlipsRef.current || []).slice(0, 25),
-      });
-      window.SunnyNativeBridge?.saveSyncCache?.(syncBody, khataBody);
-      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/sync`, syncBody, true);
-      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/khata`, khataBody, true);
-      if (mqttClientRef.current && mqttClientRef.current.connected) {
-        mqttClientRef.current.publish(`${cleanSyncTopic}/sync`, syncBody, { retain: true, qos: 1 });
-        mqttClientRef.current.publish(`${cleanSyncTopic}/khata`, khataBody, { retain: true, qos: 1 });
-        pendingPushRef.current = false;
-      } else {
-        pendingPushRef.current = true;
-      }
-      setLastSyncTime(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
-    } catch {
-      pendingPushRef.current = true;
-    }
+  const pushSyncSnapshot = async () => {
+    // Firebase-only sync: deltas/mutations patch Firebase directly; no MQTT snapshot needed
   };
   const pushSyncSnapshotRef = useRef(pushSyncSnapshot);
   pushSyncSnapshotRef.current = pushSyncSnapshot;
   const mergeRemoteSyncPayloadRef = useRef(mergeRemoteSyncPayload);
   mergeRemoteSyncPayloadRef.current = mergeRemoteSyncPayload;
 
-  const pushDeltaSync = (newItems = [], newSources = {}, extraCustomers = [], extraBatches = [], extraCopiedSlips = [], extraDeletedIds = [], extraMeta = {}) => {
+  const pushDeltaSync = (newItems = [], _newSources = {}, extraCustomers = [], extraBatches = [], _extraCopiedSlips = [], extraDeletedIds = [], extraMeta = {}) => {
     if (!syncEnabled || !cleanSyncTopic) return;
     try {
-      const deltaBody = JSON.stringify({
-        type: 'SUNNY_DELTA_V1',
-        senderId: deviceId,
-        sentAt: Date.now(),
-        entries: newItems,
-        batchSources: newSources,
-        customers: extraCustomers,
-        customerBatches: extraBatches,
-        copiedSlips: extraCopiedSlips,
-        deletedIds: extraDeletedIds,
-        ...extraMeta,
-      });
-      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/delta`, deltaBody, false);
-      if (mqttClientRef.current && mqttClientRef.current.connected) {
-        mqttClientRef.current.publish(`${cleanSyncTopic}/delta`, deltaBody, { retain: false, qos: 1 });
-      } else {
-        pendingPushRef.current = true;
-      }
       // 1-by-1 Firebase Realtime Database sync (authoritative cloud DB)
       if (Array.isArray(newItems) && newItems.length > 0) {
         const entryPatch = {};
@@ -3645,80 +3576,35 @@ export default function App() {
     }
   };
 
-  const requestSyncFromPeers = () => {
-    if (!syncEnabled || !cleanSyncTopic) return;
-    try {
-      const localList = entriesRef.current || [];
-      const localBatches = customerBatchesRef.current || [];
-      const localPl = plHistoryRef.current || [];
-      const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
-      const reqPayload = JSON.stringify({
-        type: 'SUNNY_SYNC_REQ_V1',
-        senderId: deviceId,
-        senderName: deviceNameRef.current || 'Phone',
-        entriesCount: localList.length,
-        grandTotal: localTot,
-        batchesCount: localBatches.length,
-        plCount: localPl.length,
-        sentAt: Date.now(),
-      });
-      window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/req`, reqPayload, false);
-      if (mqttClientRef.current && mqttClientRef.current.connected) {
-        mqttClientRef.current.publish(`${cleanSyncTopic}/req`, reqPayload, { retain: false, qos: 1 });
-      }
-    } catch {
-      // ignore
-    }
-  };
+  const requestSyncFromPeers = () => {};
 
   const pullSyncHistory = async (showNotice = false) => {
     if (!cleanSyncTopic) return;
     try {
-      if (mqttClientRef.current && mqttClientRef.current.connected) {
-        const localList = entriesRef.current || [];
-        const localBatches = customerBatchesRef.current || [];
-        const localPl = plHistoryRef.current || [];
-        const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
-        mqttClientRef.current.publish(
-          `${cleanSyncTopic}/dev/${deviceId}`,
-          JSON.stringify({
-            type: 'SUNNY_PING_V1',
-            senderId: deviceId,
-            senderName: deviceNameRef.current || 'Phone',
-            entriesCount: localList.length,
-            grandTotal: localTot,
-            batchesCount: localBatches.length,
-            plCount: localPl.length,
-            sentAt: Date.now(),
-          }),
-          { retain: true, qos: 0 }
-        );
-        mqttClientRef.current.subscribe([
-          `${cleanSyncTopic}/sync`,
-          `${cleanSyncTopic}/delta`,
-          `${cleanSyncTopic}/khata`,
-          `${cleanSyncTopic}/req`,
-          `${cleanSyncTopic}/dev/+`,
-          `${cleanSyncTopic}/dev_bg/+`,
-        ]);
-        requestSyncFromPeers();
-        if (syncEnabled) setSyncStatus('live');
-        if (showNotice) {
-          pushSyncSnapshot(localList);
-          for (let idx = 0; idx < localList.length; idx += 120) {
-            const chunk = localList.slice(idx, idx + 120);
-            setTimeout(() => pushDeltaSync(chunk), 150 + Math.floor(idx / 120) * 140);
-          }
-          const custSnap = customersRef.current || [];
-          for (let bIdx = 0; bIdx < localBatches.length; bIdx += 100) {
-            const bChunk = localBatches.slice(bIdx, bIdx + 100);
-            setTimeout(() => pushDeltaSync([], {}, bIdx === 0 ? custSnap : [], bChunk), 220 + Math.floor(bIdx / 100) * 160);
-          }
-          showToast(`🔄 Syncing ${localList.length} entries & ${localBatches.length} slips across all phones...`);
-        }
-        return;
+      await fbFlushOfflineQueue();
+      const roomData = await fbGetRoom(cleanSyncTopic);
+      if (roomData && typeof roomData === 'object') {
+        const meta = roomData.meta && typeof roomData.meta === 'object' ? roomData.meta : {};
+        const delIdsObj = meta.deletedIds && typeof meta.deletedIds === 'object' ? meta.deletedIds : {};
+        mergeRemoteSyncPayloadRef.current?.({
+          type: 'SUNNY_DELTA_V1',
+          senderId: 'firebase-rtdb',
+          sentAt: Date.now(),
+          entries: roomData.entries && typeof roomData.entries === 'object' ? Object.values(roomData.entries).filter((x) => x && x.id) : [],
+          customers: roomData.customers && typeof roomData.customers === 'object' ? Object.values(roomData.customers).filter((x) => x && x.id) : [],
+          customerBatches: roomData.batches && typeof roomData.batches === 'object' ? Object.values(roomData.batches).filter((x) => x && x.id) : [],
+          plHistory: roomData.plHistory && typeof roomData.plHistory === 'object' ? Object.values(roomData.plHistory).filter((x) => x && x.dateKey) : [],
+          deletedIds: Object.keys(delIdsObj),
+          categoryClearAt: meta.categoryClearAt,
+          gameResults: meta.gameResults,
+          gameResultsDate: meta.gameResultsDate,
+          cashAlertDismissed: meta.cashAlertDismissed,
+          cashCutoffTimes: meta.cashCutoffTimes,
+          cashCutoffUpdatedAt: meta.cashCutoffUpdatedAt,
+        });
       }
-      if (showNotice) showToast('Connecting, please wait 2 seconds');
+      if (syncEnabled) setSyncStatus('live');
+      if (showNotice) showToast('🔄 Firebase Live Sync Complete ✓');
     } catch {
       if (showNotice) showToast('Check internet connection');
     }
@@ -3757,7 +3643,12 @@ export default function App() {
 
   // Firebase Realtime Database 1-by-1 Cloud Sync (Authoritative DB + SSE Live Updates)
   useEffect(() => {
-    if (!syncEnabled || !cleanSyncTopic) return;
+    window.SunnyNativeBridge?.stopBackgroundSync?.();
+    if (!syncEnabled || !cleanSyncTopic) {
+      setSyncStatus('off');
+      return;
+    }
+    setSyncStatus('connecting');
     let cancelled = false;
 
     const applyFirebaseRoom = (roomData, allowSeedMissing = false) => {
@@ -3856,6 +3747,8 @@ export default function App() {
         } else {
           applyFirebaseRoom(roomData, allowSeedMissing);
         }
+        initialSyncDoneRef.current = true;
+        setSyncStatus('live');
       } catch {
         // ignore transient network errors
       }
@@ -3938,243 +3831,6 @@ export default function App() {
       unsub();
       document.removeEventListener('visibilitychange', onResumeFb);
       window.removeEventListener('focus', onResumeFb);
-    };
-  }, [syncEnabled, cleanSyncTopic]);
-
-  // Real-time SSE listener + 24/7 native background service sync
-  const prevSyncEnabledRef = useRef(syncEnabled);
-  useEffect(() => {
-    if (!syncEnabled || !cleanSyncTopic) {
-      setSyncStatus('off');
-      if (prevSyncEnabledRef.current) {
-        window.SunnyNativeBridge?.stopBackgroundSync?.();
-      }
-      prevSyncEnabledRef.current = false;
-      return;
-    }
-    prevSyncEnabledRef.current = true;
-    setSyncStatus('connecting');
-    window.SunnyNativeBridge?.startBackgroundSync?.(cleanSyncTopic, deviceId);
-
-    window.receiveSunnySyncPayload = (rawPayload, immediate = false) => {
-      try {
-        const lines = String(rawPayload || '').split('\n').filter((l) => l.trim().startsWith('{'));
-        if (lines.length === 0) return 'OK';
-        // Deduplicate queued background messages: keep only the latest SYNC/KHATA/CAT snapshot + DELTAs
-        let latestSync = null;
-        let latestKhata = null;
-        let latestCat = null;
-        const deltas = [];
-        for (const line of lines) {
-          try {
-            const p = JSON.parse(line);
-            if (!p || !p.type) continue;
-            if (p.type === 'SUNNY_SYNC_V1') latestSync = p;
-            else if (p.type === 'SUNNY_KHATA_V1') latestKhata = p;
-            else if (p.type === 'SUNNY_CAT_V1') latestCat = p;
-            else deltas.push(p);
-          } catch {}
-        }
-        const toMerge = [];
-        if (latestSync) toMerge.push(latestSync);
-        if (latestKhata) toMerge.push(latestKhata);
-        if (latestCat) toMerge.push(latestCat);
-        toMerge.push(...deltas);
-        const runMerge = () => {
-          let anyMerged = false;
-          for (const p of toMerge) {
-            try {
-              if (mergeRemoteSyncPayloadRef.current?.(p)) anyMerged = true;
-            } catch {}
-          }
-          setSyncStatus('live');
-        };
-        if (immediate) {
-          runMerge();
-        } else {
-          setTimeout(runMerge, 0);
-        }
-        return 'OK';
-      } catch {
-        return 'ERR';
-      }
-    };
-
-    try {
-      const pendingBg = window.SunnyNativeBridge?.consumePendingBackgroundSync?.();
-      if (pendingBg) {
-        window.receiveSunnySyncPayload(pendingBg, true);
-      }
-    } catch {
-      // ignore
-    }
-
-    pullSyncHistory(false);
-
-    const sendHeartbeat = () => {
-      try {
-        if (mqttClientRef.current && mqttClientRef.current.connected) {
-          const localList = entriesRef.current || [];
-          const localBatches = customerBatchesRef.current || [];
-          const localPl = plHistoryRef.current || [];
-          const localTot = Math.round(localList.reduce((s, e) => s + Number(e.amount || 0), 0));
-          mqttClientRef.current.publish(
-            `${cleanSyncTopic}/dev/${deviceId}`,
-            JSON.stringify({
-              type: 'SUNNY_PING_V1',
-              senderId: deviceId,
-              senderName: deviceNameRef.current || 'Phone',
-              entriesCount: localList.length,
-              grandTotal: localTot,
-              batchesCount: localBatches.length,
-              plCount: localPl.length,
-              sentAt: Date.now(),
-            }),
-            { retain: true, qos: 0 }
-          );
-          setSyncStatus('live');
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-      clientId: `sunny_web_${deviceId}_${Math.random().toString(16).slice(2, 6)}`,
-      clean: true,
-      reconnectPeriod: 1000,
-      connectTimeout: 8000,
-    });
-    mqttClientRef.current = client;
-
-    client.on('connect', () => {
-      setSyncStatus('live');
-      client.subscribe([
-        `${cleanSyncTopic}/sync`,
-        `${cleanSyncTopic}/delta`,
-        `${cleanSyncTopic}/khata`,
-        `${cleanSyncTopic}/req`,
-        `${cleanSyncTopic}/dev/+`,
-        `${cleanSyncTopic}/dev_bg/+`,
-        `${cleanSyncTopic}/category`,
-      ]);
-      sendHeartbeat();
-      setTimeout(() => {
-        initialSyncDoneRef.current = true;
-        if (pendingCatPushRef.current && mqttClientRef.current?.connected) {
-          const pc = pendingCatPushRef.current;
-          pendingCatPushRef.current = null;
-          mqttClientRef.current.publish(
-            `${cleanSyncTopic}/category`,
-            JSON.stringify({
-              type: 'SUNNY_CAT_V1',
-              senderId: deviceId,
-              category: pc.category,
-              isLocked: pc.isLocked,
-              sentAt: pc.sentAt,
-            }),
-            { retain: true, qos: 1 }
-          );
-        }
-        if (pendingPushRef.current) {
-          pushSyncSnapshotRef.current?.(entriesRef.current);
-        }
-        requestSyncFromPeers();
-      }, 600);
-    });
-
-    client.on('reconnect', () => setSyncStatus('connecting'));
-    client.on('error', () => setSyncStatus('error'));
-
-    client.on('message', (_topic, messageBuf) => {
-      try {
-        const payload = JSON.parse(messageBuf.toString());
-        if (payload && payload.type === 'SUNNY_CAT_V1') {
-          if (
-            payload.senderId !== deviceId &&
-            CATEGORIES.includes(payload.category) &&
-            Number(payload.sentAt || 0) > lastCatSyncAtRef.current
-          ) {
-            lastCatSyncAtRef.current = Number(payload.sentAt);
-            skipNextCatPushRef.current = true;
-            setActiveCategory(payload.category);
-            if (typeof payload.isLocked === 'boolean') setIsLocked(payload.isLocked);
-            showToast(`🔄 Switched to ${payload.category}`);
-          }
-          return;
-        }
-        mergeRemoteSyncPayloadRef.current?.(payload);
-      } catch {
-        // ignore non-json messages
-      }
-    });
-
-    const hbInterval = setInterval(() => {
-      sendHeartbeat();
-      const now = Date.now();
-      let active = 1;
-      for (const [pid, ts] of peersRef.current.entries()) {
-        if (pid !== deviceId && now - ts < 120000) active++;
-      }
-      setConnectedCount(active);
-    }, 15000);
-
-    const handleResumeSync = () => {
-      if (document.visibilityState === 'visible') {
-        try {
-          const pendingBg = window.SunnyNativeBridge?.consumePendingBackgroundSync?.();
-          if (pendingBg) {
-            window.receiveSunnySyncPayload?.(pendingBg);
-          }
-        } catch {
-          // ignore
-        }
-        if (mqttClientRef.current && !mqttClientRef.current.connected) {
-          try {
-            mqttClientRef.current.reconnect();
-          } catch {
-            // ignore
-          }
-        } else if (mqttClientRef.current && mqttClientRef.current.connected) {
-          if (pendingPushRef.current) {
-            pushSyncSnapshotRef.current?.(entriesRef.current);
-          } else {
-            // Unsubscribe & re-subscribe so EMQX re-delivers retained /category & /sync on resume
-            const resumeTopics = [
-              `${cleanSyncTopic}/sync`,
-              `${cleanSyncTopic}/khata`,
-              `${cleanSyncTopic}/req`,
-              `${cleanSyncTopic}/dev/+`,
-              `${cleanSyncTopic}/dev_bg/+`,
-              `${cleanSyncTopic}/category`,
-            ];
-            try {
-              mqttClientRef.current.unsubscribe(resumeTopics, () => {
-                try {
-                  mqttClientRef.current?.subscribe(resumeTopics);
-                } catch {}
-              });
-            } catch {}
-          }
-        }
-        requestSyncFromPeers();
-        sendHeartbeat();
-      }
-    };
-    document.addEventListener('visibilitychange', handleResumeSync);
-    window.addEventListener('focus', handleResumeSync);
-
-    return () => {
-      clearInterval(hbInterval);
-      document.removeEventListener('visibilitychange', handleResumeSync);
-      window.removeEventListener('focus', handleResumeSync);
-      try {
-        client.end(true);
-      } catch {
-        // ignore
-      }
-      mqttClientRef.current = null;
-      delete window.receiveSunnySyncPayload;
     };
   }, [syncEnabled, cleanSyncTopic]);
 

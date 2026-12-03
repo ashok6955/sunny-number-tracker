@@ -394,25 +394,8 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void startBackgroundSync(String topic, String deviceId) {
-            if (topic == null || topic.trim().isEmpty()) return;
-            runOnUiThread(() -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 201);
-                }
-                requestBatteryExemptionOnce();
-                Intent svc = new Intent(MainActivity.this, SunnySyncService.class);
-                svc.setAction(SunnySyncService.ACTION_START);
-                svc.putExtra("topic", topic.trim());
-                if (deviceId != null && !deviceId.trim().isEmpty()) {
-                    svc.putExtra("deviceId", deviceId.trim());
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(svc);
-                } else {
-                    startService(svc);
-                }
-            });
+            stopBackgroundSync();
+            clearPendingSyncFile();
         }
 
         @JavascriptInterface
