@@ -401,9 +401,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void stopBackgroundSync() {
             runOnUiThread(() -> {
-                Intent svc = new Intent(MainActivity.this, SunnySyncService.class);
-                svc.setAction(SunnySyncService.ACTION_STOP);
-                startService(svc);
+                try {
+                    stopService(new Intent(MainActivity.this, SunnySyncService.class));
+                    android.app.NotificationManager nm = (android.app.NotificationManager)
+                            getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) nm.cancel(1002);
+                } catch (Exception ignored) {}
             });
         }
 

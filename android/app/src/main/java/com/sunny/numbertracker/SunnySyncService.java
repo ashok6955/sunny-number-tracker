@@ -74,7 +74,7 @@ public class SunnySyncService extends Service {
         if (ACTION_STOP.equals(action)) {
             prefs.edit().putBoolean(KEY_SYNC_ENABLED, false).apply();
             stopWorker();
-            showSyncOffNotification("सिंक ऑफ है अभी इस ऐप्लिकेशन का");
+            cancelOffAlert();
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
