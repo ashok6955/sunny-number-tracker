@@ -1294,6 +1294,9 @@ function analyzeWhatsAppText(raw) {
       .replace(/^[,.\]\s=+/]+/, '')
       .replace(/[.,_\s]+$/, '')
       .trim();
+    if (!/\)/.test(line) && /\b(?:into|intu|ento|intoo)\b/i.test(line)) {
+      line = line.replace(/\(+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
     if (!line) continue;
 
     if (/(?<=\binto\s+\d+(?:\.\d+)?(?:\s*jc)?)\s+(?=\d)/i.test(line)) {
@@ -5542,16 +5545,15 @@ export default function App() {
     });
   };
 
-  const handleCancelPendingAdd = () => {
-    const raw = (pendingConfirm?.rawText || '').trim();
-    const cancelSlipId = pendingConfirm?.copySlipId;
+  const dismissPendingCopySlip = (raw, cancelSlipId) => {
+    const trimmedRaw = (raw || '').trim();
     const removedIds = [];
     if (cancelSlipId) removedIds.push(cancelSlipId);
     setCopiedSlips((prev) =>
       prev.filter((s) => {
         if (!s) return false;
         const matchId = cancelSlipId && s.id === cancelSlipId;
-        const matchUnlinkedRaw = !s.batchId && raw && (s.rawText || '').trim() === raw;
+        const matchUnlinkedRaw = !s.batchId && trimmedRaw && (s.rawText || '').trim() === trimmedRaw;
         if (matchId || matchUnlinkedRaw) {
           removedIds.push(s.id);
           return false;
@@ -5567,19 +5569,24 @@ export default function App() {
       setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
     }
     if (window.SunnyNativeBridge?.markClipHandled) {
-      window.SunnyNativeBridge.markClipHandled(raw);
+      window.SunnyNativeBridge.markClipHandled(trimmedRaw);
     }
+  };
+
+  const handleCancelPendingAdd = () => {
+    dismissPendingCopySlip(pendingConfirm?.rawText, pendingConfirm?.copySlipId);
     setPendingConfirm(null);
     setInputText('');
   };
 
   const handleMarkWrongAndSaveFailed = () => {
     if (!pendingConfirm) return;
-    const { rawText, fromBridge } = pendingConfirm;
+    const { rawText, fromBridge, copySlipId } = pendingConfirm;
     recordFailedPatterns(
       [{ rawLine: rawText.trim(), reason: 'Marked as wrong parsing by user (saved to Failed)', userMarkedWrong: true }],
       rawText
     );
+    dismissPendingCopySlip(rawText, copySlipId);
     setPendingConfirm(null);
     setInputText('');
     showToast('⚠️ Saved to Failed Patterns History');
