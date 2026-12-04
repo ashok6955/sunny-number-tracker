@@ -11895,10 +11895,18 @@ export default function App() {
                     const cleanNm = stripKhataModeCodes(nm) || nm;
                     const finalAsCash = hasH2HCode ? true : hasM2HCode ? false : Boolean(asCash);
                     const digitsOnly = cleanNm.replace(/\D/g, '');
-                    const existingCust = findMatchingCustomer(customers, cleanNm, digitsOnly);
+                    const normNew = cleanNm.toLowerCase();
+                    const existingCust = customers.find((c) => {
+                      const cName = (c?.name || '').trim().toLowerCase();
+                      if (cName && cName === normNew) return true;
+                      if (digitsOnly.length >= 10 && (c?.phone || '').replace(/\D/g, '') === digitsOnly) return true;
+                      return false;
+                    });
                     if (existingCust) {
                       if (Boolean(existingCust.isCashPunter) === finalAsCash) {
-                        showToast('Customer already exists');
+                        setKhataNewNameInput('');
+                        setSelectedCustomerId(existingCust.id);
+                        showToast(`Opened existing customer: ${existingCust.name}`);
                         return;
                       }
                       setCustomers((prev) =>
@@ -12231,7 +12239,7 @@ export default function App() {
                               cursor: 'pointer',
                             }}
                           >
-                            {cust.isCashPunter ? '💵 Cash Punter ✓' : '💵 Cash बनाएं'}
+                            {cust.isCashPunter ? '💵 Cash Punter ✓ (Morning बनाएं)' : '🌅 Morning ✓ (Cash बनाएं)'}
                           </button>
                           <button
                             type="button"
@@ -13542,7 +13550,7 @@ export default function App() {
                           <button
                             onClick={() => addManualCustomer(true)}
                             style={{
-                              background: '#d97706',
+                              background: '#0284c7',
                               border: 'none',
                               color: '#ffffff',
                               borderRadius: '8px',
@@ -13561,7 +13569,7 @@ export default function App() {
                           type="text"
                           value={khataSearch}
                           onChange={(e) => setKhataSearch(e.target.value)}
-                          placeholder="Search Customer..."
+                          placeholder="Search Customer (e.g. AN)..."
                           style={{
                             width: '100%',
                             background: t.inputBg,
@@ -13573,6 +13581,93 @@ export default function App() {
                             outline: 'none',
                           }}
                         />
+
+                        {/* Immediate Search Results with 1-Tap Cash/Morning Toggle */}
+                        {q && (
+                          <div
+                            style={{
+                              background: t.cardBg,
+                              border: '1.5px solid #0284c7',
+                              borderRadius: '12px',
+                              overflow: 'hidden',
+                              maxHeight: '240px',
+                              overflowY: 'auto',
+                            }}
+                          >
+                            {allStats.filter(
+                              (s) =>
+                                (s.cust.name || '').toLowerCase().includes(q) ||
+                                (s.cust.phone || '').includes(q)
+                            ).length === 0 ? (
+                              <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: t.textMuted }}>
+                                "{khataSearch}" naam ka koi customer nahi mila
+                              </div>
+                            ) : (
+                              allStats
+                                .filter(
+                                  (s) =>
+                                    (s.cust.name || '').toLowerCase().includes(q) ||
+                                    (s.cust.phone || '').includes(q)
+                                )
+                                .map((st) => {
+                                  const disp = getCustDisplay(st.cust);
+                                  const isCash = Boolean(st.cust.isCashPunter);
+                                  return (
+                                    <div
+                                      key={`ks-${st.cust.id}`}
+                                      onClick={() => setSelectedCustomerId(st.cust.id)}
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        padding: '9px 11px',
+                                        borderBottom: `1px solid ${t.cardBorder}`,
+                                        cursor: 'pointer',
+                                        gap: '8px',
+                                      }}
+                                    >
+                                      <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ fontSize: '12.5px', fontWeight: 900, color: t.textPrimary }}>{disp.primary}</div>
+                                        <div style={{ fontSize: '10.5px', color: t.textSecondary }}>
+                                          ₹{Math.round(st.totalSale).toLocaleString('en-IN')} • {st.batches.length} Slips
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const nextCash = !isCash;
+                                          let updatedC = null;
+                                          setCustomers((prev) =>
+                                            prev.map((c) => {
+                                              if (c.id !== st.cust.id) return c;
+                                              updatedC = { ...c, isCashPunter: nextCash, forcePass: nextCash };
+                                              return updatedC;
+                                            })
+                                          );
+                                          if (updatedC) pushDeltaSync([], {}, [updatedC], []);
+                                          showToast(nextCash ? `💵 ${st.cust.name} -> Cash Punter ✓` : `🌅 ${st.cust.name} -> Morning ✓`);
+                                        }}
+                                        style={{
+                                          background: isCash ? '#0284c7' : '#7c3aed',
+                                          color: '#ffffff',
+                                          border: 'none',
+                                          borderRadius: '7px',
+                                          padding: '5px 9px',
+                                          fontSize: '10.5px',
+                                          fontWeight: 800,
+                                          cursor: 'pointer',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {isCash ? '💵 Cash ✓' : '🌅 Morning ✓'}
+                                      </button>
+                                    </div>
+                                  );
+                                })
+                            )}
+                          </div>
+                        )}
 
                         {/* Sort Bar */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
