@@ -1910,14 +1910,16 @@ function analyzeWhatsAppText(raw) {
 
     // Lookahead: if line is a multi-number list (e.g. "60*48*75*21*13" or "76=71=26=21=20=70" or "20.70.15") followed later by an amount line, buffer it instead of treating the last number as amount
     let deferToBuffer = false;
+    const isDoubleCommaPair = /^\s*\d{1,3}\s*,{2,}\s*\d+(?:\.\d+)?\s*$/.test(originalLine);
     const isDotOnlyJodiList = /^\d{2}(?:\.\d{2}){2,}$/.test(cleaned);
     const eqCount = (cleaned.match(/=/g) || []).length;
     if (isDotOnlyJodiList) {
       deferToBuffer = true;
     } else if (!/(?:\*\*|#|@|×)/.test(cleaned) && /^[\d\s.,/_+\-\\*=]+$/.test(cleaned) && eqCount !== 1) {
       const candidateNums = extractJodiList(cleaned);
-      // Do not defer a simple single "num * amt" or "num - amt" pair (like "05*50" or "21-10")
-      const isSingleStarPair = !/\*\s*$/.test(originalLine) && /^\d{1,3}\s*[*=:\-]\s*\d+(?:\.\d+)?$/.test(cleaned);
+      // Do not defer a simple single "num * amt", "num - amt", "num,,amt", or "num.amt" pair
+      const isSingleDotAmt = /^\d{1,2}\.\d{3,4}$/.test(cleaned);
+      const isSingleStarPair = isDoubleCommaPair || isSingleDotAmt || (!/\*\s*$/.test(originalLine) && /^\d{1,3}\s*[*=:\-]\s*\d+(?:\.\d+)?$/.test(cleaned));
       if (candidateNums.length >= 2 && !isSingleStarPair) {
         for (let k = i + 1; k < lines.length; k++) {
           const nxt = lines[k].trim();
@@ -1930,6 +1932,10 @@ function analyzeWhatsAppText(raw) {
           }
           const nxtCleaned = nxt.replace(/\b(?:gb|gl|gali|fd|fbd|fb|ds|sg|db|gzb|gz)\b/gi, ' ').replace(/[-_]+$/g, '').trim();
           if (/^[\d\s._,\-]+$/.test(nxtCleaned)) {
+            // Two consecutive "XX.YY" lines (e.g. 07.30 followed by 27.30) are individual jodi.amt pairs, not columnar rows
+            if (/^\d{1,2}\.\d{1,4}$/.test(cleaned) && /^\d{1,2}\.\d{1,4}$/.test(nxtCleaned)) {
+              break;
+            }
             const nxtTokens = nxtCleaned.split(/[\s._,\-]+/).filter(Boolean);
             if (nxtTokens.length === candidateNums.length) {
               deferToBuffer = true;
@@ -1946,6 +1952,7 @@ function analyzeWhatsAppText(raw) {
       cleaned.match(
         /^([\d\s.,/_+\-\\*=*#]+?)\s*(?:=\/+|=+|\*\*|\*|\/\/|\.\s*\/\s*\+|\/\+|\/|#|:|---|--|-|\+|,{2,}|\.+|@|×|x)\s*(\d+(?:\.\d+)?)$/i
       ) ||
+      (isDoubleCommaPair && cleaned.match(/^(\d{1,3})\s*,\s*(\d+(?:\.\d+)?)$/)) ||
       cleaned.match(/^([\d.,\s]+?)\s{3,}(\d+(?:\.\d+)?)$/)
     );
     if (sepMatch) {
@@ -4437,7 +4444,7 @@ export default function App() {
         fbPatch(cleanSyncTopic, 'meta', {
           liveStats: { summary, category: activeCategory, total: catTot, updatedAt: Date.now() },
         });
-      } else {
+      } else if (!syncEnabled || !cleanSyncTopic) {
         lastLiveSummaryRef.current = summary;
       }
     } catch {
