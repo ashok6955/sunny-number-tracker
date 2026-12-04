@@ -1630,7 +1630,7 @@ function analyzeWhatsAppText(raw) {
     // 2. Clean common noise words & currency symbols
     line = line.replace(/\s*(\d*)\s*_{3,}\s*\d?\s+(\d+(?:\.\d+)?)\s*$/, ' $1 into $2').trim();
 
-    const isMultiDotJodi = /^\d{2}(?:\.\d{2}){2,}[.,\s]*$/.test(line);
+    const isMultiDotJodi = /^\d{2}(?:\.+\d{2}){2,}[.,\s]*$/.test(line);
     const isZeroPaddedJodiLine = /\b0\d\b/.test(line) && /^\d{2}(?:[.,\s]+\d{2})+[.,\s]*$/.test(line);
     const hasUpcomingAmtAfter = lines.slice(i + 1).some((l) => {
       const lt = l.trim();
@@ -1920,7 +1920,7 @@ function analyzeWhatsAppText(raw) {
     // Lookahead: if line is a multi-number list (e.g. "60*48*75*21*13" or "76=71=26=21=20=70" or "20.70.15") followed later by an amount line, buffer it instead of treating the last number as amount
     let deferToBuffer = false;
     const isDoubleCommaPair = /^\s*\d{1,3}\s*,{2,}\s*\d+(?:\.\d+)?\s*$/.test(originalLine);
-    const isDotOnlyJodiList = /^\d{2}(?:\.\d{2}){2,}$/.test(cleaned);
+    const isDotOnlyJodiList = /^\d{2}(?:\.+\d{2}){2,}$/.test(cleaned);
     const eqCount = (cleaned.match(/=/g) || []).length;
     if (isDotOnlyJodiList) {
       deferToBuffer = true;
@@ -5561,10 +5561,15 @@ export default function App() {
       (!isPending && Array.isArray(tx.items) ? tx.items.map((x) => x.id) : []).filter(Boolean)
     );
     for (const id of idSet) deletedIdsRef.current.add(id);
-    if (idSet.size > 0) {
-      setEntries((prev) => prev.filter((item) => !idSet.has(item.id)));
+    if (idSet.size > 0 || tx.batchId) {
+      setEntries((prev) =>
+        prev.filter((item) => !idSet.has(item.id) && (!tx.batchId || item.batchId !== tx.batchId))
+      );
     }
     persistSyncMeta();
+    if (syncEnabled && syncRoomId && tx.batchId) {
+      fbPatch(syncRoomId, 'batches', { [`cb-${tx.batchId}`]: null });
+    }
 
     setCopiedSlips((prev) =>
       prev.filter((s) => {
