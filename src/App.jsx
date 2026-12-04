@@ -3437,16 +3437,24 @@ export default function App() {
         for (const rc of payload.customers) {
           if (!rc?.id) continue;
           const lc = map.get(rc.id);
-          if (!lc || (rc.lastActiveAt || 0) > (lc.lastActiveAt || 0) || (rc.paymentsUpdatedAt || 0) > (lc.paymentsUpdatedAt || 0) || (typeof rc.isCashPunter === 'boolean' && rc.isCashPunter !== lc.isCashPunter)) {
+          const rCashTs = Number(rc.cashModeUpdatedAt || rc.lastActiveAt || 0);
+          const lCashTs = Number(lc?.cashModeUpdatedAt || lc?.lastActiveAt || 0);
+          const cashNewer = typeof rc.isCashPunter === 'boolean' && rc.isCashPunter !== lc?.isCashPunter && rCashTs >= lCashTs;
+          if (!lc || (rc.lastActiveAt || 0) > (lc.lastActiveAt || 0) || (rc.paymentsUpdatedAt || 0) > (lc.paymentsUpdatedAt || 0) || cashNewer) {
             const mergedPayments =
               (rc.paymentsUpdatedAt || 0) >= (lc?.paymentsUpdatedAt || 0)
                 ? rc.payments ?? lc?.payments ?? []
                 : lc?.payments ?? [];
             const preservedCash =
-              typeof rc.isCashPunter === 'boolean'
+              typeof rc.isCashPunter === 'boolean' && rCashTs >= lCashTs
                 ? rc.isCashPunter
                 : Boolean(lc?.isCashPunter);
-            map.set(rc.id, { ...rc, isCashPunter: preservedCash, payments: mergedPayments });
+            map.set(rc.id, {
+              ...rc,
+              isCashPunter: preservedCash,
+              cashModeUpdatedAt: Math.max(rCashTs, lCashTs),
+              payments: mergedPayments,
+            });
             custChanged = true;
           }
         }
@@ -4726,7 +4734,21 @@ export default function App() {
       const cleanCustName = stripKhataModeCodes(selName) || selName;
       const finalCustNameResolved = existingCust?.name || cleanCustName || selPhone;
       const isOneTimeMorningOnCash = overrideMode === 'morning' && Boolean(existingCust?.isCashPunter);
-      const effIsCashPunter = hasH2HCode ? true : isOneTimeMorningOnCash ? true : hasM2HCode ? false : Boolean(existingCust?.isCashPunter);
+      const explicitMorningInKhataCommit = Boolean(
+        existingCust && !existingCust.isCashPunter && Number(existingCust.cashModeUpdatedAt || 0) > 0
+      );
+      const effIsCashPunter =
+        overrideMode === 'cash'
+          ? true
+          : overrideMode === 'morning' || explicitMorningInKhataCommit
+            ? false
+            : hasH2HCode
+              ? true
+              : isOneTimeMorningOnCash
+                ? true
+                : hasM2HCode
+                  ? false
+                  : Boolean(existingCust?.isCashPunter);
 
       const hasPPCode = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const hasLLCode = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(cleanSrc);
@@ -12205,42 +12227,55 @@ export default function App() {
                               {rm.label}
                             </button>
                           ))}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextCash = !cust.isCashPunter;
-                              setCustomers((prev) =>
-                                prev.map((c) =>
-                                  c.id === cust.id
-                                    ? {
+                          <div style={{ flex: '1 1 100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginTop: '2px' }}>
+                            {[
+                              { asCash: false, label: '🌅 Morning', active: !cust.isCashPunter, col: '#7c3aed' },
+                              { asCash: true, label: '💵 Cash (C)', active: Boolean(cust.isCashPunter), col: '#0284c7' },
+                            ].map((opt) => (
+                              <button
+                                key={`cust-mode-${opt.asCash}`}
+                                type="button"
+                                onClick={() => {
+                                  const tsNow = Date.now();
+                                  let updatedC = null;
+                                  setCustomers((prev) =>
+                                    prev.map((c) => {
+                                      if (c.id !== cust.id) return c;
+                                      updatedC = {
                                         ...c,
-                                        isCashPunter: nextCash,
-                                        forcePass: nextCash ? true : c.forcePass,
-                                        forceSafe: nextCash ? false : c.forceSafe,
-                                      }
-                                    : c
-                                )
-                              );
-                              showToast(
-                                nextCash
-                                  ? `💵 ${disp.primary}: Cash Punter ON (100% आगे पास)`
-                                  : `🌅 ${disp.primary}: Morning Khata पर शिफ्ट`
-                              );
-                            }}
-                            style={{
-                              flex: '1 1 auto',
-                              background: cust.isCashPunter ? '#0284c7' : t.cardBg,
-                              border: `1px solid ${cust.isCashPunter ? '#0284c7' : t.cardBorder}`,
-                              color: cust.isCashPunter ? '#ffffff' : (themeMode === 'light' ? '#0369a1' : '#38bdf8'),
-                              borderRadius: '8px',
-                              padding: '5px 8px',
-                              fontSize: '10px',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {cust.isCashPunter ? '💵 Cash Punter ✓ (Morning बनाएं)' : '🌅 Morning ✓ (Cash बनाएं)'}
-                          </button>
+                                        isCashPunter: opt.asCash,
+                                        forcePass: opt.asCash ? true : false,
+                                        forceSafe: opt.asCash ? false : c.forceSafe,
+                                        cashModeUpdatedAt: tsNow,
+                                        lastActiveAt: Math.max(Number(c.lastActiveAt || 0), tsNow),
+                                      };
+                                      return updatedC;
+                                    })
+                                  );
+                                  if (updatedC) pushDeltaSync([], {}, [updatedC], []);
+                                  showToast(
+                                    opt.asCash
+                                      ? `💵 ${disp.primary}: Cash Punter ✓`
+                                      : `🌅 ${disp.primary}: Morning Khata ✓`
+                                  );
+                                }}
+                                style={{
+                                  width: '100%',
+                                  background: opt.active ? opt.col : t.cardBg,
+                                  border: `1.5px solid ${opt.active ? opt.col : t.cardBorder}`,
+                                  color: opt.active ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '8px',
+                                  padding: '6px 8px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {opt.label} {opt.active ? '✓' : ''}
+                              </button>
+                            ))}
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
@@ -13632,36 +13667,54 @@ export default function App() {
                                           ₹{Math.round(st.totalSale).toLocaleString('en-IN')} • {st.batches.length} Slips
                                         </div>
                                       </div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          const nextCash = !isCash;
-                                          let updatedC = null;
-                                          setCustomers((prev) =>
-                                            prev.map((c) => {
-                                              if (c.id !== st.cust.id) return c;
-                                              updatedC = { ...c, isCashPunter: nextCash, forcePass: nextCash };
-                                              return updatedC;
-                                            })
-                                          );
-                                          if (updatedC) pushDeltaSync([], {}, [updatedC], []);
-                                          showToast(nextCash ? `💵 ${st.cust.name} -> Cash Punter ✓` : `🌅 ${st.cust.name} -> Morning ✓`);
-                                        }}
-                                        style={{
-                                          background: isCash ? '#0284c7' : '#7c3aed',
-                                          color: '#ffffff',
-                                          border: 'none',
-                                          borderRadius: '7px',
-                                          padding: '5px 9px',
-                                          fontSize: '10.5px',
-                                          fontWeight: 800,
-                                          cursor: 'pointer',
-                                          whiteSpace: 'nowrap',
-                                        }}
-                                      >
-                                        {isCash ? '💵 Cash ✓' : '🌅 Morning ✓'}
-                                      </button>
+                                      <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                                        {[
+                                          { asCash: false, label: '🌅 Morning', active: !isCash, col: '#7c3aed' },
+                                          { asCash: true, label: '💵 C', active: isCash, col: '#0284c7' },
+                                        ].map((btn) => (
+                                          <button
+                                            key={`ks-btn-${btn.asCash}`}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              const tsNow = Date.now();
+                                              let updatedC = null;
+                                              setCustomers((prev) =>
+                                                prev.map((c) => {
+                                                  if (c.id !== st.cust.id) return c;
+                                                  updatedC = {
+                                                    ...c,
+                                                    isCashPunter: btn.asCash,
+                                                    forcePass: btn.asCash ? true : false,
+                                                    cashModeUpdatedAt: tsNow,
+                                                    lastActiveAt: Math.max(Number(c.lastActiveAt || 0), tsNow),
+                                                  };
+                                                  return updatedC;
+                                                })
+                                              );
+                                              if (updatedC) pushDeltaSync([], {}, [updatedC], []);
+                                              showToast(
+                                                btn.asCash
+                                                  ? `💵 ${st.cust.name} -> Cash Punter ✓`
+                                                  : `🌅 ${st.cust.name} -> Morning ✓`
+                                              );
+                                            }}
+                                            style={{
+                                              background: btn.active ? btn.col : t.inputBg,
+                                              color: btn.active ? '#ffffff' : t.textSecondary,
+                                              border: `1px solid ${btn.active ? btn.col : t.cardBorder}`,
+                                              borderRadius: '7px',
+                                              padding: '5px 8px',
+                                              fontSize: '10.5px',
+                                              fontWeight: 800,
+                                              cursor: 'pointer',
+                                              whiteSpace: 'nowrap',
+                                            }}
+                                          >
+                                            {btn.label}
+                                          </button>
+                                        ))}
+                                      </div>
                                     </div>
                                   );
                                 })
@@ -19542,7 +19595,12 @@ export default function App() {
               : null);
           const hasH2HCheck = KHATA_H2H_REGEX.test(pRawCheck) || KHATA_H2H_REGEX.test(pNameCheck);
           const hasM2HCheck = KHATA_M2H_REGEX.test(pRawCheck) || KHATA_M2H_REGEX.test(pNameCheck);
-          const autoCashPunter = hasH2HCheck || (!hasM2HCheck && Boolean(pCustCheck?.isCashPunter));
+          const explicitMorningInKhata = Boolean(
+            pCustCheck && !pCustCheck.isCashPunter && Number(pCustCheck.cashModeUpdatedAt || 0) > 0
+          );
+          const autoCashPunter =
+            !explicitMorningInKhata &&
+            (hasH2HCheck || (!hasM2HCheck && Boolean(pCustCheck?.isCashPunter)));
           const autoGroupWork = !pendingConfirm.customerId && !cleanPNameCheck && !hasH2HCheck && !hasM2HCheck;
           const resolvedMode =
             pendingConfirm.overrideMode ||
