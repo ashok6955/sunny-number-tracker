@@ -267,6 +267,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String getDeviceLabel() {
+            String model = android.os.Build.MODEL != null ? android.os.Build.MODEL.trim() : "Phone";
+            boolean isWorkProfile = android.os.Process.myUserHandle().hashCode() != 0;
+            return model + (isWorkProfile ? " (Island)" : " (Main)");
+        }
+
+        @JavascriptInterface
         public boolean copyTextToClipboard(String text) {
             if (text == null) return false;
             try {

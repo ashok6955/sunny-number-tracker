@@ -2314,6 +2314,17 @@ export default function App() {
   const [expandedEntryId, setExpandedEntryId] = useState(null);
   const [historyCategoryFilter, setHistoryCategoryFilter] = useState(null); // null => activeCategory | 'ALL' | cat
   const [historyWhatsAppPopup, setHistoryWhatsAppPopup] = useState(null);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyActionTx, setHistoryActionTx] = useState(null);
+  const [historyEditState, setHistoryEditState] = useState(null); // { tx, items: [{number, amount}], numInput, amtInput }
+  const [historyJantriTx, setHistoryJantriTx] = useState(null);
+  const getCurrentDeviceLabel = () => {
+    try {
+      const lbl = window.SunnyNativeBridge?.getDeviceLabel?.();
+      if (lbl && lbl.trim()) return lbl.trim();
+    } catch {}
+    return `Phone (${String(deviceId || '').slice(-4) || 'Web'})`;
+  };
   const [jodiRatePer10, setJodiRatePer10] = useState(() => {
     const n = Number(localStorage.getItem('sunny_jodi_rate_v1') || '950');
     return Number.isFinite(n) && n > 0 ? n : 950;
@@ -4545,6 +4556,8 @@ export default function App() {
         batchOwnerMap.set(b.batchId, {
           customerId: b.customerId || '__GROUP__',
           customerName: b.customerId === '__GROUP__' ? 'Group' : b.customerName || 'Group',
+          deviceLabel: b.deviceLabel || '',
+          rawText: b.rawText || '',
         });
       }
     }
@@ -4554,113 +4567,13 @@ export default function App() {
         ...tx,
         customerId: owner?.customerId || '__GROUP__',
         customerName: owner?.customerName || 'Group',
+        deviceLabel: owner?.deviceLabel || '',
+        rawText: batchSources[tx.batchId] || owner?.rawText || '',
         inBox: true,
       };
     });
-    const normTxt = (txt) => (txt || '').replace(/\s+/g, ' ').trim();
-    const buildItemSig = (cat, items, total) => {
-      if (!Array.isArray(items) || items.length === 0) return '';
-      const byNum = new Map();
-      for (const it of items) {
-        const n = Number(it?.number);
-        const a = Number(it?.amount || 0);
-        if (!Number.isFinite(n) || a <= 0) continue;
-        byNum.set(n, (byNum.get(n) || 0) + a);
-      }
-      if (byNum.size === 0) return '';
-      const parts = [...byNum.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([n, a]) => `${n}:${Math.round(a * 100) / 100}`);
-      return `${cat}::${Math.round(Number(total || 0) * 100) / 100}::${parts.join(',')}`;
-    };
-
-    const inBoxBatchIds = new Set(inBoxList.map((tx) => tx.batchId));
-    const inBoxRawTextSet = new Set();
-    const inBoxSigSet = new Set();
-    for (const tx of inBoxList) {
-      const txt = normTxt(batchSources[tx.batchId]);
-      if (txt) inBoxRawTextSet.add(`${tx.category}::${txt}`);
-      const sig = buildItemSig(tx.category, tx.items, tx.totalAmount);
-      if (sig) inBoxSigSet.add(sig);
-    }
-    const todayKey = getTodayDateKey();
-
-    const pendingList = [];
-    const seenPendingIds = new Set();
-    const seenPendingTexts = new Set();
-    const seenPendingSigs = new Set();
-
-    // 1. Check copiedSlips not yet in Jantri Box
-    for (const s of copiedSlips) {
-      if (!s) continue;
-      if (effectiveHistoryCat !== 'ALL' && s.category !== effectiveHistoryCat) continue;
-      if (s.dateKey !== todayKey) continue;
-      const clearTs = Number(categoryClearAtRef.current?.[s.category] || 0);
-      if (clearTs > 0 && Number(s.createdAt || 0) <= clearTs) continue;
-      if (s.batchId && inBoxBatchIds.has(s.batchId)) continue;
-      const cleanSlipTxt = normTxt(s.rawText);
-      const slipTextKey = cleanSlipTxt ? `${s.category}::${cleanSlipTxt}` : '';
-      if (slipTextKey && inBoxRawTextSet.has(slipTextKey)) continue;
-      const slipSig = buildItemSig(s.category, s.items, s.totalAmount);
-      if (slipSig && inBoxSigSet.has(slipSig)) continue;
-      const pid = s.batchId || s.id;
-      if (seenPendingIds.has(pid)) continue;
-      if (slipTextKey && seenPendingTexts.has(slipTextKey)) continue;
-      if (slipSig && seenPendingSigs.has(slipSig)) continue;
-      seenPendingIds.add(pid);
-      if (slipTextKey) seenPendingTexts.add(slipTextKey);
-      if (slipSig) seenPendingSigs.add(slipSig);
-      pendingList.push({
-        batchId: pid,
-        copySlipId: s.id,
-        category: s.category,
-        time: s.time,
-        createdAt: s.createdAt || 0,
-        items: s.items || [],
-        totalAmount: Number(s.totalAmount || 0),
-        rawText: s.rawText || '',
-        customerId: s.customerId || null,
-        customerName: s.customerName || '',
-        customerPhone: s.customerPhone || '',
-        inBox: false,
-      });
-    }
-
-    // 2. Check customerBatches for today whose batchId is missing from Jantri Box
-    for (const b of customerBatches) {
-      if (!b || !b.batchId) continue;
-      if (effectiveHistoryCat !== 'ALL' && b.category !== effectiveHistoryCat) continue;
-      if (b.dateKey !== todayKey) continue;
-      const clearTs = Number(categoryClearAtRef.current?.[b.category] || 0);
-      if (clearTs > 0 && Number(b.createdAt || 0) <= clearTs) continue;
-      if (inBoxBatchIds.has(b.batchId) || seenPendingIds.has(b.batchId)) continue;
-      const cleanBatchTxt = normTxt(b.rawText);
-      const batchTextKey = cleanBatchTxt ? `${b.category}::${cleanBatchTxt}` : '';
-      if (batchTextKey && inBoxRawTextSet.has(batchTextKey)) continue;
-      const batchSig = buildItemSig(b.category, b.items, b.total);
-      if (batchSig && inBoxSigSet.has(batchSig)) continue;
-      if (batchTextKey && seenPendingTexts.has(batchTextKey)) continue;
-      if (batchSig && seenPendingSigs.has(batchSig)) continue;
-      seenPendingIds.add(b.batchId);
-      if (batchTextKey) seenPendingTexts.add(batchTextKey);
-      if (batchSig) seenPendingSigs.add(batchSig);
-      pendingList.push({
-        batchId: b.batchId,
-        category: b.category,
-        time: b.time,
-        createdAt: b.createdAt || 0,
-        items: b.items || [],
-        totalAmount: Number(b.total || 0),
-        rawText: b.rawText || '',
-        customerId: b.customerId === '__GROUP__' ? null : b.customerId,
-        customerName: b.customerId === '__GROUP__' ? '' : b.customerName || '',
-        customerPhone: '',
-        inBox: false,
-      });
-    }
-
-    return [...pendingList, ...inBoxList].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  }, [entries, effectiveHistoryCat, activeCategory, categoryEntries, copiedSlips, customerBatches, batchSources]);
+    return inBoxList.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }, [entries, effectiveHistoryCat, activeCategory, categoryEntries, customerBatches, batchSources]);
 
   const selectedBoxEntries = useMemo(() => {
     if (!selectedBox) return [];
@@ -5007,6 +4920,7 @@ export default function App() {
         batchId,
         customerId: finalCustId,
         customerName: finalCustName,
+        deviceLabel: getCurrentDeviceLabel(),
         dateKey,
         dateLabel,
         time: timeStr,
@@ -5112,6 +5026,7 @@ export default function App() {
         batchId,
         customerId: '__GROUP__',
         customerName: 'Group',
+        deviceLabel: getCurrentDeviceLabel(),
         isGroup: true,
         dateKey,
         dateLabel,
@@ -5326,50 +5241,7 @@ export default function App() {
       }
     }
     const detectedCust = extractCustomerFromText(rawText, customers);
-    // Create History record immediately on copy/paste (marked Pending unless already in Jantri Box)
-    const copyNow = Date.now();
-    const recentExistingSlip = copiedSlips.find(
-      (s) =>
-        s &&
-        !s.batchId &&
-        s.category === effectiveCat &&
-        (s.rawText || '').trim() === trimmedIncoming &&
-        copyNow - (s.createdAt || 0) < 15000
-    );
-    const copySlipId = recentExistingSlip?.id || `cs-${copyNow}-${Math.random().toString(36).slice(2, 6)}`;
-    if (!duplicateMatch && !recentExistingSlip) {
-      const copyTimeStr = new Date(copyNow).toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      const copyTotal = sortedResults.reduce((s, x) => s + Number(x.amount || 0), 0);
-      const copySlipObj = {
-        id: copySlipId,
-        batchId: null,
-        category: effectiveCat,
-        dateKey: getTodayDateKey(),
-        time: copyTimeStr,
-        rawText: trimmedIncoming,
-        items: sortedResults.map((x) => ({ number: x.number, amount: x.amount })),
-        totalAmount: copyTotal,
-        customerId: detectedCust.matchedCustomer?.id || null,
-        customerName: detectedCust.matchedCustomer?.name || detectedCust.detectedName || '',
-        customerPhone: detectedCust.matchedCustomer?.phone || detectedCust.detectedPhone || '',
-        createdAt: copyNow,
-      };
-      setCopiedSlips((prev) => {
-        const isRecentDup = prev.some(
-          (s) =>
-            s.id === copySlipId ||
-            (s.category === effectiveCat &&
-              (s.rawText || '').trim() === trimmedIncoming &&
-              copyNow - (s.createdAt || 0) < 15000)
-        );
-        if (isRecentDup) return prev;
-        pushDeltaSync([], {}, [], [], [copySlipObj]);
-        return [copySlipObj, ...prev].slice(0, 120);
-      });
-    }
+    const copySlipId = null;
 
     // Allow re-copying the same message when user actively copies it again (MainActivity filters stale clipTime)
 
@@ -5707,6 +5579,49 @@ export default function App() {
 
     const total = Number(tx.totalAmount || 0);
     showToast(`Deleted ${tx.items?.length || 0} Jodis (₹${total.toLocaleString('en-IN')})`);
+  };
+
+  const handleSaveHistoryEdit = (tx, updatedItems) => {
+    if (!tx || !tx.batchId) return;
+    const validItems = (updatedItems || [])
+      .map((it) => ({ number: Number(it.number), amount: Number(it.amount) }))
+      .filter((it) => Number.isFinite(it.number) && it.number >= 0 && it.number <= 99 && Number.isFinite(it.amount) && it.amount > 0);
+    if (validItems.length === 0) {
+      handleDeleteHistoryTx(tx);
+      setHistoryEditState(null);
+      return;
+    }
+    const oldIds = (tx.items || []).map((x) => x.id).filter(Boolean);
+    for (const id of oldIds) deletedIdsRef.current.add(id);
+    const now = Date.now();
+    const baseTs = Number(tx.createdAt || now);
+    const newItems = validItems.map((it, idx) => ({
+      id: `${now}-ed-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      batchId: tx.batchId,
+      category: tx.category,
+      number: it.number,
+      amount: it.amount,
+      time: tx.time,
+      createdAt: baseTs + idx,
+    }));
+    const newTotal = validItems.reduce((s, x) => s + x.amount, 0);
+    const nextEntries = [...entriesRef.current.filter((e) => e.batchId !== tx.batchId && !oldIds.includes(e.id)), ...newItems];
+    setEntries(nextEntries);
+
+    const updatedBatches = [];
+    setCustomerBatches((prev) =>
+      prev.map((b) => {
+        if (b?.batchId !== tx.batchId) return b;
+        const nextB = { ...b, items: validItems, mainItems: validItems, total: newTotal };
+        updatedBatches.push(nextB);
+        return nextB;
+      })
+    );
+    persistSyncMeta();
+    pushDeltaSync(newItems, {}, [], updatedBatches, [], oldIds);
+    setTimeout(() => pushSyncSnapshot(nextEntries), 150);
+    setHistoryEditState(null);
+    showToast(`✅ Updated ${validItems.length} Jodis (₹${newTotal.toLocaleString('en-IN')})`);
   };
 
   const handleUndoLast = () => {
@@ -18036,394 +17951,757 @@ export default function App() {
                   )}
                 </>
               ) : (
-                <>
-                  {/* Full Category Entry History View (with Time + Remove button) */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <button
-                        onClick={() => setToolsView('menu')}
-                        title="Back to Menu"
+                (() => {
+                  const qHist = historySearch.trim().toLowerCase();
+                  const visibleHistoryTxs = qHist
+                    ? filteredHistoryTransactions.filter(
+                        (tx) =>
+                          (tx.customerName || '').toLowerCase().includes(qHist) ||
+                          (tx.deviceLabel || '').toLowerCase().includes(qHist) ||
+                          (tx.category || '').toLowerCase().includes(qHist)
+                      )
+                    : filteredHistoryTransactions;
+                  const histTotalAmt = visibleHistoryTxs.reduce((s, tx) => s + Number(tx.totalAmount || 0), 0);
+
+                  return (
+                    <>
+                      {/* Deep Navy Header matching Live Transaction Design */}
+                      <div
                         style={{
-                          background: t.inputBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          color: t.textPrimary,
-                          borderRadius: '8px',
-                          padding: '5px 7px',
-                          cursor: 'pointer',
+                          background: '#132b52',
+                          color: '#ffffff',
+                          borderRadius: '12px',
+                          padding: '10px 12px',
                           display: 'flex',
+                          justifyContent: 'space-between',
                           alignItems: 'center',
                         }}
                       >
-                        <ArrowLeft size={15} />
-                      </button>
-                      <div>
-                        <h2 style={{ fontSize: '16px', fontWeight: 800, color: t.textPrimary }}>
-                          {effectiveHistoryCat === 'ALL' ? 'All Games' : effectiveHistoryCat} — History ({filteredHistoryTransactions.length})
-                        </h2>
-                        <p style={{ fontSize: '11px', color: t.textSecondary }}>
-                          ✓ In Box: {filteredHistoryTransactions.filter((x) => x.inBox !== false).length} • ⏳ Pending: {filteredHistoryTransactions.filter((x) => x.inBox === false).length}
-                        </p>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {filteredHistoryTransactions.some((x) => x.inBox === false) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const pendingTxs = filteredHistoryTransactions.filter((x) => x.inBox === false);
-                            const rmIds = [];
-                            pendingTxs.forEach((ptx) => {
-                              if (ptx.copySlipId) rmIds.push(ptx.copySlipId);
-                              if (ptx.batchId) rmIds.push(ptx.batchId);
-                            });
-                            copiedSlips.forEach((s) => {
-                              if (s && !s.batchId && (effectiveHistoryCat === 'ALL' || s.category === effectiveHistoryCat)) {
-                                rmIds.push(s.id);
-                              }
-                            });
-                            const uniq = [...new Set(rmIds.filter(Boolean))];
-                            uniq.forEach((id) => deletedIdsRef.current.add(id));
-                            persistSyncMeta();
-                            setCopiedSlips((prev) =>
-                              prev.filter((s) => s && !uniq.includes(s.id) && (s.batchId || (effectiveHistoryCat !== 'ALL' && s.category !== effectiveHistoryCat)))
-                            );
-                            setCustomerBatches((prev) => prev.filter((b) => !b?.batchId || !uniq.includes(b.batchId)));
-                            pushDeltaSync([], {}, [], [], [], uniq);
-                            setTimeout(() => pushSyncSnapshot(entriesRef.current), 150);
-                            showToast(`Cleared ${pendingTxs.length} Pending entries across all phones`);
-                          }}
-                          style={{
-                            background: 'rgba(225, 29, 72, 0.16)',
-                            border: '1px solid #f43f5e',
-                            color: '#fb7185',
-                            borderRadius: '8px',
-                            padding: '4px 8px',
-                            fontSize: '10.5px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Clear Pending
-                        </button>
-                      )}
-                      <button
-                        onClick={() => setToolsView(null)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: t.textSecondary,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <X size={20} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Game Category Filter Pills in History */}
-                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', paddingBottom: '4px' }}>
-                    {['ALL', ...CATEGORIES].map((catOpt) => {
-                      const active = effectiveHistoryCat === catOpt;
-                      return (
-                        <button
-                          key={`hist-cat-${catOpt}`}
-                          type="button"
-                          onClick={() => setHistoryCategoryFilter(catOpt)}
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: '999px',
-                            fontSize: '11px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            background: active ? t.accent : t.inputBg,
-                            color: active ? '#ffffff' : t.textSecondary,
-                            border: `1px solid ${active ? t.accent : t.cardBorder}`,
-                          }}
-                        >
-                          {catOpt === 'ALL' ? 'All' : catOpt}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    className="grid-scroll"
-                    style={{
-                      overflowY: 'auto',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                      flex: 1,
-                      minHeight: '240px',
-                    }}
-                  >
-                    {filteredHistoryTransactions.length === 0 ? (
-                      <p
-                        style={{
-                          fontSize: '13px',
-                          color: t.textMuted,
-                          textAlign: 'center',
-                          padding: '24px 0',
-                        }}
-                      >
-                        No entries in {effectiveHistoryCat === 'ALL' ? 'any game' : effectiveHistoryCat} yet.
-                      </p>
-                    ) : (
-                      filteredHistoryTransactions.map((tx, idx) => {
-                        const isOpen = expandedBatchId === tx.batchId;
-                        const srcMsg = batchSources[tx.batchId] || tx.rawText || '';
-                        const isPendingBox = tx.inBox === false;
-                        const previewText = tx.items
-                          .slice(0, 5)
-                          .map((x) => `${String(x.number).padStart(2, '0')}=₹${x.amount}`)
-                          .join(', ') + (tx.items.length > 5 ? ` +${tx.items.length - 5} more` : '');
-                        return (
-                          <div
-                            key={tx.batchId}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setToolsView('menu')}
+                            title="Back to Menu"
                             style={{
-                              background: isPendingBox ? 'rgba(245, 158, 11, 0.10)' : t.inputBg,
-                              border: `1px solid ${
-                                isPendingBox
-                                  ? 'rgba(245, 158, 11, 0.55)'
-                                  : isOpen
-                                    ? t.accent
-                                    : t.cardBorder
-                              }`,
-                              borderRadius: '12px',
-                              padding: '10px',
+                              background: 'rgba(255,255,255,0.14)',
+                              border: 'none',
+                              color: '#ffffff',
+                              borderRadius: '8px',
+                              padding: '5px 8px',
+                              cursor: 'pointer',
                               display: 'flex',
-                              flexDirection: 'column',
-                              gap: '8px',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <ArrowLeft size={15} />
+                          </button>
+                          <div>
+                            <h2 style={{ fontSize: '15px', fontWeight: 900, letterSpacing: '0.4px' }}>
+                              {effectiveHistoryCat === 'ALL' ? 'ALL GAMES' : effectiveHistoryCat} HISTORY ({visibleHistoryTxs.length})
+                            </h2>
+                            <p style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.75)', fontWeight: 600 }}>
+                              Tap any slip for Edit / Delete / Jantri / WhatsApp
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setToolsView(null)}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#ffffff',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
+
+                      {/* Game Category Filter Pills */}
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                        {['ALL', ...CATEGORIES].map((catOpt) => {
+                          const active = effectiveHistoryCat === catOpt;
+                          return (
+                            <button
+                              key={`hist-cat-${catOpt}`}
+                              type="button"
+                              onClick={() => setHistoryCategoryFilter(catOpt)}
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '999px',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                                background: active ? '#132b52' : t.inputBg,
+                                color: active ? '#ffffff' : t.textSecondary,
+                                border: `1px solid ${active ? '#f0956a' : t.cardBorder}`,
+                              }}
+                            >
+                              {catOpt === 'ALL' ? 'All' : catOpt}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* SEARCH PARTY OR PHONE */}
+                      <input
+                        type="text"
+                        value={historySearch}
+                        onChange={(e) => setHistorySearch(e.target.value)}
+                        placeholder="SEARCH PARTY OR PHONE..."
+                        style={{
+                          width: '100%',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '10px',
+                          padding: '8px 12px',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          outline: 'none',
+                        }}
+                      />
+
+                      {/* Clean Transaction Rows */}
+                      <div
+                        className="grid-scroll"
+                        style={{
+                          overflowY: 'auto',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          background: '#ffffff',
+                          borderRadius: '12px',
+                          border: '1px solid #cbd5e1',
+                          flex: 1,
+                          minHeight: '220px',
+                        }}
+                      >
+                        {visibleHistoryTxs.length === 0 ? (
+                          <p
+                            style={{
+                              fontSize: '13px',
+                              color: '#64748b',
+                              textAlign: 'center',
+                              padding: '28px 0',
+                              fontWeight: 600,
+                            }}
+                          >
+                            No entries in {effectiveHistoryCat === 'ALL' ? 'any game' : effectiveHistoryCat} yet.
+                          </p>
+                        ) : (
+                          visibleHistoryTxs.map((tx, idx) => (
+                            <div
+                              key={tx.batchId}
+                              onClick={() => setHistoryActionTx(tx)}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'flex-start',
+                                padding: '10px 12px',
+                                borderBottom: '1px solid #e2e8f0',
+                                borderLeft: tx.items.length >= 25 ? '4px solid #ef4444' : '4px solid transparent',
+                                cursor: 'pointer',
+                                gap: '8px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0, flex: 1 }}>
+                                <span style={{ fontSize: '13px', fontWeight: 700, color: '#334155', minWidth: '20px' }}>
+                                  {idx + 1}.
+                                </span>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a', wordBreak: 'break-word' }}>
+                                    {tx.customerName && tx.customerName !== 'Group' ? tx.customerName : 'Group'}
+                                    {effectiveHistoryCat === 'ALL' && (
+                                      <span
+                                        style={{
+                                          marginLeft: '6px',
+                                          fontSize: '10px',
+                                          fontWeight: 800,
+                                          background: '#e0f2fe',
+                                          color: '#0369a1',
+                                          padding: '1px 5px',
+                                          borderRadius: '5px',
+                                        }}
+                                      >
+                                        {tx.category}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#1d9bf0', marginTop: '2px' }}>
+                                    {tx.deviceLabel ? `📱 ${tx.deviceLabel}` : `${tx.items.length} Jodis`}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                <div style={{ fontSize: '14.5px', fontWeight: 900, color: '#0f172a' }}>
+                                  {tx.totalAmount.toLocaleString('en-IN')} /-
+                                </div>
+                                <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 600, marginTop: '2px' }}>
+                                  {tx.time}
+                                </div>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {/* Bottom Sticky TOTAL AMOUNT Bar */}
+                      <div
+                        style={{
+                          background: '#132b52',
+                          color: '#ffffff',
+                          borderRadius: '10px',
+                          padding: '10px 14px',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontWeight: 900,
+                          fontSize: '13.5px',
+                        }}
+                      >
+                        <span>TOTAL AMOUNT</span>
+                        <span>₹{histTotalAmt.toLocaleString('en-IN')}</span>
+                      </div>
+
+                      {/* Row Action Popup (EDIT / DELETE / JANTRI / WHATSAPP PARCHI / CLOSE) */}
+                      {historyActionTx && (
+                        <div
+                          onClick={() => setHistoryActionTx(null)}
+                          style={{
+                            position: 'fixed',
+                            inset: 0,
+                            background: 'rgba(2, 6, 23, 0.72)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '18px',
+                            zIndex: 10020,
+                          }}
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              width: '100%',
+                              maxWidth: '340px',
+                              background: '#ffffff',
+                              borderRadius: '14px',
+                              overflow: 'hidden',
+                              boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
                             }}
                           >
                             <div
                               style={{
+                                background: '#132b52',
+                                color: '#ffffff',
+                                padding: '12px 14px',
+                                textAlign: 'center',
+                                fontWeight: 900,
+                                fontSize: '14px',
+                              }}
+                            >
+                              {historyActionTx.customerName && historyActionTx.customerName !== 'Group'
+                                ? historyActionTx.customerName
+                                : 'Group'}{' '}
+                              ({historyActionTx.category})
+                            </div>
+                            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              <div
+                                style={{
+                                  border: '1px solid #cbd5e1',
+                                  borderRadius: '10px',
+                                  padding: '10px 12px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748b' }}>
+                                  AMOUNT ({historyActionTx.items.length}J)
+                                </span>
+                                <span style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
+                                  {historyActionTx.totalAmount.toLocaleString('en-IN')} /-
+                                </span>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const tx = historyActionTx;
+                                    setHistoryActionTx(null);
+                                    setHistoryEditState({
+                                      tx,
+                                      items: tx.items.map((x) => ({ number: x.number, amount: x.amount })),
+                                      numInput: '',
+                                      amtInput: '',
+                                    });
+                                  }}
+                                  style={{
+                                    background: '#132b52',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '10px',
+                                    fontSize: '12.5px',
+                                    fontWeight: 900,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  EDIT
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const tx = historyActionTx;
+                                    setHistoryActionTx(null);
+                                    handleDeleteHistoryTx(tx);
+                                  }}
+                                  style={{
+                                    background: '#ef4444',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '8px',
+                                    padding: '10px',
+                                    fontSize: '12.5px',
+                                    fontWeight: 900,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  DELETE
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const tx = historyActionTx;
+                                  setHistoryActionTx(null);
+                                  setHistoryJantriTx(tx);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  background: '#132b52',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '10px',
+                                  fontSize: '12.5px',
+                                  fontWeight: 900,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                JANTRI
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const tx = historyActionTx;
+                                  const srcMsg = (tx.batchId && batchSources[tx.batchId]) || tx.rawText || '';
+                                  setHistoryActionTx(null);
+                                  setHistoryWhatsAppPopup({
+                                    batchId: tx.batchId,
+                                    category: tx.category,
+                                    time: tx.time,
+                                    count: tx.items.length,
+                                    totalAmount: tx.totalAmount,
+                                    rawText: srcMsg,
+                                  });
+                                }}
+                                style={{
+                                  width: '100%',
+                                  background: '#16a34a',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '10px',
+                                  fontSize: '12.5px',
+                                  fontWeight: 900,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                💬 WHATSAPP PARCHI (VIEW / COPY)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setHistoryActionTx(null)}
+                                style={{
+                                  width: '100%',
+                                  background: '#334155',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '8px',
+                                  padding: '10px',
+                                  fontSize: '12.5px',
+                                  fontWeight: 900,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                CLOSE
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* EDIT UTTAR Modal */}
+                      {historyEditState && (
+                        <div
+                          onClick={() => setHistoryEditState(null)}
+                          style={{
+                            position: 'fixed',
+                            inset: 0,
+                            background: 'rgba(2, 6, 23, 0.85)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '12px',
+                            zIndex: 10025,
+                          }}
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              width: '100%',
+                              maxWidth: '400px',
+                              maxHeight: '88vh',
+                              background: '#f3f5f8',
+                              borderRadius: '16px',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              flexDirection: 'column',
+                            }}
+                          >
+                            <div
+                              style={{
+                                background: '#132b52',
+                                color: '#ffffff',
+                                padding: '12px 14px',
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                gap: '6px',
+                                fontWeight: 900,
                               }}
                             >
-                              <div
-                                onClick={() => setExpandedBatchId(isOpen ? null : tx.batchId)}
-                                style={{ flex: 1, cursor: 'pointer', minWidth: 0 }}
+                              <span>
+                                ✏️ EDIT {historyEditState.tx.category} —{' '}
+                                {historyEditState.tx.customerName || 'Group'}
+                              </span>
+                              <span>
+                                Total ₹
+                                {historyEditState.items
+                                  .reduce((s, x) => s + Number(x.amount || 0), 0)
+                                  .toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <div
+                              style={{
+                                padding: '10px',
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr auto',
+                                gap: '8px',
+                              }}
+                            >
+                              <input
+                                type="number"
+                                placeholder="NUMBER"
+                                value={historyEditState.numInput}
+                                onChange={(e) =>
+                                  setHistoryEditState((prev) => (prev ? { ...prev, numInput: e.target.value } : null))
+                                }
+                                style={{
+                                  background: '#ffffff',
+                                  color: '#0f172a',
+                                  border: '1px solid #cbd5e1',
+                                  borderRadius: '10px',
+                                  padding: '8px',
+                                  textAlign: 'center',
+                                  fontWeight: 800,
+                                  fontSize: '13px',
+                                }}
+                              />
+                              <input
+                                type="number"
+                                placeholder="AMOUNT"
+                                value={historyEditState.amtInput}
+                                onChange={(e) =>
+                                  setHistoryEditState((prev) => (prev ? { ...prev, amtInput: e.target.value } : null))
+                                }
+                                style={{
+                                  background: '#ffffff',
+                                  color: '#0f172a',
+                                  border: '1px solid #cbd5e1',
+                                  borderRadius: '10px',
+                                  padding: '8px',
+                                  textAlign: 'center',
+                                  fontWeight: 800,
+                                  fontSize: '13px',
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const n = parseInt(historyEditState.numInput, 10);
+                                  const a = parseFloat(historyEditState.amtInput);
+                                  if (Number.isNaN(n) || n < 0 || n > 99 || Number.isNaN(a) || a <= 0) {
+                                    showToast('Enter valid Number (00-99) and Amount');
+                                    return;
+                                  }
+                                  setHistoryEditState((prev) =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: [{ number: n, amount: a }, ...prev.items],
+                                          numInput: '',
+                                          amtInput: '',
+                                        }
+                                      : null
+                                  );
+                                }}
+                                style={{
+                                  background: '#132b52',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '10px',
+                                  padding: '8px 14px',
+                                  fontWeight: 900,
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                }}
                               >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
-                                  <span
+                                ADD
+                              </button>
+                            </div>
+                            <div
+                              className="grid-scroll"
+                              style={{
+                                flex: 1,
+                                overflowY: 'auto',
+                                background: '#d9f9c7',
+                                padding: '10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '7px',
+                              }}
+                            >
+                              {historyEditState.items.map((it, idx) => (
+                                <div
+                                  key={`ed-row-${idx}`}
+                                  style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: '1fr 1fr auto',
+                                    gap: '8px',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <div
                                     style={{
-                                      fontSize: '10px',
+                                      background: '#ffffff',
+                                      borderRadius: '10px',
+                                      padding: '8px',
+                                      textAlign: 'center',
                                       fontWeight: 800,
-                                      padding: '1px 6px',
-                                      borderRadius: '6px',
-                                      background: t.accentSoft,
-                                      color: t.accentText,
+                                      color: '#0f172a',
+                                      fontSize: '13px',
                                     }}
                                   >
-                                    {tx.category}
-                                  </span>
-                                  <span
+                                    {String(it.number).padStart(2, '0')}
+                                  </div>
+                                  <div
                                     style={{
-                                      fontSize: '9.5px',
+                                      background: '#ffffff',
+                                      borderRadius: '10px',
+                                      padding: '8px',
+                                      textAlign: 'center',
                                       fontWeight: 800,
-                                      padding: '1px 6px',
-                                      borderRadius: '6px',
-                                      background: isPendingBox ? 'rgba(245, 158, 11, 0.22)' : 'rgba(16, 185, 129, 0.18)',
-                                      color: isPendingBox ? '#fbbf24' : '#34d399',
+                                      color: '#0f172a',
+                                      fontSize: '13px',
                                     }}
                                   >
-                                    {isPendingBox ? '⏳ Pending' : '✓ In Box'}
-                                  </span>
-                                  <span
-                                    style={{
-                                      fontSize: '9.5px',
-                                      fontWeight: 800,
-                                      padding: '1px 6px',
-                                      borderRadius: '6px',
-                                      background:
-                                        tx.customerName && tx.customerName !== 'Group'
-                                          ? 'rgba(139, 92, 246, 0.2)'
-                                          : 'rgba(14, 165, 233, 0.18)',
-                                      color:
-                                        tx.customerName && tx.customerName !== 'Group'
-                                          ? '#a78bfa'
-                                          : '#38bdf8',
-                                    }}
-                                  >
-                                    {tx.customerName && tx.customerName !== 'Group'
-                                      ? `👤 ${tx.customerName}`
-                                      : '👥 Group'}
-                                  </span>
-                                  <span style={{ fontSize: '12px', fontWeight: 800, color: t.textPrimary }}>
-                                    #{filteredHistoryTransactions.length - idx} • {tx.items.length}J
-                                  </span>
-                                  <span style={{ fontSize: '12px', fontWeight: 800, color: t.accentText }}>
-                                    ₹{tx.totalAmount.toLocaleString('en-IN')}
-                                  </span>
-                                  <span style={{ fontSize: '10px', color: t.textMuted }}>
-                                    • {tx.time}
-                                  </span>
-                                </div>
-                                <div style={{ fontSize: '11px', color: t.textSecondary, marginTop: '3px' }}>
-                                  {previewText} {isOpen ? '▲' : '▼'}
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                                {isPendingBox && (
+                                    {it.amount}
+                                  </div>
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      let cId = tx.customerId || null;
-                                      let cName = tx.customerName && tx.customerName !== 'Group' ? tx.customerName : '';
-                                      let cPhone = tx.customerPhone || '';
-                                      if (!cId && !cName && srcMsg) {
-                                        const det = extractCustomerFromText(srcMsg, customers);
-                                        cId = det.matchedCustomer?.id || null;
-                                        cName = det.matchedCustomer?.name || det.detectedName || '';
-                                        cPhone = det.matchedCustomer?.phone || det.detectedPhone || '';
-                                      }
-                                      commitParsedEntries(
-                                        tx.items,
-                                        '',
-                                        srcMsg,
-                                        [tx.category],
-                                        {
-                                          customerId: cId,
-                                          customerName: cName,
-                                          customerPhone: cPhone,
-                                        }
-                                      );
-                                      showToast(
-                                        `Added to ${tx.category} Box${cName ? ` (${cName})` : ' (Group)'}`
-                                      );
-                                    }}
+                                    onClick={() =>
+                                      setHistoryEditState((prev) =>
+                                        prev
+                                          ? { ...prev, items: prev.items.filter((_, i) => i !== idx) }
+                                          : null
+                                      )
+                                    }
                                     style={{
-                                      background: '#f59e0b',
+                                      background: '#ef4444',
+                                      color: '#ffffff',
                                       border: 'none',
-                                      color: '#111827',
-                                      borderRadius: '8px',
-                                      padding: '6px 9px',
-                                      fontSize: '10.5px',
-                                      fontWeight: 800,
+                                      borderRadius: '10px',
+                                      padding: '8px 12px',
+                                      fontWeight: 900,
+                                      fontSize: '11px',
                                       cursor: 'pointer',
                                     }}
                                   >
-                                    + Add to Box
+                                    REMOVE
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setHistoryWhatsAppPopup({
-                                      batchId: tx.batchId,
-                                      category: tx.category,
-                                      time: tx.time,
-                                      count: tx.items.length,
-                                      totalAmount: tx.totalAmount,
-                                      rawText: srcMsg,
-                                    })
-                                  }
-                                  title="View exact WhatsApp message"
-                                  style={{
-                                    background: 'rgba(16, 185, 129, 0.16)',
-                                    border: '1px solid #10b981',
-                                    color: '#34d399',
-                                    borderRadius: '8px',
-                                    padding: '6px 8px',
-                                    fontSize: '10px',
-                                    fontWeight: 800,
-                                    cursor: 'pointer',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  WhatsApp
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteHistoryTx(tx)}
-                                  title="Delete entire pattern"
-                                  style={{
-                                    background: 'rgba(225, 29, 72, 0.14)',
-                                    border: '1px solid #f43f5e',
-                                    color: '#fb7185',
-                                    borderRadius: '8px',
-                                    padding: '6px 8px',
-                                    fontSize: '10px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '3px',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  <Trash2 size={12} />
-                                  Del
-                                </button>
-                              </div>
+                                </div>
+                              ))}
                             </div>
-
-                            {isOpen && (
-                              <div
+                            <div
+                              style={{
+                                background: '#132b52',
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setHistoryEditState(null)}
                                 style={{
-                                  borderTop: `1px dashed ${t.cardBorder}`,
-                                  paddingTop: '8px',
-                                  display: 'flex',
-                                  flexWrap: 'wrap',
-                                  gap: '5px',
+                                  background: 'transparent',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRight: '1px solid rgba(255,255,255,0.2)',
+                                  padding: '12px',
+                                  fontWeight: 900,
+                                  fontSize: '13px',
+                                  cursor: 'pointer',
                                 }}
                               >
-                                {tx.items.map((ent) => (
-                                  <span
-                                    key={ent.id}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '5px',
-                                      background: t.cardBg,
-                                      border: `1px solid ${t.cardBorder}`,
-                                      borderRadius: '7px',
-                                      padding: '3px 7px',
-                                      fontSize: '11px',
-                                      fontWeight: 700,
-                                      color: t.textPrimary,
-                                    }}
-                                  >
-                                    <span>
-                                      {String(ent.number).padStart(2, '0')} ={' '}
-                                      <span style={{ color: t.accentText }}>₹{ent.amount}</span>
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteEntry(ent.id)}
-                                      title="Delete this jodi"
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveHistoryEdit(historyEditState.tx, historyEditState.items)}
+                                style={{
+                                  background: 'transparent',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  padding: '12px',
+                                  fontWeight: 900,
+                                  fontSize: '13px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 5-Column JANTRI Modal */}
+                      {historyJantriTx && (
+                        <div
+                          onClick={() => setHistoryJantriTx(null)}
+                          style={{
+                            position: 'fixed',
+                            inset: 0,
+                            background: 'rgba(2, 6, 23, 0.85)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '12px',
+                            zIndex: 10025,
+                          }}
+                        >
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            style={{
+                              width: '100%',
+                              maxWidth: '420px',
+                              maxHeight: '88vh',
+                              background: '#ffffff',
+                              borderRadius: '16px',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              flexDirection: 'column',
+                            }}
+                          >
+                            <div
+                              style={{
+                                background: '#132b52',
+                                color: '#ffffff',
+                                padding: '11px 14px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontWeight: 900,
+                                fontSize: '14px',
+                              }}
+                            >
+                              <span>
+                                {historyJantriTx.category} JANTRI — {historyJantriTx.customerName || 'Group'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setHistoryJantriTx(null)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#ffffff',
+                                  fontWeight: 900,
+                                  fontSize: '16px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            <div
+                              className="grid-scroll"
+                              style={{
+                                flex: 1,
+                                overflowY: 'auto',
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(5, 1fr)',
+                                background: '#f1f5f9',
+                              }}
+                            >
+                              {(() => {
+                                const jMap = {};
+                                (historyJantriTx.items || []).forEach((it) => {
+                                  jMap[it.number] = (jMap[it.number] || 0) + Number(it.amount || 0);
+                                });
+                                return Array.from({ length: 100 }, (_, i) => i + 1).map((n) => {
+                                  const val = jMap[n === 100 ? 0 : n] || 0;
+                                  return (
+                                    <div
+                                      key={`hj-${n}`}
                                       style={{
-                                        background: 'transparent',
-                                        border: 'none',
-                                        color: '#fb7185',
-                                        cursor: 'pointer',
-                                        padding: 0,
-                                        fontSize: '12px',
-                                        lineHeight: 1,
+                                        background: '#ffffff',
+                                        border: '1px solid #e2e8f0',
+                                        padding: '5px 6px',
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        fontSize: '11px',
                                       }}
                                     >
-                                      ×
-                                    </button>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
+                                      <span style={{ color: '#64748b', fontWeight: 600 }}>{n}</span>
+                                      <span style={{ color: val > 0 ? '#d97706' : '#94a3b8', fontWeight: val > 0 ? 900 : 500 }}>
+                                        {val > 0 ? val : '-'}
+                                      </span>
+                                    </div>
+                                  );
+                                });
+                              })()}
+                            </div>
+                            <div
+                              style={{
+                                background: '#132b52',
+                                color: '#ffffff',
+                                padding: '10px 14px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                fontWeight: 900,
+                                fontSize: '13.5px',
+                              }}
+                            >
+                              <span>TOTAL AMOUNT</span>
+                              <span>₹{historyJantriTx.totalAmount.toLocaleString('en-IN')}</span>
+                            </div>
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
               )}
             </div>
           </div>
