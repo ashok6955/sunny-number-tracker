@@ -8717,7 +8717,7 @@ export default function App() {
                       const cObj = custById.get(cid);
                       const cName = (cObj?.name || cObj?.phone || 'Cash Punter').trim();
                       if (!byCust.has(cid)) {
-                        byCust.set(cid, { id: cid, name: cName, total: 0, numsMap: new Map(), batchIds: new Set(), lastTs: 0 });
+                        byCust.set(cid, { id: cid, name: cName, total: 0, numsMap: new Map(), batchIds: new Set(), batchesMap: new Map(), lastTs: 0 });
                       }
                       const rec = byCust.get(cid);
                       const amt = Number(e.amount) || 0;
@@ -8730,6 +8730,23 @@ export default function App() {
                       if (e.batchId) {
                         rec.batchIds.add(e.batchId);
                         seenBatchIds.add(e.batchId);
+                        if (!rec.batchesMap.has(e.batchId)) {
+                          rec.batchesMap.set(e.batchId, {
+                            batchId: e.batchId,
+                            category: cat,
+                            time: e.time || '',
+                            createdAt: e.createdAt || 0,
+                            totalAmount: 0,
+                            items: [],
+                            inBox: true,
+                            customerName: cName,
+                            rawText: batchSources[e.batchId] || '',
+                          });
+                        }
+                        const txRec = rec.batchesMap.get(e.batchId);
+                        txRec.items.push({ id: e.id, number: e.number, amount: amt });
+                        txRec.totalAmount += amt;
+                        if ((e.createdAt || 0) > txRec.createdAt) txRec.createdAt = e.createdAt || 0;
                       }
                       if ((e.createdAt || 0) > rec.lastTs) rec.lastTs = e.createdAt || 0;
                     });
@@ -8742,19 +8759,36 @@ export default function App() {
                       const cObj = custById.get(b.customerId);
                       const cName = (cObj?.name || cObj?.phone || b.customerName || 'Cash Punter').trim();
                       if (!byCust.has(b.customerId)) {
-                        byCust.set(b.customerId, { id: b.customerId, name: cName, total: 0, numsMap: new Map(), batchIds: new Set(), lastTs: 0 });
+                        byCust.set(b.customerId, { id: b.customerId, name: cName, total: 0, numsMap: new Map(), batchIds: new Set(), batchesMap: new Map(), lastTs: 0 });
                       }
                       const rec = byCust.get(b.customerId);
+                      const bItems = [];
+                      let bTot = 0;
                       (b.items || []).forEach((it) => {
                         const amt = Number(it.amount) || 0;
                         rec.total += amt;
+                        bTot += amt;
+                        bItems.push({ id: it.id, number: it.number, amount: amt });
                         if (it.number >= 0 && it.number <= 100) {
                           const normNum = it.number === 0 ? 100 : it.number;
                           rec.numsMap.set(normNum, (rec.numsMap.get(normNum) || 0) + amt);
                           allCashNumsMap.set(normNum, (allCashNumsMap.get(normNum) || 0) + amt);
                         }
                       });
-                      if (b.batchId) rec.batchIds.add(b.batchId);
+                      if (b.batchId) {
+                        rec.batchIds.add(b.batchId);
+                        rec.batchesMap.set(b.batchId, {
+                          batchId: b.batchId,
+                          category: cat,
+                          time: b.time || '',
+                          createdAt: b.createdAt || 0,
+                          totalAmount: bTot,
+                          items: bItems,
+                          inBox: false,
+                          customerName: cName,
+                          rawText: batchSources[b.batchId] || b.rawText || '',
+                        });
+                      }
                       if ((b.createdAt || 0) > rec.lastTs) rec.lastTs = b.createdAt || 0;
                     });
 
@@ -8934,46 +8968,125 @@ export default function App() {
                                 const copyStr = numEntries
                                   .map(([num, amt]) => `${String(num === 100 ? '00' : num).padStart(2, '0')}*${Math.round(amt)}`)
                                   .join(' ');
+                                const itemBatches = [...(item.batchesMap?.values() || [])].sort(
+                                  (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+                                );
                                 return (
                                   <div
                                     key={`cash-punter-${cat}-${item.id}`}
-                                    onClick={() =>
-                                      setCashJantriModal({
-                                        title: `${cat} JANTRI — ${item.name}`,
-                                        numsMap: Object.fromEntries(item.numsMap.entries()),
-                                        total: Math.round(item.total),
-                                        copyText: copyStr,
-                                      })
-                                    }
                                     style={{
                                       display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
+                                      flexDirection: 'column',
                                       padding: '10px 12px',
                                       borderBottom: '1px solid #e2e8f0',
-                                      cursor: 'pointer',
-                                      gap: '8px',
+                                      gap: '6px',
                                     }}
                                   >
-                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
-                                      <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>{idx + 1}.</span>
-                                      <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>{item.name}</div>
-                                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#1d9bf0', marginTop: '2px' }}>
-                                          {item.batchIds.size || 1} पर्ची • {numEntries.length} जोड़ियाँ • 📊 Jantri
+                                    <div
+                                      onClick={() =>
+                                        setCashJantriModal({
+                                          title: `${cat} JANTRI — ${item.name}`,
+                                          numsMap: Object.fromEntries(item.numsMap.entries()),
+                                          total: Math.round(item.total),
+                                          copyText: copyStr,
+                                        })
+                                      }
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        cursor: 'pointer',
+                                        gap: '8px',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
+                                        <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>{idx + 1}.</span>
+                                        <div style={{ minWidth: 0 }}>
+                                          <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>{item.name}</div>
+                                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#1d9bf0', marginTop: '2px' }}>
+                                            {item.batchIds.size || 1} पर्ची • {numEntries.length} जोड़ियाँ • 📊 Jantri
+                                          </div>
                                         </div>
                                       </div>
-                                    </div>
-                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                      <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a' }}>
-                                        ₹{Math.round(item.total).toLocaleString('en-IN')} /-
-                                      </div>
-                                      {item.lastTs > 0 && (
-                                        <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>
-                                          {new Date(item.lastTs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                        <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a' }}>
+                                          ₹{Math.round(item.total).toLocaleString('en-IN')} /-
                                         </div>
-                                      )}
+                                        {item.lastTs > 0 && (
+                                          <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>
+                                            {new Date(item.lastTs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
+                                    {itemBatches.length > 0 && (
+                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingLeft: '20px' }}>
+                                        {itemBatches.map((tx, bIdx) => (
+                                          <div
+                                            key={`cash-tx-${tx.batchId}-${bIdx}`}
+                                            style={{
+                                              display: 'flex',
+                                              justifyContent: 'space-between',
+                                              alignItems: 'center',
+                                              background: '#f8fafc',
+                                              border: '1px solid #e2e8f0',
+                                              borderRadius: '7px',
+                                              padding: '4px 8px',
+                                              gap: '6px',
+                                            }}
+                                          >
+                                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#334155' }}>
+                                              पर्ची #{bIdx + 1} ({tx.time || '—'}) • {tx.items.length}J • ₹{Math.round(tx.totalAmount).toLocaleString('en-IN')}
+                                            </span>
+                                            <div style={{ display: 'flex', gap: '5px', flexShrink: 0 }}>
+                                              <button
+                                                type="button"
+                                                onClick={(ev) => {
+                                                  ev.stopPropagation();
+                                                  setHistoryEditState({
+                                                    tx,
+                                                    items: tx.items.map((x) => ({ number: x.number, amount: x.amount })),
+                                                    numInput: '',
+                                                    amtInput: '',
+                                                  });
+                                                }}
+                                                style={{
+                                                  background: '#132b52',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  borderRadius: '6px',
+                                                  padding: '4px 8px',
+                                                  fontSize: '10.5px',
+                                                  fontWeight: 800,
+                                                  cursor: 'pointer',
+                                                }}
+                                              >
+                                                ✏️ Edit
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={(ev) => {
+                                                  ev.stopPropagation();
+                                                  handleDeleteHistoryTx(tx);
+                                                }}
+                                                style={{
+                                                  background: '#ef4444',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  borderRadius: '6px',
+                                                  padding: '4px 8px',
+                                                  fontSize: '10.5px',
+                                                  fontWeight: 800,
+                                                  cursor: 'pointer',
+                                                }}
+                                              >
+                                                🗑️ Delete
+                                              </button>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
