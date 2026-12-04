@@ -2417,7 +2417,9 @@ export default function App() {
   const [expandedPlId, setExpandedPlId] = useState(null);
   const [plBoxFilter, setPlBoxFilter] = useState('all');
   const [failedFilterTab, setFailedFilterTab] = useState('all'); // 'all' | 'pending' | 'fixed'
-  const [khataListDateFilter, setKhataListDateFilter] = useState('all'); // 'today' | 'all'
+  const [khataListDateFilter, setKhataListDateFilter] = useState('all'); // 'today' | 'this_month' | 'last_month' | 'custom' | 'all'
+  const [khataCustomFrom, setKhataCustomFrom] = useState(() => `${getTodayDateKey().slice(0, 7)}-01`);
+  const [khataCustomTo, setKhataCustomTo] = useState(() => getTodayDateKey());
   const [khataDetailDateKey, setKhataDetailDateKey] = useState(() => getTodayDateKey()); // 'ALL' | 'YYYY-MM-DD'
   const [khataDayViewType, setKhataDayViewType] = useState('hisab'); // 'hisab' | 'slips'
   const [cashCutoffTimes, setCashCutoffTimes] = useState(() => {
@@ -11869,6 +11871,40 @@ export default function App() {
                     });
                   };
 
+                  const khataDateBounds = (() => {
+                    if (khataListDateFilter === 'today') {
+                      return { from: todayKey, to: todayKey, label: `Today (${todayKey})` };
+                    }
+                    if (khataListDateFilter === 'this_month') {
+                      const from = `${todayKey.slice(0, 7)}-01`;
+                      return { from, to: todayKey, label: `This Month (${from.slice(8)} → ${todayKey.slice(8)})` };
+                    }
+                    if (khataListDateFilter === 'last_month') {
+                      const [yy, mm] = todayKey.split('-').map(Number);
+                      const prevEnd = new Date(yy, mm - 1, 0);
+                      const py = prevEnd.getFullYear();
+                      const pm = String(prevEnd.getMonth() + 1).padStart(2, '0');
+                      const pd = String(prevEnd.getDate()).padStart(2, '0');
+                      const from = `${py}-${pm}-01`;
+                      const to = `${py}-${pm}-${pd}`;
+                      return { from, to, label: `Last Month (${py}-${pm})` };
+                    }
+                    if (khataListDateFilter === 'custom') {
+                      const a = khataCustomFrom || todayKey;
+                      const b = khataCustomTo || todayKey;
+                      const from = a <= b ? a : b;
+                      const to = a <= b ? b : a;
+                      return { from, to, label: `${from} → ${to}` };
+                    }
+                    return { from: '', to: '', label: 'All Time' };
+                  })();
+                  const batchMatchesKhataDate = (b) => {
+                    if (khataListDateFilter === 'all') return true;
+                    const dk = b?.dateKey || '';
+                    if (!dk) return false;
+                    return dk >= khataDateBounds.from && dk <= khataDateBounds.to;
+                  };
+
                   const rawAllStats = customers.map((c) => {
                     const st = computeCustomerStats(c);
                     if (khataPnlGame === 'ALL' && khataListDateFilter === 'all') {
@@ -11878,7 +11914,7 @@ export default function App() {
                     let gDecl = 0;
                     let gPay = 0;
                     st.batches.forEach((b) => {
-                      if (khataListDateFilter === 'today' && b.dateKey !== todayKey) return;
+                      if (!batchMatchesKhataDate(b)) return;
                       if (khataPnlGame !== 'ALL' && b.category !== khataPnlGame) return;
                       const s = Number(b.total) || 0;
                       gSale += s;
@@ -11896,12 +11932,30 @@ export default function App() {
                     };
                   }).filter((st) => (khataPnlGame === 'ALL' && khataListDateFilter === 'all') || st.totalSale > 0);
                   const allStats = sortStats(rawAllStats);
-                  const groupStats = computeCustomerStats({
+                  const rawGroupStats = computeCustomerStats({
                     id: '__GROUP__',
                     name: 'Group (No Khata)',
                     phone: '',
                     activeDays: [],
                   });
+                  const groupStats = (() => {
+                    if (khataPnlGame === 'ALL' && khataListDateFilter === 'all') return rawGroupStats;
+                    let gSale = 0;
+                    let gDecl = 0;
+                    let gPay = 0;
+                    const fBatches = rawGroupStats.batches.filter((b) => {
+                      if (!batchMatchesKhataDate(b)) return false;
+                      if (khataPnlGame !== 'ALL' && b.category !== khataPnlGame) return false;
+                      const s = Number(b.total) || 0;
+                      gSale += s;
+                      if (b.resNum) {
+                        gDecl += s;
+                        gPay += Number(b.payout) || 0;
+                      }
+                      return true;
+                    });
+                    return { ...rawGroupStats, batches: fBatches, totalSale: gSale, totalPayout: gPay, declaredSale: gDecl, net: gDecl - gPay };
+                  })();
                   const dailyList = allStats.filter((s) => s.tier === 'daily');
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
@@ -11911,7 +11965,7 @@ export default function App() {
                   const profitCustList = allStats
                     .filter(
                       (s) =>
-                        (khataPnlGame !== 'ALL' || khataListDateFilter === 'today')
+                        (khataPnlGame !== 'ALL' || khataListDateFilter !== 'all')
                           ? (s.declaredSale > 0 && s.net >= 0)
                           : (s.cust.manualTier === 'profit' || (s.declaredSale > 0 && s.net >= 0 && s.cust.manualTier !== 'loss'))
                     )
@@ -11919,7 +11973,7 @@ export default function App() {
                   const lossCustList = allStats
                     .filter(
                       (s) =>
-                        (khataPnlGame !== 'ALL' || khataListDateFilter === 'today')
+                        (khataPnlGame !== 'ALL' || khataListDateFilter !== 'all')
                           ? (s.declaredSale > 0 && s.net < 0)
                           : (s.cust.manualTier === 'loss' || (s.declaredSale > 0 && s.net < 0 && s.cust.manualTier !== 'profit'))
                     )
@@ -14230,7 +14284,7 @@ export default function App() {
                                       {isCashPop ? `💵 Cash Punters (${listPop.length})` : `🌅 Morning Customers (${listPop.length})`}
                                     </div>
                                     <div style={{ fontSize: '10.5px', color: '#bae6fd', fontWeight: 700 }}>
-                                      {khataListDateFilter === 'today' ? 'Today' : 'All Time'} • Tap customer to view games
+                                      {khataDateBounds.label} • Tap customer to view games
                                     </div>
                                   </div>
                                   <button
@@ -14366,23 +14420,27 @@ export default function App() {
                             <option value="loss_cust" style={{ color: '#0f172a', background: '#ffffff' }}>📉 Loss ({lossCustList.length})</option>
                             <option value="pnl" style={{ color: '#0f172a', background: '#ffffff' }}>📊 All P&amp;L</option>
                           </select>
-                          <button
-                            type="button"
-                            onClick={() => setKhataListDateFilter((v) => (v === 'today' ? 'all' : 'today'))}
+                          <select
+                            value={khataListDateFilter}
+                            onChange={(e) => setKhataListDateFilter(e.target.value)}
                             style={{
-                              background: khataListDateFilter === 'today' ? '#10b981' : t.inputBg,
-                              border: `1px solid ${khataListDateFilter === 'today' ? '#10b981' : t.cardBorder}`,
-                              color: khataListDateFilter === 'today' ? '#052e16' : t.textPrimary,
+                              background: khataListDateFilter !== 'all' ? '#10b981' : t.inputBg,
+                              border: `1px solid ${khataListDateFilter !== 'all' ? '#10b981' : t.cardBorder}`,
+                              color: khataListDateFilter !== 'all' ? '#052e16' : t.textPrimary,
                               borderRadius: '8px',
                               padding: '6px 8px',
                               fontSize: '10.5px',
                               fontWeight: 800,
+                              outline: 'none',
                               cursor: 'pointer',
-                              whiteSpace: 'nowrap',
                             }}
                           >
-                            {khataListDateFilter === 'today' ? '📅 Today ✓' : '📅 All Time'}
-                          </button>
+                            <option value="all" style={{ color: '#0f172a', background: '#ffffff' }}>📊 All Time</option>
+                            <option value="this_month" style={{ color: '#0f172a', background: '#ffffff' }}>📆 This Month</option>
+                            <option value="last_month" style={{ color: '#0f172a', background: '#ffffff' }}>🗓️ Last Month</option>
+                            <option value="today" style={{ color: '#0f172a', background: '#ffffff' }}>📅 Today</option>
+                            <option value="custom" style={{ color: '#0f172a', background: '#ffffff' }}>🎯 Custom Date</option>
+                          </select>
                           <select
                             value={khataPnlGame}
                             onChange={(e) => setKhataPnlGame(e.target.value)}
@@ -14407,6 +14465,78 @@ export default function App() {
                             ))}
                           </select>
                         </div>
+
+                        {khataListDateFilter === 'custom' && (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: t.inputBg, border: `1px solid ${t.cardBorder}`, borderRadius: '9px', padding: '6px 8px' }}>
+                            <label style={{ fontSize: '10px', fontWeight: 700, color: t.textSecondary, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                              From Date:
+                              <input
+                                type="date"
+                                value={khataCustomFrom}
+                                onChange={(e) => setKhataCustomFrom(e.target.value)}
+                                style={{ background: t.cardBg, color: t.textPrimary, border: `1px solid ${t.cardBorder}`, borderRadius: '6px', padding: '4px 6px', fontSize: '11px', fontWeight: 700 }}
+                              />
+                            </label>
+                            <label style={{ fontSize: '10px', fontWeight: 700, color: t.textSecondary, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                              To Date:
+                              <input
+                                type="date"
+                                value={khataCustomTo}
+                                onChange={(e) => setKhataCustomTo(e.target.value)}
+                                style={{ background: t.cardBg, color: t.textPrimary, border: `1px solid ${t.cardBorder}`, borderRadius: '6px', padding: '4px 6px', fontSize: '11px', fontWeight: 700 }}
+                              />
+                            </label>
+                          </div>
+                        )}
+
+                        {/* Live Period Profit & Loss Summary Card (This Month / Last Month / Custom / Today / All Time) */}
+                        {(() => {
+                          const mNet = morningCustList.reduce((s, r) => s + (Number(r.net) || 0), 0);
+                          const cNet = cashCustList.reduce((s, r) => s + (Number(r.net) || 0), 0);
+                          const gNet = Number(groupStats.net) || 0;
+                          const periodSale =
+                            allStats.reduce((s, r) => s + (Number(r.totalSale) || 0), 0) + (Number(groupStats.totalSale) || 0);
+                          const periodDecl =
+                            allStats.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0) + (Number(groupStats.declaredSale) || 0);
+                          const periodPay =
+                            allStats.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0) + (Number(groupStats.totalPayout) || 0);
+                          const periodNet = periodDecl - periodPay;
+                          const isPlus = periodNet >= 0;
+                          return (
+                            <div
+                              style={{
+                                background: isPlus ? 'rgba(16, 185, 129, 0.13)' : 'rgba(244, 63, 94, 0.14)',
+                                border: `1.5px solid ${isPlus ? '#10b981' : '#f43f5e'}`,
+                                borderRadius: '11px',
+                                padding: '8px 11px',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '8px',
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: '10.5px', fontWeight: 900, color: isPlus ? '#34d399' : '#fb7185' }}>
+                                  📈 {khataDateBounds.label} {khataPnlGame !== 'ALL' ? `• ${khataPnlGame}` : ''}
+                                </div>
+                                <div style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700, marginTop: '2px' }}>
+                                  Sale: ₹{Math.round(periodSale).toLocaleString('en-IN')} • Pass: ₹{Math.round(periodPay).toLocaleString('en-IN')}
+                                </div>
+                                <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700, marginTop: '1px' }}>
+                                  🌅 Morning: {mNet >= 0 ? `+₹${Math.round(mNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(mNet)).toLocaleString('en-IN')}`} • 💵 Cash: {cNet >= 0 ? `+₹${Math.round(cNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cNet)).toLocaleString('en-IN')}`}{gNet !== 0 ? ` • 👥 Grp: ${gNet >= 0 ? `+₹${Math.round(gNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(gNet)).toLocaleString('en-IN')}`}` : ''}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                <div style={{ fontSize: '15px', fontWeight: 900, color: isPlus ? '#34d399' : '#fb7185' }}>
+                                  {isPlus ? `+₹${Math.round(periodNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(periodNet)).toLocaleString('en-IN')}`}
+                                </div>
+                                <div style={{ fontSize: '9.5px', fontWeight: 900, color: isPlus ? '#10b981' : '#f43f5e' }}>
+                                  {isPlus ? 'PLUS (PROFIT)' : 'MINUS (LOSS)'}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                       {khataTab === 'group' ? (
                         (() => {
@@ -14652,7 +14782,7 @@ export default function App() {
                               const matchingBatches = s.batches.filter(
                                 (b) =>
                                   (khataPnlGame === 'ALL' || b.category === khataPnlGame) &&
-                                  (khataListDateFilter !== 'today' || b.dateKey === todayKey)
+                                  batchMatchesKhataDate(b)
                               );
                               if (matchingBatches.length === 0) return null;
                               let sale = 0;
