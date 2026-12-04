@@ -1286,7 +1286,7 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
-      .replace(/(?<=\s)(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
+      .replace(/(?<=^|[\s(])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/((?:into|intu|ento|intoo)\s+\d+(?:\.\d+)?)\)+$/gi, '$1')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
