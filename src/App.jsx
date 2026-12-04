@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v11';
+const PARSER_VERSION = 'v12';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -1286,7 +1286,7 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
-      .replace(/(?<=\s)(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b/gi, ' into $1')
+      .replace(/(?<=\s)(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/((?:into|intu|ento|intoo)\s+\d+(?:\.\d+)?)\)+$/gi, '$1')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
@@ -2653,6 +2653,9 @@ export default function App() {
   useEffect(() => {
     if (!failedPatterns || failedPatterns.length === 0) return;
     const stillFailing = failedPatterns.filter((fp) => {
+      if ((fp?.userMarkedWrong || /Marked as wrong/i.test(fp?.reason || '')) && fp?.parserVersion === PARSER_VERSION) {
+        return true;
+      }
       const txt = (fp?.line || fp?.rawLine || '').trim();
       if (!txt) return false;
       try {
@@ -5166,6 +5169,7 @@ export default function App() {
       senderId: deviceId,
       rawLine: item.rawLine,
       reason: item.reason,
+      ...(item.userMarkedWrong ? { userMarkedWrong: true } : {}),
     }));
 
     setFailedPatterns((prev) => {
@@ -5196,7 +5200,8 @@ export default function App() {
       const fixedNullPatch = {};
       const pendingRemote = [];
       for (const p of remoteList) {
-        if (isPatternFixedNow(p.rawLine || '')) {
+        const isUserWrong = (p.userMarkedWrong || /Marked as wrong/i.test(p.reason || '')) && p.parserVersion === PARSER_VERSION;
+        if (!isUserWrong && isPatternFixedNow(p.rawLine || '')) {
           if (p.id) fixedNullPatch[p.id] = null;
         } else {
           pendingRemote.push(p);
@@ -5219,6 +5224,12 @@ export default function App() {
       if (showNotice) showToast('Check internet connection');
     }
   };
+
+  useEffect(() => {
+    if (toolsView === 'failed_patterns') {
+      pullFailedBackup(false);
+    }
+  }, [toolsView]);
 
   const handleCopyFailedPatterns = async () => {
     if (failedPatterns.length === 0) {
@@ -5566,7 +5577,7 @@ export default function App() {
     if (!pendingConfirm) return;
     const { rawText, fromBridge } = pendingConfirm;
     recordFailedPatterns(
-      [{ rawLine: rawText.trim(), reason: 'Marked as wrong parsing by user (saved to Failed)' }],
+      [{ rawLine: rawText.trim(), reason: 'Marked as wrong parsing by user (saved to Failed)', userMarkedWrong: true }],
       rawText
     );
     setPendingConfirm(null);
@@ -17844,7 +17855,9 @@ export default function App() {
                         const parsed = analyzeWhatsAppText(fp.rawLine || '');
                         const tot = Math.round(parsed.results.reduce((s, x) => s + x.amount, 0) * 100) / 100;
                         const decl = extractDeclaredTotal(fp.rawLine || '');
+                        const isUserWrong = (fp.userMarkedWrong || /Marked as wrong/i.test(fp.reason || '')) && fp.parserVersion === PARSER_VERSION;
                         const isFixed =
+                          !isUserWrong &&
                           parsed.results.length > 0 &&
                           parsed.failed.length === 0 &&
                           (decl === null || Math.abs(tot - decl) < 0.01);
