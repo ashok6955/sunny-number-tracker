@@ -11968,7 +11968,7 @@ export default function App() {
                   // Exact Cash Punter P&L helper (matches Cash Hub: Upper Rate + Comm % + Hissa %)
                   const computeCashSystemMetrics = (custList) => {
                     const uRate = Number(cashUpperRate) || 90;
-                    const myRate = rateMult;
+                    const myRate = (Number(jodiRatePer10) || 950) / 10;
                     const commPct = Number(cashCommPct) || 0;
                     const hissaPct = Number(cashHissaPct) || 0;
                     let totalSent = 0;
