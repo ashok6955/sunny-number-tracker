@@ -1196,6 +1196,7 @@ function analyzeWhatsAppText(raw) {
       /last\s*time|powered\s*by/i.test(line) ||
       /^\s*https?:\/\/\S+\s*$/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
+      /\b(?:rah\s*gye|reh\s*gye|rah\s*gaye|reh\s*gaye|baaki|baki\s*(?:hai|he|h)|bacha\s*hai)\b/i.test(line) ||
       (!/^\d{2}(?:\s+\d{2}){4}$/.test(line) &&
         /^(?:@?[\u2066-\u2069\u200e\u200f]*)(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()@\u2066-\u2069\u200e\u200f]/g, '')))
     ) {
@@ -1288,7 +1289,7 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
-      .replace(/(?<=^|[\s(])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
+      .replace(/(?<=^|[\s(*])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/((?:into|intu|ento|intoo)\s+\d+(?:\.\d+)?)\)+$/gi, '$1')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
@@ -1927,7 +1928,7 @@ function analyzeWhatsAppText(raw) {
     } else if (!/(?:\*\*|#|@|×)/.test(cleaned) && /^[\d\s.,/_+\-\\*=]+$/.test(cleaned) && eqCount !== 1) {
       const candidateNums = extractJodiList(cleaned);
       // Do not defer a simple single "num * amt", "num - amt", "num,,amt", or "num.amt" pair
-      const isSingleDotAmt = /^\d{1,2}\.\d{3,4}$/.test(cleaned);
+      const isSingleDotAmt = /^\d{1,2}\.\d{3,4}$/.test(cleaned) || /^\d{1,2}\.{2,}\s*\d{1,4}$/.test(cleaned);
       const isSingleStarPair = isDoubleCommaPair || isSingleDotAmt || (!/\*\s*$/.test(originalLine) && /^\d{1,3}\s*[*=:\-]\s*\d+(?:\.\d+)?$/.test(cleaned));
       if (candidateNums.length >= 2 && !isSingleStarPair) {
         for (let k = i + 1; k < lines.length; k++) {
@@ -9492,10 +9493,12 @@ export default function App() {
                           style={{
                             overflowY: 'auto',
                             display: 'grid',
-                            gridTemplateColumns: `repeat(${columns}, 1fr)`,
+                            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                            gridAutoRows: columns === 5 ? '54px' : '46px',
+                            alignContent: 'start',
                             gap: columns === 5 ? '6px' : '4px',
                             flex: 1,
-                            paddingBottom: '6px',
+                            padding: '2px 2px 8px',
                           }}
                         >
                           {Array.from({ length: 100 }, (_, idx) => idx + 1).map((num) => {
@@ -9506,23 +9509,61 @@ export default function App() {
                                 key={`gh-box-${num}`}
                                 onClick={() => setGhSelectedBox(num)}
                                 style={{
-                                  background: isRes ? '#059669' : amt > 0 ? t.accentSoft : t.cardBg,
-                                  border: isRes ? '2px solid #34d399' : `1px solid ${amt > 0 ? t.accent : t.cardBorder}`,
+                                  position: 'relative',
+                                  background: isRes
+                                    ? 'linear-gradient(135deg, #059669, #10b981)'
+                                    : amt > 0
+                                      ? t.accentSoft
+                                      : t.cardBg,
+                                  border: isRes
+                                    ? '2px solid #6ee7b7'
+                                    : `1px solid ${amt > 0 ? t.accent : t.cardBorder}`,
                                   borderRadius: '9px',
-                                  padding: columns === 5 ? '7px 3px' : '5px 2px',
+                                  padding: columns === 5 ? '6px 4px' : '4px 2px',
                                   display: 'flex',
                                   flexDirection: 'column',
                                   alignItems: 'center',
                                   justifyContent: 'center',
+                                  gap: '2px',
                                   cursor: 'pointer',
-                                  minHeight: columns === 5 ? '50px' : '40px',
+                                  width: '100%',
+                                  height: '100%',
+                                  minWidth: 0,
+                                  overflow: 'hidden',
+                                  boxSizing: 'border-box',
+                                  boxShadow: isRes ? '0 2px 10px rgba(16, 185, 129, 0.45)' : 'none',
                                 }}
                               >
-                                <span style={{ fontSize: columns === 5 ? '12.5px' : '10px', fontWeight: 800, color: isRes ? '#ffffff' : amt > 0 ? t.accentText : t.textSecondary }}>
-                                  {isRes ? `🎯${String(num).padStart(2, '0')}` : String(num).padStart(2, '0')}
+                                {isRes && (
+                                  <span style={{ position: 'absolute', top: '2px', right: '4px', fontSize: '8px', lineHeight: 1 }}>
+                                    🎯
+                                  </span>
+                                )}
+                                <span
+                                  style={{
+                                    fontSize: columns === 5 ? '13px' : '10.5px',
+                                    fontWeight: 900,
+                                    lineHeight: 1.1,
+                                    fontVariantNumeric: 'tabular-nums',
+                                    color: isRes ? '#ffffff' : amt > 0 ? t.accentText : t.textSecondary,
+                                  }}
+                                >
+                                  {String(num).padStart(2, '0')}
                                 </span>
-                                <span style={{ fontSize: columns === 5 ? '10.5px' : '8.5px', fontWeight: 700, color: isRes ? '#ecfdf5' : amt > 0 ? t.textPrimary : t.textMuted }}>
-                                  {amt > 0 ? amt : '-'}
+                                <span
+                                  style={{
+                                    fontSize: columns === 5 ? '10.5px' : '8.5px',
+                                    fontWeight: 800,
+                                    lineHeight: 1.1,
+                                    fontVariantNumeric: 'tabular-nums',
+                                    maxWidth: '100%',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    color: isRes ? '#ecfdf5' : amt > 0 ? t.textPrimary : t.textMuted,
+                                  }}
+                                >
+                                  {amt > 0 ? amt : '—'}
                                 </span>
                               </button>
                             );
@@ -11888,6 +11929,38 @@ export default function App() {
                     s.batches.some((b) => b.isBulk40 || new Set((b.items || []).map((x) => Number(x.number))).size > 40)
                   );
 
+                  const buildLossRecoList = (sourceList) =>
+                    sourceList
+                      .map((s) => {
+                        const decl = Number(s.declaredSale) || 0;
+                        const pay = Number(s.totalPayout) || 0;
+                        const netVal = Number(s.net) || 0;
+                        const lossAmt = decl > 0 && netVal < 0 ? Math.abs(netVal) : 0;
+                        const isManualLoss = s.cust.manualTier === 'loss';
+                        if (lossAmt <= 0 && !isManualLoss) return null;
+                        const payoutRatio = decl > 0 ? Math.round((pay / decl) * 100) : 0;
+                        const hrHits = hitAndRunMap.get(s.cust.id) || 0;
+                        const lossDays = Number(s.lossDaysCount) || 0;
+                        const activeDeclDays = (s.dayRecords || []).filter((d) => (d.declaredSale || 0) > 0).length;
+                        const riskScore =
+                          lossAmt +
+                          lossDays * 500 +
+                          (payoutRatio > 110 ? (payoutRatio - 100) * 15 : 0) +
+                          (hrHits >= 2 ? 1000 : 0) +
+                          (isManualLoss ? 300 : 0);
+                        const reasons = [];
+                        if (payoutRatio > 0) reasons.push(`Payout ${payoutRatio}%`);
+                        if (lossDays > 0) reasons.push(`${lossDays}/${activeDeclDays || lossDays}d Loss`);
+                        if (hrHits >= 2) reasons.push('🚨 Hit&Run');
+                        if (isManualLoss && lossAmt === 0) reasons.push('Marked Loss');
+                        return { ...s, lossRecoScore: riskScore, lossRecoReason: reasons.join(' • '), payoutRatio };
+                      })
+                      .filter(Boolean)
+                      .sort((a, b) => b.lossRecoScore - a.lossRecoScore || a.net - b.net);
+
+                  const morningLossRecoList = buildLossRecoList(morningCustList);
+                  const cashLossRecoList = buildLossRecoList(cashCustList);
+
                   const q = khataSearch.trim().toLowerCase();
                   const activeList = (
                     khataTab === 'daily'
@@ -11898,19 +11971,23 @@ export default function App() {
                           ? cashCustList
                           : khataTab === 'morning_cust'
                             ? morningCustList
-                            : khataTab === 'hit_run'
-                            ? hrCustList
-                            : khataTab === 'profit_cust'
-                            ? profitCustList
-                            : khataTab === 'loss_cust'
-                              ? lossCustList
-                              : khataTab === 'bulk40'
-                                ? bulk40CustList
-                                : khataTab === 'occasional'
-                                  ? occList
-                                  : khataTab === 'pnl'
-                                    ? pnlList
-                                    : allStats
+                            : khataTab === 'morning_loss_reco'
+                              ? morningLossRecoList
+                              : khataTab === 'cash_loss_reco'
+                                ? cashLossRecoList
+                                : khataTab === 'hit_run'
+                                  ? hrCustList
+                                  : khataTab === 'profit_cust'
+                                    ? profitCustList
+                                    : khataTab === 'loss_cust'
+                                      ? lossCustList
+                                      : khataTab === 'bulk40'
+                                        ? bulk40CustList
+                                        : khataTab === 'occasional'
+                                          ? occList
+                                          : khataTab === 'pnl'
+                                            ? pnlList
+                                            : allStats
                   ).filter(
                     (s) =>
                       !q ||
@@ -13053,6 +13130,21 @@ export default function App() {
                                           const txt =
                                             (b.rawText && b.rawText.trim()) ||
                                             (b.items || []).map((it) => `${it.number}=${it.amount}`).join(', ');
+                                          const liveItems = entries.filter((e) => e.batchId === b.batchId);
+                                          const txItems =
+                                            liveItems.length > 0
+                                              ? liveItems.map((e) => ({ id: e.id, number: e.number, amount: Number(e.amount) || 0 }))
+                                              : (b.items || []).map((it) => ({ id: it.id, number: it.number, amount: Number(it.amount) || 0 }));
+                                          const slipTx = {
+                                            batchId: b.batchId,
+                                            category: b.category,
+                                            time: b.time || '',
+                                            createdAt: b.createdAt || 0,
+                                            totalAmount: Number(b.total) || txItems.reduce((s, x) => s + x.amount, 0),
+                                            items: txItems,
+                                            inBox: liveItems.length > 0,
+                                            rawText: txt,
+                                          };
                                           return (
                                             <div
                                               key={b.id}
@@ -13063,13 +13155,54 @@ export default function App() {
                                                 padding: '6px 8px',
                                               }}
                                             >
-                                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', fontWeight: 700, color: '#38bdf8', marginBottom: '2px' }}>
+                                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10px', fontWeight: 700, color: '#38bdf8', marginBottom: '3px', gap: '6px' }}>
                                                 <span>{b.category} ({b.time}) • ₹{Number(b.total).toLocaleString('en-IN')}</span>
-                                                {b.resNum && (
-                                                  <span style={{ color: b.net >= 0 ? '#34d399' : '#fb7185' }}>
-                                                    [{b.resNum}] {b.net >= 0 ? `+₹${b.net}` : `-₹${Math.abs(b.net)}`}
-                                                  </span>
-                                                )}
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                  {b.resNum && (
+                                                    <span style={{ color: b.net >= 0 ? '#34d399' : '#fb7185', marginRight: '3px' }}>
+                                                      [{b.resNum}] {b.net >= 0 ? `+₹${b.net}` : `-₹${Math.abs(b.net)}`}
+                                                    </span>
+                                                  )}
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      setHistoryEditState({
+                                                        tx: slipTx,
+                                                        items: slipTx.items.map((x) => ({ number: x.number, amount: x.amount })),
+                                                        numInput: '',
+                                                        amtInput: '',
+                                                      })
+                                                    }
+                                                    style={{
+                                                      background: '#132b52',
+                                                      color: '#ffffff',
+                                                      border: 'none',
+                                                      borderRadius: '5px',
+                                                      padding: '2px 7px',
+                                                      fontSize: '9.5px',
+                                                      fontWeight: 800,
+                                                      cursor: 'pointer',
+                                                    }}
+                                                  >
+                                                    ✏️ Edit
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteHistoryTx(slipTx)}
+                                                    style={{
+                                                      background: '#ef4444',
+                                                      color: '#ffffff',
+                                                      border: 'none',
+                                                      borderRadius: '5px',
+                                                      padding: '2px 7px',
+                                                      fontSize: '9.5px',
+                                                      fontWeight: 800,
+                                                      cursor: 'pointer',
+                                                    }}
+                                                  >
+                                                    🗑️ Delete
+                                                  </button>
+                                                </div>
                                               </div>
                                               <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit', fontSize: '10.5px', color: t.textPrimary }}>
                                                 {txt}
@@ -13160,15 +13293,86 @@ export default function App() {
                                         padding: '6px 8px',
                                       }}
                                     >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px' }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '3px', gap: '6px' }}>
                                         <span style={{ fontSize: '10px', fontWeight: 700, color: t.textSecondary }}>
                                           Slip:
                                         </span>
-                                        <button
-                                          onClick={() => {
-                                            navigator.clipboard?.writeText(parchaText);
-                                            showToast('Slip copied');
-                                          }}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const liveItems = entries.filter((e) => e.batchId === b.batchId);
+                                              const txItems =
+                                                liveItems.length > 0
+                                                  ? liveItems.map((e) => ({ id: e.id, number: e.number, amount: Number(e.amount) || 0 }))
+                                                  : (b.items || []).map((it) => ({ id: it.id, number: it.number, amount: Number(it.amount) || 0 }));
+                                              const slipTx = {
+                                                batchId: b.batchId,
+                                                category: b.category,
+                                                time: b.time || '',
+                                                createdAt: b.createdAt || 0,
+                                                totalAmount: Number(b.total) || txItems.reduce((s, x) => s + x.amount, 0),
+                                                items: txItems,
+                                                inBox: liveItems.length > 0,
+                                                rawText: parchaText,
+                                              };
+                                              setHistoryEditState({
+                                                tx: slipTx,
+                                                items: slipTx.items.map((x) => ({ number: x.number, amount: x.amount })),
+                                                numInput: '',
+                                                amtInput: '',
+                                              });
+                                            }}
+                                            style={{
+                                              background: '#132b52',
+                                              color: '#ffffff',
+                                              border: 'none',
+                                              borderRadius: '5px',
+                                              padding: '2px 8px',
+                                              fontSize: '10px',
+                                              fontWeight: 800,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            ✏️ Edit
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const liveItems = entries.filter((e) => e.batchId === b.batchId);
+                                              const txItems =
+                                                liveItems.length > 0
+                                                  ? liveItems.map((e) => ({ id: e.id, number: e.number, amount: Number(e.amount) || 0 }))
+                                                  : (b.items || []).map((it) => ({ id: it.id, number: it.number, amount: Number(it.amount) || 0 }));
+                                              handleDeleteHistoryTx({
+                                                batchId: b.batchId,
+                                                category: b.category,
+                                                time: b.time || '',
+                                                createdAt: b.createdAt || 0,
+                                                totalAmount: Number(b.total) || txItems.reduce((s, x) => s + x.amount, 0),
+                                                items: txItems,
+                                                inBox: liveItems.length > 0,
+                                                rawText: parchaText,
+                                              });
+                                            }}
+                                            style={{
+                                              background: '#ef4444',
+                                              color: '#ffffff',
+                                              border: 'none',
+                                              borderRadius: '5px',
+                                              padding: '2px 8px',
+                                              fontSize: '10px',
+                                              fontWeight: 800,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            🗑️ Delete
+                                          </button>
+                                          <button
+                                            onClick={() => {
+                                              navigator.clipboard?.writeText(parchaText);
+                                              showToast('Slip copied');
+                                            }}
                                           style={{
                                             background: 'rgba(56, 189, 248, 0.15)',
                                             border: '1px solid rgba(56, 189, 248, 0.4)',
@@ -13182,6 +13386,7 @@ export default function App() {
                                         >
                                           Copy
                                         </button>
+                                        </div>
                                       </div>
                                       <pre
                                         style={{
@@ -13927,6 +14132,56 @@ export default function App() {
                           })}
                         </div>
 
+                        {/* Smart Loss Recommendation Analyzer Cards (Morning Loss Reco | Cash Loss Reco) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          {[
+                            {
+                              id: 'morning_loss_reco',
+                              label: '🌅🔴 Morning Loss Reco',
+                              val: morningLossRecoList.length,
+                              lossAmt: morningLossRecoList.reduce((s, r) => s + Math.abs(Math.min(0, r.net)), 0),
+                              color: '#fb7185',
+                              bg: 'rgba(244, 63, 94, 0.13)',
+                            },
+                            {
+                              id: 'cash_loss_reco',
+                              label: '💵🔴 Cash Loss Reco',
+                              val: cashLossRecoList.length,
+                              lossAmt: cashLossRecoList.reduce((s, r) => s + Math.abs(Math.min(0, r.net)), 0),
+                              color: '#f97316',
+                              bg: 'rgba(249, 115, 22, 0.13)',
+                            },
+                          ].map((lr) => {
+                            const active = khataTab === lr.id;
+                            return (
+                              <button
+                                key={lr.id}
+                                type="button"
+                                onClick={() => setKhataTab(lr.id)}
+                                style={{
+                                  background: lr.bg,
+                                  border: active ? `2px solid ${lr.color}` : `1px solid ${t.cardBorder}`,
+                                  borderRadius: '11px',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '10.5px', fontWeight: 900, color: lr.color }}>{lr.label}</div>
+                                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary, marginTop: '2px' }}>
+                                    {lr.val > 0 ? `-₹${Math.round(lr.lossAmt).toLocaleString('en-IN')} • Smart Check` : 'No Loss ✓'}
+                                  </div>
+                                </div>
+                                <div style={{ fontSize: '18px', fontWeight: 900, color: t.textPrimary }}>{lr.val}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
                         {/* Morning / Cash Punter Immediate Detail Popup */}
                         {khataGroupPopup && (() => {
                           const isCashPop = khataGroupPopup === 'cash';
@@ -14070,65 +14325,74 @@ export default function App() {
                           );
                         })()}
 
-                        {/* Secondary Categories + Clean Game Dropdown */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                            {[
-                              { id: 'new', label: `New (${newList.length})`, color: '#7c3aed' },
-                              { id: 'cash_cust', label: `💵 Cash (${cashCustList.length})`, color: '#d97706' },
-                              { id: 'hit_run', label: `🚨 Hit&Run (${hrCustList.length})`, color: '#e11d48' },
-                              { id: 'bulk40', label: `📦 40+ (${bulk40CustList.length})`, color: '#f97316' },
-                              { id: 'group', label: `Group (${groupStats.batches.length})`, color: '#0ea5e9' },
-                              { id: 'occasional', label: `Occasional (${occList.length})`, color: '#7c3aed' },
-                            ].map((tab) => {
-                              const active = khataTab === tab.id;
-                              return (
-                                <button
-                                  key={tab.id}
-                                  type="button"
-                                  onClick={() => setKhataTab(tab.id)}
-                                  style={{
-                                    background: active ? tab.color : t.inputBg,
-                                    border: `1px solid ${active ? tab.color : t.cardBorder}`,
-                                    color: active ? '#ffffff' : t.textPrimary,
-                                    borderRadius: '8px',
-                                    padding: '5px 9px',
-                                    fontSize: '10.5px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  {tab.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => setKhataListDateFilter((v) => (v === 'today' ? 'all' : 'today'))}
-                              style={{
-                                background: khataListDateFilter === 'today' ? '#10b981' : t.inputBg,
-                                border: `1px solid ${khataListDateFilter === 'today' ? '#10b981' : t.cardBorder}`,
-                                color: khataListDateFilter === 'today' ? '#052e16' : t.textPrimary,
-                                borderRadius: '8px',
-                                padding: '5px 8px',
-                                fontSize: '10.5px',
-                                fontWeight: 800,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {khataListDateFilter === 'today' ? '📅 Today ✓' : '📅 All Time'}
-                            </button>
-                            <select
-                              value={khataPnlGame}
+                        {/* Grouped Category Dropdown + Today/All Time + Game Filter (Compact Single Row) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr auto 1fr', gap: '5px', alignItems: 'center' }}>
+                          <select
+                            value={khataTab}
+                            onChange={(e) => setKhataTab(e.target.value)}
+                            style={{
+                              width: '100%',
+                              background: ['new', 'hit_run', 'bulk40', 'group', 'occasional', 'pnl', 'morning_loss_reco', 'cash_loss_reco'].includes(khataTab)
+                                ? '#7c3aed'
+                                : t.inputBg,
+                              border: `1px solid ${
+                                ['new', 'hit_run', 'bulk40', 'group', 'occasional', 'pnl', 'morning_loss_reco', 'cash_loss_reco'].includes(khataTab)
+                                  ? '#7c3aed'
+                                  : t.cardBorder
+                              }`,
+                              color: ['new', 'hit_run', 'bulk40', 'group', 'occasional', 'pnl', 'morning_loss_reco', 'cash_loss_reco'].includes(khataTab)
+                                ? '#ffffff'
+                                : t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '6px 8px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              outline: 'none',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <option value="all" style={{ color: '#0f172a', background: '#ffffff' }}>📂 All Categories ({allStats.length})</option>
+                            <option value="morning_loss_reco" style={{ color: '#0f172a', background: '#ffffff' }}>🌅🔴 Morning Loss Reco ({morningLossRecoList.length})</option>
+                            <option value="cash_loss_reco" style={{ color: '#0f172a', background: '#ffffff' }}>💵🔴 Cash Loss Reco ({cashLossRecoList.length})</option>
+                            <option value="morning_cust" style={{ color: '#0f172a', background: '#ffffff' }}>🌅 Morning ({morningCustList.length})</option>
+                            <option value="cash_cust" style={{ color: '#0f172a', background: '#ffffff' }}>💵 Cash ({cashCustList.length})</option>
+                            <option value="new" style={{ color: '#0f172a', background: '#ffffff' }}>🆕 New ({newList.length})</option>
+                            <option value="hit_run" style={{ color: '#0f172a', background: '#ffffff' }}>🚨 Hit &amp; Run ({hrCustList.length})</option>
+                            <option value="bulk40" style={{ color: '#0f172a', background: '#ffffff' }}>📦 40+ Jodi ({bulk40CustList.length})</option>
+                            <option value="group" style={{ color: '#0f172a', background: '#ffffff' }}>👥 Group ({groupStats.batches.length})</option>
+                            <option value="occasional" style={{ color: '#0f172a', background: '#ffffff' }}>🕒 Occasional ({occList.length})</option>
+                            <option value="daily" style={{ color: '#0f172a', background: '#ffffff' }}>⭐ Daily ({dailyList.length})</option>
+                            <option value="profit_cust" style={{ color: '#0f172a', background: '#ffffff' }}>📈 Profit ({profitCustList.length})</option>
+                            <option value="loss_cust" style={{ color: '#0f172a', background: '#ffffff' }}>📉 Loss ({lossCustList.length})</option>
+                            <option value="pnl" style={{ color: '#0f172a', background: '#ffffff' }}>📊 All P&amp;L</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => setKhataListDateFilter((v) => (v === 'today' ? 'all' : 'today'))}
+                            style={{
+                              background: khataListDateFilter === 'today' ? '#10b981' : t.inputBg,
+                              border: `1px solid ${khataListDateFilter === 'today' ? '#10b981' : t.cardBorder}`,
+                              color: khataListDateFilter === 'today' ? '#052e16' : t.textPrimary,
+                              borderRadius: '8px',
+                              padding: '6px 8px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {khataListDateFilter === 'today' ? '📅 Today ✓' : '📅 All Time'}
+                          </button>
+                          <select
+                            value={khataPnlGame}
                             onChange={(e) => setKhataPnlGame(e.target.value)}
                             style={{
+                              width: '100%',
                               background: khataPnlGame === 'ALL' ? t.inputBg : '#0284c7',
                               border: `1px solid ${khataPnlGame === 'ALL' ? t.cardBorder : '#0284c7'}`,
                               color: khataPnlGame === 'ALL' ? t.textPrimary : '#ffffff',
                               borderRadius: '8px',
-                              padding: '5px 8px',
+                              padding: '6px 8px',
                               fontSize: '10.5px',
                               fontWeight: 800,
                               outline: 'none',
@@ -14142,7 +14406,6 @@ export default function App() {
                               </option>
                             ))}
                           </select>
-                          </div>
                         </div>
 
                       {khataTab === 'group' ? (
@@ -14927,6 +15190,11 @@ export default function App() {
                                       Sale: ₹{s.totalSale.toLocaleString('en-IN')}
                                       {s.totalPayout > 0 ? ` • Hit: ₹${s.totalPayout.toLocaleString('en-IN')}` : ''}
                                     </div>
+                                    {s.lossRecoReason && (
+                                      <div style={{ fontSize: '9.5px', color: '#fb7185', fontWeight: 800, marginTop: '2px' }}>
+                                        ⚠️ {s.lossRecoReason}
+                                      </div>
+                                    )}
                                     {todayLiveStr && (
                                       <div style={{ fontSize: '10px', color: '#0284c7', fontWeight: 800, marginTop: '2px' }}>
                                         ⏳ Live Today: {todayLiveStr}
