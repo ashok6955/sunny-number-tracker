@@ -924,14 +924,15 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!amt || amt <= 0) return [];
   const perJodi = Math.round((amt / 10) * 100) / 100;
 
-  // Extract unique haruf digits per numeric token (so "111" -> [1], "2.3" -> [2, 3])
+  // Extract unique haruf digits across all tokens (so "111" -> [1], "3 A 3 B" -> [3])
   const digitTokens = digitPart.match(/\d+/g) || [];
-  const digits = [];
+  const digitSet = new Set();
   for (const tok of digitTokens) {
-    for (const ch of new Set(tok.split(''))) {
-      digits.push(parseInt(ch, 10));
+    for (const ch of tok) {
+      digitSet.add(parseInt(ch, 10));
     }
   }
+  const digits = [...digitSet];
   if (digits.length === 0) return [];
 
   const out = [];
@@ -7271,7 +7272,7 @@ export default function App() {
               <div
                 style={{
                   background: t.inputBg,
-                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  border: `1px solid ${themeMode === 'light' ? '#cbd5e1' : 'rgba(56, 189, 248, 0.35)'}`,
                   borderRadius: '12px',
                   padding: '9px 10px',
                   display: 'flex',
@@ -7280,7 +7281,7 @@ export default function App() {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '11.5px', fontWeight: 900, color: '#fbbf24' }}>
+                  <span style={{ fontSize: '11.5px', fontWeight: 900, color: themeMode === 'light' ? '#132b52' : '#7dd3fc' }}>
                     💵 Cash Box • Cut-off: {formatTime12h(cashCutoffTimes[activeCategory] || '')}
                   </span>
                   <span style={{ fontSize: '11px', fontWeight: 900, color: netCashProfit >= 0 ? '#34d399' : '#fb7185' }}>
@@ -7297,9 +7298,9 @@ export default function App() {
                     }}
                     style={{
                       flex: 1,
-                      background: 'rgba(245, 158, 11, 0.16)',
-                      border: '1px solid #f59e0b',
-                      color: '#fbbf24',
+                      background: themeMode === 'light' ? '#e0f2fe' : 'rgba(2, 132, 199, 0.2)',
+                      border: '1px solid #0284c7',
+                      color: themeMode === 'light' ? '#0369a1' : '#7dd3fc',
                       borderRadius: '8px',
                       padding: '7px 8px',
                       fontSize: '11px',
@@ -7316,9 +7317,9 @@ export default function App() {
                       setToolsView('cash_hub');
                     }}
                     style={{
-                      background: '#f59e0b',
-                      border: 'none',
-                      color: '#451a03',
+                      background: '#132b52',
+                      border: '1px solid #38bdf8',
+                      color: '#ffffff',
                       borderRadius: '8px',
                       padding: '7px 12px',
                       fontSize: '11px',

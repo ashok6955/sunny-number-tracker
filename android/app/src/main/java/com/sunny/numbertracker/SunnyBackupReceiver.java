@@ -235,11 +235,7 @@ public class SunnyBackupReceiver extends BroadcastReceiver {
         boolean hasOneDrive = OneDriveUploader.isConnected(context);
 
         if (!hasGoogle && !hasOneDrive) {
-            recordBackupHistory(context, "Local", triggerLabel, true, "Saved locally (No Cloud connected)");
-            showNotif(context, NOTIF_WARN_ID,
-                    "☁️ Connect Google Drive / OneDrive",
-                    "Open App → Menu → Cloud Auto-Backup to connect Drive for daily 5:30 AM backup",
-                    true);
+            recordBackupHistory(context, "Local", triggerLabel, true, "Saved locally (Firebase Live Sync Active)");
             return true;
         }
 
