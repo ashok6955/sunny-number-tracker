@@ -2130,35 +2130,17 @@ const THEMES = {
   },
 };
 
-const KHATA_H2H_REGEX = /\b(?:h2h|s2h|s2s)\b/i;
-const KHATA_M2H_REGEX = /\bm2h\b/i;
-const KHATA_MODE_STRIP_REGEX = /\b(?:h2h|s2h|s2s|m2h)\b/gi;
-
-function stripKhataModeCodes(text) {
-  return String(text || '').replace(KHATA_MODE_STRIP_REGEX, '').replace(/\s+/g, ' ').trim();
-}
-
 function findMatchingCustomer(existingCustomers, rawName, rawPhone = '') {
   if (!Array.isArray(existingCustomers) || existingCustomers.length === 0) return null;
   const cleanPhone = String(rawPhone || '').replace(/\D/g, '').slice(-10);
   const normRaw = String(rawName || '').trim().toLowerCase();
-  const normClean = stripKhataModeCodes(rawName).toLowerCase();
   return (
     existingCustomers.find((c) => {
       if (cleanPhone && c.phone && c.phone === cleanPhone) return true;
       const cNameRaw = (c.name || '').trim().toLowerCase();
-      const cNameClean = stripKhataModeCodes(c.name || '').toLowerCase();
-      if (normRaw && (cNameRaw === normRaw || cNameClean === normRaw)) return true;
-      if (normClean && (cNameRaw === normClean || cNameClean === normClean)) return true;
+      if (normRaw && cNameRaw === normRaw) return true;
       if (Array.isArray(c.aliases)) {
-        return c.aliases.some((a) => {
-          const aRaw = String(a || '').trim().toLowerCase();
-          const aClean = stripKhataModeCodes(a).toLowerCase();
-          return (
-            (normRaw && (aRaw === normRaw || aClean === normRaw)) ||
-            (normClean && (aRaw === normClean || aClean === normClean))
-          );
-        });
+        return c.aliases.some((a) => normRaw && String(a || '').trim().toLowerCase() === normRaw);
       }
       return false;
     }) || null
@@ -2203,9 +2185,9 @@ function extractCustomerFromText(rawText, existingCustomers = []) {
     for (const rawLine of lines) {
       const ln = rawLine.trim().replace(/:$/, '').trim();
       if (!ln || ln.length > 45) continue;
-      if (/\d/.test(stripKhataModeCodes(ln))) continue;
+      if (/\d/.test(ln)) continue;
       const matchedLineCust = findMatchingCustomer(existingCustomers, ln, '');
-      if (matchedLineCust || KHATA_H2H_REGEX.test(ln) || KHATA_M2H_REGEX.test(ln)) {
+      if (matchedLineCust) {
         detectedName = ln;
         break;
       }
@@ -4729,32 +4711,21 @@ export default function App() {
         existingCust?.id || `cust-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const finalCustName = existingCust?.name || selName || selPhone;
 
-      const hasH2HCode = overrideMode === 'cash' || (overrideMode !== 'morning' && (KHATA_H2H_REGEX.test(cleanSrc) || KHATA_H2H_REGEX.test(selName)));
-      const hasM2HCode = overrideMode === 'morning' || (overrideMode !== 'cash' && (KHATA_M2H_REGEX.test(cleanSrc) || KHATA_M2H_REGEX.test(selName)));
-      const cleanCustName = stripKhataModeCodes(selName) || selName;
+      const cleanCustName = selName;
       const finalCustNameResolved = existingCust?.name || cleanCustName || selPhone;
       const isOneTimeMorningOnCash = overrideMode === 'morning' && Boolean(existingCust?.isCashPunter);
-      const explicitMorningInKhataCommit = Boolean(
-        existingCust && !existingCust.isCashPunter && Number(existingCust.cashModeUpdatedAt || 0) > 0
-      );
       const effIsCashPunter =
         overrideMode === 'cash'
           ? true
-          : overrideMode === 'morning' || explicitMorningInKhataCommit
+          : overrideMode === 'morning'
             ? false
-            : hasH2HCode
-              ? true
-              : isOneTimeMorningOnCash
-                ? true
-                : hasM2HCode
-                  ? false
-                  : Boolean(existingCust?.isCashPunter);
+            : Boolean(existingCust?.isCashPunter);
 
       const hasPPCode = /(?:^|[^a-zA-Z])pp(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const hasLLCode = /(?:^|[^a-zA-Z])ll(?=$|[^a-zA-Z])/i.test(cleanSrc);
       const codeTier = hasLLCode ? 'loss' : hasPPCode ? 'profit' : null;
-      const effForceSafe = hasM2HCode ? false : hasH2HCode ? false : codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
-      const effForcePass = hasH2HCode ? true : hasM2HCode ? false : codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
+      const effForceSafe = overrideMode === 'cash' ? false : codeTier === 'profit' ? true : codeTier === 'loss' ? false : Boolean(existingCust?.forceSafe || existingCust?.manualTier === 'profit');
+      const effForcePass = overrideMode === 'cash' ? true : codeTier === 'loss' ? true : codeTier === 'profit' ? false : Boolean(existingCust?.forcePass || existingCust?.manualTier === 'loss');
 
       setCustomers((prev) => {
         const next = [...prev];
@@ -4781,10 +4752,10 @@ export default function App() {
             ...existing,
             phone: existing.phone || selPhone || '',
             aliases,
-            isCashPunter: hasH2HCode ? true : Boolean(existing.isCashPunter) || (hasM2HCode ? false : false),
+            isCashPunter: overrideMode === 'cash' ? true : overrideMode === 'morning' ? (isOneTimeMorningOnCash ? existing.isCashPunter : false) : Boolean(existing.isCashPunter),
             manualTier: codeTier || existing.manualTier || null,
-            forceSafe: hasH2HCode ? false : isOneTimeMorningOnCash ? existing.forceSafe : codeTier ? codeTier === 'profit' : existing.forceSafe,
-            forcePass: hasH2HCode ? true : isOneTimeMorningOnCash ? existing.forcePass : hasM2HCode ? false : codeTier ? codeTier === 'loss' : existing.forcePass,
+            forceSafe: overrideMode === 'cash' ? false : isOneTimeMorningOnCash ? existing.forceSafe : codeTier ? codeTier === 'profit' : existing.forceSafe,
+            forcePass: overrideMode === 'cash' ? true : isOneTimeMorningOnCash ? existing.forcePass : codeTier ? codeTier === 'loss' : existing.forcePass,
             lastActiveAt: now,
             activeDays: days,
             totalGamesCount: (existing.totalGamesCount || 0) + catsToCommit.length,
@@ -4810,10 +4781,10 @@ export default function App() {
         }
         return next;
       });
-      if (hasH2HCode) {
-        setTimeout(() => showToast(`💵 ${finalCustNameResolved} -> Cash Punter लिस्ट में सेव! आगे से ऑटो-सेलेक्ट होगा`), 80);
-      } else if (hasM2HCode) {
-        setTimeout(() => showToast(`🌅 ${finalCustNameResolved} -> Morning Khata (M2H) Saved!`), 80);
+      if (overrideMode === 'cash') {
+        setTimeout(() => showToast(`💵 ${finalCustNameResolved} -> Hand-to-Hand (Cash) Saved ✓`), 80);
+      } else if (overrideMode === 'morning') {
+        setTimeout(() => showToast(`🌅 ${finalCustNameResolved} -> Morning Khata Saved ✓`), 80);
       } else if (codeTier === 'profit') {
         setTimeout(() => showToast(`✅ ${finalCustName} -> Profit (PP) Saved!`), 80);
       } else if (codeTier === 'loss') {
@@ -4973,7 +4944,7 @@ export default function App() {
         ? {
             ...existingCust,
             isCashPunter: effIsCashPunter,
-            forceSafe: hasH2HCode ? false : isOneTimeMorningOnCash ? existingCust.forceSafe : codeTier ? codeTier === 'profit' : existingCust.forceSafe,
+            forceSafe: isOneTimeMorningOnCash ? existingCust.forceSafe : codeTier ? codeTier === 'profit' : existingCust.forceSafe,
             forcePass: effForcePass,
             manualTier: codeTier || existingCust.manualTier || null,
             lastActiveAt: now,
@@ -11912,10 +11883,8 @@ export default function App() {
                   const addManualCustomer = (asCash = false) => {
                     const nm = khataNewNameInput.trim();
                     if (!nm) return;
-                    const hasH2HCode = KHATA_H2H_REGEX.test(nm);
-                    const hasM2HCode = KHATA_M2H_REGEX.test(nm);
-                    const cleanNm = stripKhataModeCodes(nm) || nm;
-                    const finalAsCash = hasH2HCode ? true : hasM2HCode ? false : Boolean(asCash);
+                    const cleanNm = nm;
+                    const finalAsCash = Boolean(asCash);
                     const digitsOnly = cleanNm.replace(/\D/g, '');
                     const normNew = cleanNm.toLowerCase();
                     const existingCust = customers.find((c) => {
@@ -19585,23 +19554,15 @@ export default function App() {
           const nextCatTotal = currentCatTotal + msgTotal;
           const totalMatches = declaredTotal !== null && Math.abs(declaredTotal - msgTotal) < 0.01;
 
-          const pRawCheck = pendingConfirm.rawText || '';
           const pNameCheck = (pendingConfirm.customerName || '').trim();
-          const cleanPNameCheck = stripKhataModeCodes(pNameCheck);
+          const cleanPNameCheck = pNameCheck;
           const pCustCheck =
             (pendingConfirm.customerId && customers.find((c) => c.id === pendingConfirm.customerId)) ||
             (pNameCheck || pendingConfirm.customerPhone
               ? findMatchingCustomer(customers, pNameCheck, pendingConfirm.customerPhone)
               : null);
-          const hasH2HCheck = KHATA_H2H_REGEX.test(pRawCheck) || KHATA_H2H_REGEX.test(pNameCheck);
-          const hasM2HCheck = KHATA_M2H_REGEX.test(pRawCheck) || KHATA_M2H_REGEX.test(pNameCheck);
-          const explicitMorningInKhata = Boolean(
-            pCustCheck && !pCustCheck.isCashPunter && Number(pCustCheck.cashModeUpdatedAt || 0) > 0
-          );
-          const autoCashPunter =
-            !explicitMorningInKhata &&
-            (hasH2HCheck || (!hasM2HCheck && Boolean(pCustCheck?.isCashPunter)));
-          const autoGroupWork = !pendingConfirm.customerId && !cleanPNameCheck && !hasH2HCheck && !hasM2HCheck;
+          const autoCashPunter = Boolean(pCustCheck?.isCashPunter);
+          const autoGroupWork = !pendingConfirm.customerId && !cleanPNameCheck;
           const resolvedMode =
             pendingConfirm.overrideMode ||
             (autoCashPunter ? 'cash' : autoGroupWork ? 'group' : 'morning');
