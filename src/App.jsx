@@ -1132,7 +1132,7 @@ function analyzeWhatsAppText(raw) {
 
     // Normalize ",,,,,,,,5" (3+ commas before amount) -> " into 5", and common "into" typos ("inti", "jnyi", "inyi", "inyo", "onto")
     line = line
-      .replace(/,{3,}\s*(\d+(?:\.\d+)?)\b/g, ' into $1')
+      .replace(/,{3,}\s*(\d+(?:\.\d+)?)\s*(?=(?:gb|gl|gali|fd|fb|ds|sg|db|gzb|gz)?\s*$)/gi, ' into $1 ')
       .replace(/(?:\b|(?<=\d))(?:inti|jnyi|inyi|inyo|onto)\b/gi, ' into ')
       .replace(/(\(\s*\d+(?:\.\d+)?\s*(?:rs\.?|inr)?\s*\)|into\s+\d+(?:\.\d+)?)\s*=+\s*\d+(?:\.\d+)?(?=[.\s]+\d)/gi, '$1 ');
 
@@ -1689,6 +1689,9 @@ function analyzeWhatsAppText(raw) {
       .replace(/\s*\/{2,}\s*(\d+(?:\.\d+)?)(?=\s|$)/g, ' into $1')
       .replace(/\/-/g, ' ')
       .replace(/\]/g, ')')
+      // Normalize wide-gap trailing amount (e.g. "44.   17.                50" -> "44. 17. into 50")
+      .replace(/^([\d.\s,]+?)\s{5,}(\d+(?:\.\d+)?)\s*$/g, '$1 into $2')
+      .replace(/\)(\d+(?:\.\d+)?)\)/g, '($1)')
       .replace(/\)+/g, ')')
       .replace(/\)(?=[\daAbB])/g, ') ')
       .replace(/\(+/g, '(')
@@ -1707,8 +1710,9 @@ function analyzeWhatsAppText(raw) {
       .replace(/^\(([\d\s.,/_+\-\\*]+)\)\s*\*\s*(\d+(?:\.\d+)?)\s*$/, '$1 into $2')
       // Strip orphan trailing "into" with no amount after it (e.g. "39.93.49.94..into")
       .replace(/[.\s]*(?:into|intu|ento|intoo)\s*$/i, '')
-      // Normalize "into (370" / "into.(10" -> "into 370" / "into 10" so parenGroups never eats it
+      // Normalize "into (370" / "into.(10" / "=(10)" -> "into 370" / "into 10" / "=10" so parenGroups never eats it
       .replace(/\b(into|intu|ento|intoo|rupe|rupay|rs|@)\s*[.=*:\s]*\(\s*(\d+(?:\.\d+)?)\s*\)?\s*$/gi, ' $1 $2')
+      .replace(/=\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*$/g, ' into $1')
       .replace(/\.+$/, '')
       .trim();
 
@@ -11749,6 +11753,7 @@ export default function App() {
                   const newList = allStats.filter((s) => s.tier === 'new');
                   const occList = allStats.filter((s) => s.tier === 'occasional');
                   const cashCustList = allStats.filter((s) => Boolean(s.cust.isCashPunter));
+                  const morningCustList = allStats.filter((s) => !s.cust.isCashPunter);
                   const hrCustList = allStats.filter((s) => (hitAndRunMap.get(s.cust.id) || 0) >= 2);
                   const profitCustList = allStats
                     .filter(
@@ -11779,7 +11784,9 @@ export default function App() {
                         ? newList
                         : khataTab === 'cash_cust'
                           ? cashCustList
-                          : khataTab === 'hit_run'
+                          : khataTab === 'morning_cust'
+                            ? morningCustList
+                            : khataTab === 'hit_run'
                             ? hrCustList
                             : khataTab === 'profit_cust'
                             ? profitCustList
@@ -13626,6 +13633,56 @@ export default function App() {
                                 <div style={{ fontSize: '10px', fontWeight: 800, color: k.color }}>{k.label}</div>
                                 <div style={{ fontSize: '16px', fontWeight: 900, color: t.textPrimary, marginTop: '1px' }}>{k.val}</div>
                                 <div style={{ fontSize: '9px', fontWeight: 700, color: k.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k.sub}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Morning vs Cash Punter Live Counter Cards */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          {[
+                            {
+                              id: 'morning_cust',
+                              label: '🌅 Morning Customers',
+                              val: morningCustList.length,
+                              sale: morningCustList.reduce((s, r) => s + r.totalSale, 0),
+                              color: '#38bdf8',
+                              bg: 'rgba(14, 165, 233, 0.14)',
+                            },
+                            {
+                              id: 'cash_cust',
+                              label: '💵 Cash Punters',
+                              val: cashCustList.length,
+                              sale: cashCustList.reduce((s, r) => s + r.totalSale, 0),
+                              color: '#34d399',
+                              bg: 'rgba(16, 185, 129, 0.14)',
+                            },
+                          ].map((mc) => {
+                            const active = khataTab === mc.id;
+                            return (
+                              <button
+                                key={mc.id}
+                                type="button"
+                                onClick={() => setKhataTab(mc.id)}
+                                style={{
+                                  background: mc.bg,
+                                  border: active ? `2px solid ${mc.color}` : `1px solid ${t.cardBorder}`,
+                                  borderRadius: '11px',
+                                  padding: '8px 10px',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: mc.color }}>{mc.label}</div>
+                                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: t.textSecondary, marginTop: '2px' }}>
+                                    ₹{Math.round(mc.sale).toLocaleString('en-IN')} • टैप करके देखें
+                                  </div>
+                                </div>
+                                <div style={{ fontSize: '18px', fontWeight: 900, color: t.textPrimary }}>{mc.val}</div>
                               </button>
                             );
                           })}
