@@ -8484,8 +8484,8 @@ export default function App() {
                         onClick={() => setCashHubPage('send_ahead')}
                         style={{
                           width: '100%',
-                          background: 'linear-gradient(135deg, rgba(245,158,11,0.22), rgba(217,119,6,0.12))',
-                          border: '1.5px solid #f59e0b',
+                          background: '#132b52',
+                          border: '1.5px solid #38bdf8',
                           borderRadius: '14px',
                           padding: '15px 14px',
                           display: 'flex',
@@ -8496,12 +8496,12 @@ export default function App() {
                         }}
                       >
                         <div>
-                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#fde68a' }}>📤 आगे भेजें (Copy & Send Ahead)</div>
-                          <div style={{ fontSize: '11px', color: '#cbd5e1', marginTop: '3px' }}>
+                          <div style={{ fontSize: '14px', fontWeight: 900, color: '#ffffff' }}>📤 आगे भेजें (Copy & Send Ahead)</div>
+                          <div style={{ fontSize: '11px', color: '#bae6fd', marginTop: '3px' }}>
                             {activeCategory} Cash काम (₹{Math.round(groupVsPrivateTotals.activeCash || 0).toLocaleString('en-IN')}) कॉपी करके आगे भेजें
                           </div>
                         </div>
-                        <span style={{ fontSize: '18px', color: '#fbbf24', fontWeight: 900 }}>›</span>
+                        <span style={{ fontSize: '18px', color: '#38bdf8', fontWeight: 900 }}>›</span>
                       </button>
                     </div>
                   )}
@@ -8511,7 +8511,7 @@ export default function App() {
                       <div
                         style={{
                           background: t.cardBg,
-                          border: '1px solid rgba(245, 158, 11, 0.4)',
+                          border: `1px solid ${themeMode === 'light' ? '#cbd5e1' : 'rgba(56, 189, 248, 0.35)'}`,
                           borderRadius: '14px',
                           padding: '12px',
                           display: 'flex',
@@ -8519,7 +8519,7 @@ export default function App() {
                           gap: '10px',
                         }}
                       >
-                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#fbbf24' }}>
+                        <div style={{ fontSize: '11.5px', fontWeight: 800, color: themeMode === 'light' ? '#132b52' : '#7dd3fc' }}>
                           हर गेम का समय सेट करें — इसी समय पर आपको "काम आगे भेजो" का अलर्ट आएगा और उसके बाद कस्टमर की एंट्री लॉक हो जाएगी।
                         </div>
                         {CATEGORIES.map((c) => (
@@ -8539,7 +8539,7 @@ export default function App() {
                               <div style={{ fontSize: '13px', fontWeight: 900, color: t.textPrimary }}>
                                 {CATEGORY_NAMES[c]} ({c})
                               </div>
-                              <div style={{ fontSize: '10.5px', color: '#fbbf24', fontWeight: 700 }}>
+                              <div style={{ fontSize: '10.5px', color: '#0284c7', fontWeight: 700 }}>
                                 Cut-off: {formatTime12h(cashCutoffTimes[c] || '')}
                               </div>
                             </div>
@@ -8566,7 +8566,7 @@ export default function App() {
                               }}
                               style={{
                                 background: t.cardBg,
-                                border: '1.5px solid #f59e0b',
+                                border: '1.5px solid #0284c7',
                                 borderRadius: '8px',
                                 padding: '6px 10px',
                                 fontSize: '13px',
