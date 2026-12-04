@@ -2690,12 +2690,8 @@ export default function App() {
   const [autoPasteEnabled, setAutoPasteEnabled] = useState(
     () => localStorage.getItem('sunny_tracker_auto_paste_v1') !== 'false'
   );
-  const [syncRoomId, setSyncRoomId] = useState(
-    () => localStorage.getItem('sunny_tracker_sync_room_v2') || DEFAULT_SYNC_ROOM
-  );
-  const [syncEnabled, setSyncEnabled] = useState(
-    () => localStorage.getItem('sunny_tracker_sync_v2_enabled') !== 'false'
-  );
+  const [syncRoomId] = useState(DEFAULT_SYNC_ROOM);
+  const [syncEnabled] = useState(true);
   const [syncStatus, setSyncStatus] = useState('off'); // 'off' | 'connecting' | 'live' | 'error'
   const [connectedCount, setConnectedCount] = useState(1);
   const [connectedPeers, setConnectedPeers] = useState([]);
@@ -3544,13 +3540,11 @@ export default function App() {
     return false;
   };
 
-  const mqttClientRef = useRef(null);
   const lastCatSyncAtRef = useRef(0);
   const skipNextCatPushRef = useRef(false);
-  const pendingCatPushRef = useRef(null);
 
   const pushSyncSnapshot = async () => {
-    // Firebase-only sync: deltas/mutations patch Firebase directly; no MQTT snapshot needed
+    // Pure Firebase sync: mutations patch Firebase directly
   };
   const pushSyncSnapshotRef = useRef(pushSyncSnapshot);
   pushSyncSnapshotRef.current = pushSyncSnapshot;
@@ -4436,23 +4430,7 @@ export default function App() {
       const lockIcon = isLocked ? '🔒' : '🔓';
       const summary = `${lockIcon} ${activeCategory}: ₹${catTot.toLocaleString('en-IN')} • ${topText}`;
       window.SunnyNativeBridge?.updateLiveNotificationStats?.(summary);
-      if (summary === lastLiveSummaryRef.current) return;
-      // Do NOT overwrite retained Heliboard /stats with stale local entries before initial sync arrives!
-      if (syncEnabled && cleanSyncTopic) {
-        if (!initialSyncDoneRef.current) return;
-        lastLiveSummaryRef.current = summary;
-        const statsPayload = JSON.stringify({ summary, category: activeCategory, total: catTot, updatedAt: Date.now() });
-        window.SunnyNativeBridge?.publishMqttNative?.(`${cleanSyncTopic}/stats`, statsPayload, true);
-        if (mqttClientRef.current && mqttClientRef.current.connected) {
-          mqttClientRef.current.publish(
-            `${cleanSyncTopic}/stats`,
-            statsPayload,
-            { retain: true, qos: 0 }
-          );
-        }
-      } else {
-        lastLiveSummaryRef.current = summary;
-      }
+      lastLiveSummaryRef.current = summary;
     } catch {
       // ignore
     }
@@ -10678,93 +10656,13 @@ export default function App() {
                     }}
                   >
                     <div style={{ fontSize: '12px', color: t.textSecondary, lineHeight: '1.45' }}>
-                      Enter the same <strong>Sync Code</strong> on all your phones (4 or more) and turn ON. Any numbers added on one phone will sync instantly to all others — 100% free!
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        value={syncRoomId}
-                        onChange={(e) => setSyncRoomId(e.target.value)}
-                        placeholder="Enter room code (e.g. sunny-live-8899)"
-                        style={{
-                          flex: 1,
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          borderRadius: '8px',
-                          padding: '9px 10px',
-                          color: t.textPrimary,
-                          fontSize: '13px',
-                          fontWeight: 700,
-                          outline: 'none',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const code = `sunny-${Math.floor(1000 + Math.random() * 9000)}`;
-                          setSyncRoomId(code);
-                          showToast(`New code generated: ${code}`);
-                        }}
-                        style={{
-                          background: t.cardBg,
-                          border: `1px solid ${t.cardBorder}`,
-                          color: t.accentText,
-                          borderRadius: '8px',
-                          padding: '9px 10px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        🎲 New Code
-                      </button>
+                      🟢 <strong>Pure Firebase Live Sync (Always ON):</strong> ऐप इंस्टॉल करते ही सभी फोन अपने आप जुड़ जाते हैं — कोई कोड डालने या Sync ऑन/ऑफ करने की जरूरत नहीं है।
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
-                        onClick={() => {
-                          let activeCode = syncRoomId.trim();
-                          if (!activeCode && !syncEnabled) {
-                            activeCode = DEFAULT_SYNC_ROOM;
-                            setSyncRoomId(activeCode);
-                          }
-                          const next = !syncEnabled;
-                          setSyncEnabled(next);
-                          if (next) {
-                            setTimeout(() => pushSyncSnapshot(entries), 200);
-                          }
-                          showToast(
-                            next
-                              ? `🟢 Live Sync enabled (Code: ${activeCode})`
-                              : '⚪ Live Sync disabled'
-                          );
-                        }}
-                        style={{
-                          flex: 1.5,
-                          background: syncEnabled ? '#e11d48' : '#059669',
-                          border: 'none',
-                          color: '#ffffff',
-                          borderRadius: '10px',
-                          padding: '11px',
-                          fontSize: '13px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {syncEnabled ? 'Turn Sync OFF' : '✅ Enable Live Sync'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!cleanSyncTopic) {
-                            showToast('Please enter Sync Code first');
-                            return;
-                          }
-                          pullSyncHistory(true);
-                        }}
+                        onClick={() => pullSyncHistory(true)}
                         style={{
                           flex: 1,
                           background: '#0284c7',
@@ -10772,8 +10670,8 @@ export default function App() {
                           color: '#ffffff',
                           borderRadius: '10px',
                           padding: '11px',
-                          fontSize: '12px',
-                          fontWeight: 700,
+                          fontSize: '12.5px',
+                          fontWeight: 800,
                           cursor: 'pointer',
                           display: 'flex',
                           alignItems: 'center',
@@ -10782,7 +10680,7 @@ export default function App() {
                         }}
                       >
                         <RefreshCw size={14} />
-                        Sync Now
+                        Refresh / Sync Now
                       </button>
                     </div>
 
