@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v12';
+const PARSER_VERSION = 'v13';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -1713,7 +1713,7 @@ function analyzeWhatsAppText(raw) {
       // Normalize "into (370" / "into.(10" / "=(10)" -> "into 370" / "into 10" / "=10" so parenGroups never eats it
       .replace(/\b(into|intu|ento|intoo|rupe|rupay|rs|@)\s*[.=*:\s]*\(\s*(\d+(?:\.\d+)?)\s*\)?\s*$/gi, ' $1 $2')
       .replace(/=\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*$/g, ' into $1')
-      .replace(/\.+$/, '')
+      .replace(/[,.\s]+$/, '')
       .trim();
 
     if (!cleaned) {
@@ -1731,9 +1731,9 @@ function analyzeWhatsAppText(raw) {
       continue;
     }
 
-    // 2a. Multiple "nums ... R/rs/@/# ... amt" segments on one line (e.g. "F,, 95,,,R,,,50", "64.59@20rs 95.46@10rs", "28#150 48-8*77# 8")
-    if (/\b(?:R|rs)\b|@|#/i.test(cleaned)) {
-      const rMatches = [...cleaned.matchAll(/([\d\s.,*\-]+?)\s*(?:[.,\s]*\b(?:R|rs)\b|@|#)\s*[,.\s]*(\d+(?:\.\d+)?)(?:\s*(?:rs\.?|inr))?/gi)];
+    // 2a. Multiple "nums ... R/rs/@/# ... amt" segments on one line (e.g. "F,, 95,,,R,,,50", "64.59@20rs 95.46@10rs", "28#150 48-8*77# 8", "100.rs 100 ....09 10. 19.60.55 30 rs25")
+    if (/\b(?:R\b|rs)|@|#/i.test(cleaned)) {
+      const rMatches = [...cleaned.matchAll(/([\d\s.,*\-]+?)\s*(?:[.,\s]*\b(?:R\b|rs)|@|#)\s*[,.\s]*(\d+(?:\.\d+)?)(?:\s*(?:rs\.?|inr))?/gi)];
       if (rMatches.length >= 2) {
         pendingNumbers = [];
         pendingRawLines = [];
@@ -1941,8 +1941,8 @@ function analyzeWhatsAppText(raw) {
           }
           const nxtCleaned = nxt.replace(/\b(?:gb|gl|gali|fd|fbd|fb|ds|sg|db|gzb|gz)\b/gi, ' ').replace(/[-_]+$/g, '').trim();
           if (/^[\d\s._,\-]+$/.test(nxtCleaned)) {
-            // Two consecutive "XX.YY" lines (e.g. 07.30 followed by 27.30 or 38.100.) are individual jodi.amt pairs, not columnar rows
-            if (/^\d{1,2}\.\d{1,4}\.?$/.test(cleaned) && /^\d{1,2}\.\d{1,4}\.?$/.test(nxtCleaned)) {
+            // Two consecutive "XX.YY" lines (e.g. 07.30 followed by 27.30 or 38.100. or 28. 200.) are individual jodi.amt pairs, not columnar rows
+            if (/^\d{1,2}\.\s*\d{1,4}\.?$/.test(cleaned) && /^\d{1,2}\.\s*\d{1,4}\.?$/.test(nxtCleaned)) {
               break;
             }
             const nxtTokens = nxtCleaned.split(/[\s._,\-]+/).filter(Boolean);
@@ -19897,9 +19897,19 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         const dm = pendingConfirm.duplicateMatch;
+                        const matchIds = entries
+                          .filter((e) => e.batchId === dm.batchId)
+                          .map((e) => e.id)
+                          .filter(Boolean);
+                        for (const id of matchIds) deletedIdsRef.current.add(id);
+                        if (dm.batchId) deletedIdsRef.current.add(dm.batchId);
+                        persistSyncMeta();
                         const nextEntries = entries.filter((e) => e.batchId !== dm.batchId);
                         setEntries(nextEntries);
-                        setCustomerBatches((prev) => prev.filter((b) => b.batchId !== dm.batchId));
+                        pruneCustomerBatchesByIds(new Set(matchIds), dm.batchId ? new Set([dm.batchId]) : null);
+                        setCopiedSlips((prev) =>
+                          prev.filter((s) => s && s.id !== dm.batchId && s.batchId !== dm.batchId)
+                        );
                         setBatchSources((prev) => {
                           const next = { ...(prev || {}) };
                           delete next[dm.batchId];
