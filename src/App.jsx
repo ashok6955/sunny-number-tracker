@@ -2406,6 +2406,7 @@ export default function App() {
     return Number.isFinite(n) && n >= 1 ? n : 3;
   });
   const [khataTab, setKhataTab] = useState('all'); // 'all' | 'daily' | 'new' | 'occasional' | 'pnl'
+  const [khataGroupPopup, setKhataGroupPopup] = useState(null); // 'morning' | 'cash' | null
   const [cashHisabBoxCat, setCashHisabBoxCat] = useState(null);
   const [cashHisabBoxNum, setCashHisabBoxNum] = useState(null);
   const [khataSortBy, setKhataSortBy] = useState('recent'); // 'recent' | 'name' | 'sale' | 'loss'
@@ -13663,7 +13664,10 @@ export default function App() {
                               <button
                                 key={mc.id}
                                 type="button"
-                                onClick={() => setKhataTab(mc.id)}
+                                onClick={() => {
+                                  setKhataTab(mc.id);
+                                  setKhataGroupPopup(mc.id === 'morning_cust' ? 'morning' : 'cash');
+                                }}
                                 style={{
                                   background: mc.bg,
                                   border: active ? `2px solid ${mc.color}` : `1px solid ${t.cardBorder}`,
@@ -13687,6 +13691,149 @@ export default function App() {
                             );
                           })}
                         </div>
+
+                        {/* Morning / Cash Punter Immediate Detail Popup */}
+                        {khataGroupPopup && (() => {
+                          const isCashPop = khataGroupPopup === 'cash';
+                          const listPop = isCashPop ? cashCustList : morningCustList;
+                          const totSalePop = listPop.reduce((s, r) => s + r.totalSale, 0);
+                          return (
+                            <div
+                              onClick={() => setKhataGroupPopup(null)}
+                              style={{
+                                position: 'fixed',
+                                inset: 0,
+                                background: 'rgba(2, 6, 23, 0.78)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '14px',
+                                zIndex: 10020,
+                              }}
+                            >
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                  width: '100%',
+                                  maxWidth: '420px',
+                                  maxHeight: '85vh',
+                                  background: '#f3f5f8',
+                                  borderRadius: '16px',
+                                  overflow: 'hidden',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  boxShadow: '0 20px 50px rgba(0,0,0,0.55)',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    background: '#132b52',
+                                    color: '#ffffff',
+                                    padding: '12px 14px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <div>
+                                    <div style={{ fontSize: '14.5px', fontWeight: 900 }}>
+                                      {isCashPop ? `💵 Cash Punters (${listPop.length})` : `🌅 Morning Customers (${listPop.length})`}
+                                    </div>
+                                    <div style={{ fontSize: '10.5px', color: '#bae6fd', fontWeight: 700 }}>
+                                      {khataListDateFilter === 'today' ? 'Today' : 'All Time'} • Tap customer to view games
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setKhataGroupPopup(null)}
+                                    style={{
+                                      background: 'transparent',
+                                      border: 'none',
+                                      color: '#ffffff',
+                                      fontSize: '18px',
+                                      fontWeight: 900,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
+
+                                <div
+                                  className="grid-scroll"
+                                  style={{
+                                    flex: 1,
+                                    overflowY: 'auto',
+                                    background: '#ffffff',
+                                  }}
+                                >
+                                  {listPop.length === 0 ? (
+                                    <div style={{ padding: '28px 14px', textAlign: 'center', fontSize: '12.5px', color: '#64748b', fontWeight: 700 }}>
+                                      {isCashPop ? 'No Cash Punters found.' : 'No Morning Customers found.'}
+                                    </div>
+                                  ) : (
+                                    listPop.map((st, idx) => {
+                                      const disp = getCustDisplay(st.cust);
+                                      return (
+                                        <div
+                                          key={`kgp-${st.cust.id}`}
+                                          onClick={() => {
+                                            setKhataGroupPopup(null);
+                                            setSelectedCustomerId(st.cust.id);
+                                          }}
+                                          style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            padding: '10px 12px',
+                                            borderBottom: '1px solid #e2e8f0',
+                                            cursor: 'pointer',
+                                            gap: '8px',
+                                          }}
+                                        >
+                                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
+                                            <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>{idx + 1}.</span>
+                                            <div style={{ minWidth: 0 }}>
+                                              <div style={{ fontSize: '13px', fontWeight: 900, color: '#0f172a' }}>{disp.primary}</div>
+                                              <div style={{ fontSize: '11px', fontWeight: 700, color: '#1d9bf0', marginTop: '2px' }}>
+                                                {st.batches.length} Slips • Tap to open Games
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                            <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a' }}>
+                                              ₹{Math.round(st.totalSale).toLocaleString('en-IN')} /-
+                                            </div>
+                                            {st.declaredSale > 0 && (
+                                              <div style={{ fontSize: '10.5px', fontWeight: 800, color: st.net >= 0 ? '#16a34a' : '#ef4444' }}>
+                                                {st.net >= 0 ? `+₹${Math.round(st.net).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(st.net)).toLocaleString('en-IN')}`}
+                                              </div>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })
+                                  )}
+                                </div>
+
+                                <div
+                                  style={{
+                                    background: '#132b52',
+                                    color: '#ffffff',
+                                    padding: '10px 14px',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    fontWeight: 900,
+                                    fontSize: '13px',
+                                  }}
+                                >
+                                  <span>TOTAL SALE</span>
+                                  <span>₹{Math.round(totSalePop).toLocaleString('en-IN')}</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Secondary Categories + Clean Game Dropdown */}
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -18207,7 +18354,7 @@ export default function App() {
                                     )}
                                   </div>
                                   <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#1d9bf0', marginTop: '2px' }}>
-                                    {tx.deviceLabel ? `📱 ${tx.deviceLabel}` : `${tx.items.length} Jodis`}
+                                    {tx.items.length} Jodis
                                   </div>
                                 </div>
                               </div>
