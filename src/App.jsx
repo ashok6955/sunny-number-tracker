@@ -18835,14 +18835,14 @@ export default function App() {
             return (
               <div
                 style={{
-                  position: 'absolute',
+                  position: 'fixed',
                   inset: 0,
                   background: 'rgba(2, 6, 23, 0.94)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   padding: '14px',
-                  zIndex: 60,
+                  zIndex: 10050,
                 }}
                 onClick={handleCancelPendingAdd}
               >
@@ -19106,7 +19106,7 @@ export default function App() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 padding: '10px',
-                zIndex: 60,
+                zIndex: 10050,
               }}
               onClick={handleCancelPendingAdd}
             >
@@ -20814,7 +20814,7 @@ export default function App() {
                       cursor: 'pointer',
                     }}
                   >
-                    📤 Share / WhatsApp Image
+                    📤 Share Image (All Apps)
                   </button>
                   <button
                     type="button"

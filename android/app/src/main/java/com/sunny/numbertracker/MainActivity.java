@@ -249,16 +249,17 @@ public class MainActivity extends BridgeActivity {
                         cacheFile
                 );
                 android.content.Intent shareIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
-                shareIntent.setType("image/png");
+                shareIntent.setType("image/*");
                 shareIntent.putExtra(android.content.Intent.EXTRA_STREAM, shareUri);
                 shareIntent.putExtra(android.content.Intent.EXTRA_SUBJECT, title != null ? title : safeName);
+                shareIntent.setClipData(android.content.ClipData.newRawUri("", shareUri));
                 shareIntent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 android.content.Intent chooser = android.content.Intent.createChooser(
                         shareIntent,
                         title != null ? title : "Share Bill Image"
                 );
-                chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                runOnUiThread(() -> startActivity(chooser));
+                chooser.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> MainActivity.this.startActivity(chooser));
                 return true;
             } catch (Exception e) {
                 return false;
