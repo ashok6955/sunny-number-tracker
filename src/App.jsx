@@ -11875,6 +11875,10 @@ export default function App() {
                     if (khataListDateFilter === 'today') {
                       return { from: todayKey, to: todayKey, label: `Today (${todayKey})` };
                     }
+                    if (khataListDateFilter === 'yesterday') {
+                      const yestKey = getTodayDateKey(Date.now() - 86400000);
+                      return { from: yestKey, to: yestKey, label: `Yesterday (${yestKey})` };
+                    }
                     if (khataListDateFilter === 'this_month') {
                       const from = `${todayKey.slice(0, 7)}-01`;
                       return { from, to: todayKey, label: `This Month (${from.slice(8)} → ${todayKey.slice(8)})` };
@@ -11961,6 +11965,43 @@ export default function App() {
                   const occList = allStats.filter((s) => s.tier === 'occasional');
                   const cashCustList = allStats.filter((s) => Boolean(s.cust.isCashPunter));
                   const morningCustList = allStats.filter((s) => !s.cust.isCashPunter);
+                  // Exact Cash Punter P&L helper (matches Cash Hub: Upper Rate + Comm % + Hissa %)
+                  const computeCashSystemMetrics = (custList) => {
+                    const uRate = Number(cashUpperRate) || 90;
+                    const myRate = rateMult;
+                    const commPct = Number(cashCommPct) || 0;
+                    const hissaPct = Number(cashHissaPct) || 0;
+                    let totalSent = 0;
+                    let declSent = 0;
+                    let custPay = 0;
+                    let upperRet = 0;
+                    let comm = 0;
+                    let hissa = 0;
+                    custList.forEach((s) => {
+                      s.batches.forEach((b) => {
+                        if (!batchMatchesKhataDate(b)) return;
+                        if (khataPnlGame !== 'ALL' && b.category !== khataPnlGame) return;
+                        const sent = Number(b.total) || 0;
+                        totalSent += sent;
+                        const bComm = Math.round((sent * commPct) / 100);
+                        comm += bComm;
+                        if (b.resNum) {
+                          declSent += sent;
+                          const bPay = Number(b.payout) || 0;
+                          const bHit = myRate > 0 ? bPay / myRate : 0;
+                          const bUpperRet = Math.round(bHit * uRate);
+                          custPay += bPay;
+                          upperRet += bUpperRet;
+                          const pool = sent - bUpperRet - bComm;
+                          hissa += Math.round((pool * hissaPct) / 100);
+                        }
+                      });
+                    });
+                    const myNet = comm + hissa + (upperRet - custPay);
+                    const partnerSettle = (declSent - custPay) - myNet;
+                    return { totalSent, declSent, custPay, upperRet, comm, hissa, myNet, partnerSettle };
+                  };
+                  const cashSystemMetrics = computeCashSystemMetrics(cashCustList);
                   const hrCustList = allStats.filter((s) => (hitAndRunMap.get(s.cust.id) || 0) >= 2);
                   const profitCustList = allStats
                     .filter(
@@ -14104,7 +14145,7 @@ export default function App() {
                         {/* Clean 4-Card Category Grid (Total | Daily | Profit | Loss) */}
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
                           {[
-                            { label: 'Total', val: allStats.length, sub: 'Customers', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', tab: 'all' },
+                            { label: 'Total', val: customers.length, sub: allStats.length !== customers.length ? `${allStats.length} Active` : 'Customers', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', tab: 'all' },
                             { label: 'Daily', val: dailyList.length, sub: 'Regular', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.14)', tab: 'daily' },
                             { label: 'Profit', val: profitCustList.length, sub: `+₹${profitCustList.reduce((s, r) => s + Math.max(0, r.net), 0).toLocaleString('en-IN')}`, color: '#34d399', bg: 'rgba(16, 185, 129, 0.14)', tab: 'profit_cust' },
                             { label: 'Loss', val: lossCustList.length, sub: `-₹${Math.abs(lossCustList.reduce((s, r) => s + Math.min(0, r.net), 0)).toLocaleString('en-IN')}`, color: '#fb7185', bg: 'rgba(244, 63, 94, 0.14)', tab: 'loss_cust' },
@@ -14379,8 +14420,41 @@ export default function App() {
                           );
                         })()}
 
-                        {/* Grouped Category Dropdown + Today/All Time + Game Filter (Compact Single Row) */}
-                        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr auto 1fr', gap: '5px', alignItems: 'center' }}>
+                        {/* Quick Date Range Pills (All | Today | Yesterday | This Month | Last Month | Custom) */}
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          {[
+                            { id: 'all', label: '📊 All' },
+                            { id: 'today', label: '📅 Today' },
+                            { id: 'yesterday', label: '⏮️ Yesterday' },
+                            { id: 'this_month', label: '📆 This Month' },
+                            { id: 'last_month', label: '🗓️ Last Month' },
+                            { id: 'custom', label: '🎯 Custom' },
+                          ].map((df) => {
+                            const act = khataListDateFilter === df.id;
+                            return (
+                              <button
+                                key={`kdf-${df.id}`}
+                                type="button"
+                                onClick={() => setKhataListDateFilter(df.id)}
+                                style={{
+                                  background: act ? 'linear-gradient(135deg, #059669, #10b981)' : t.inputBg,
+                                  border: `1px solid ${act ? '#10b981' : t.cardBorder}`,
+                                  color: act ? '#ffffff' : t.textPrimary,
+                                  borderRadius: '999px',
+                                  padding: '4px 9px',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {df.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Grouped Category Dropdown + Game Filter (Compact Professional Row) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '6px', alignItems: 'center' }}>
                           <select
                             value={khataTab}
                             onChange={(e) => setKhataTab(e.target.value)}
@@ -14397,9 +14471,9 @@ export default function App() {
                               color: ['new', 'hit_run', 'bulk40', 'group', 'occasional', 'pnl', 'morning_loss_reco', 'cash_loss_reco'].includes(khataTab)
                                 ? '#ffffff'
                                 : t.textPrimary,
-                              borderRadius: '8px',
-                              padding: '6px 8px',
-                              fontSize: '10.5px',
+                              borderRadius: '9px',
+                              padding: '7px 9px',
+                              fontSize: '11px',
                               fontWeight: 800,
                               outline: 'none',
                               cursor: 'pointer',
@@ -14421,37 +14495,19 @@ export default function App() {
                             <option value="pnl" style={{ color: '#0f172a', background: '#ffffff' }}>📊 All P&amp;L</option>
                           </select>
                           <select
-                            value={khataListDateFilter}
-                            onChange={(e) => setKhataListDateFilter(e.target.value)}
-                            style={{
-                              background: khataListDateFilter !== 'all' ? '#10b981' : t.inputBg,
-                              border: `1px solid ${khataListDateFilter !== 'all' ? '#10b981' : t.cardBorder}`,
-                              color: khataListDateFilter !== 'all' ? '#052e16' : t.textPrimary,
-                              borderRadius: '8px',
-                              padding: '6px 8px',
-                              fontSize: '10.5px',
-                              fontWeight: 800,
-                              outline: 'none',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <option value="all" style={{ color: '#0f172a', background: '#ffffff' }}>📊 All Time</option>
-                            <option value="this_month" style={{ color: '#0f172a', background: '#ffffff' }}>📆 This Month</option>
-                            <option value="last_month" style={{ color: '#0f172a', background: '#ffffff' }}>🗓️ Last Month</option>
-                            <option value="today" style={{ color: '#0f172a', background: '#ffffff' }}>📅 Today</option>
-                            <option value="custom" style={{ color: '#0f172a', background: '#ffffff' }}>🎯 Custom Date</option>
-                          </select>
-                          <select
                             value={khataPnlGame}
-                            onChange={(e) => setKhataPnlGame(e.target.value)}
+                            onChange={(e) => {
+                              setKhataPnlGame(e.target.value);
+                              setKhataGroupGame(e.target.value);
+                            }}
                             style={{
                               width: '100%',
                               background: khataPnlGame === 'ALL' ? t.inputBg : '#0284c7',
                               border: `1px solid ${khataPnlGame === 'ALL' ? t.cardBorder : '#0284c7'}`,
                               color: khataPnlGame === 'ALL' ? t.textPrimary : '#ffffff',
-                              borderRadius: '8px',
-                              padding: '6px 8px',
-                              fontSize: '10.5px',
+                              borderRadius: '9px',
+                              padding: '7px 9px',
+                              fontSize: '11px',
                               fontWeight: 800,
                               outline: 'none',
                               cursor: 'pointer',
@@ -14489,51 +14545,110 @@ export default function App() {
                           </div>
                         )}
 
-                        {/* Live Period Profit & Loss Summary Card (This Month / Last Month / Custom / Today / All Time) */}
+                        {/* Context-Aware Executive Period P&L Card (Adapts to Group / Cash / Morning / All) */}
                         {(() => {
-                          const mNet = morningCustList.reduce((s, r) => s + (Number(r.net) || 0), 0);
-                          const cNet = cashCustList.reduce((s, r) => s + (Number(r.net) || 0), 0);
-                          const gNet = Number(groupStats.net) || 0;
-                          const periodSale =
-                            allStats.reduce((s, r) => s + (Number(r.totalSale) || 0), 0) + (Number(groupStats.totalSale) || 0);
-                          const periodDecl =
-                            allStats.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0) + (Number(groupStats.declaredSale) || 0);
-                          const periodPay =
-                            allStats.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0) + (Number(groupStats.totalPayout) || 0);
-                          const periodNet = periodDecl - periodPay;
+                          const isGroupTab = khataTab === 'group';
+                          const isCashTab = khataTab === 'cash_cust' || khataTab === 'cash_loss_reco';
+                          const isMorningTab = khataTab === 'morning_cust' || khataTab === 'morning_loss_reco';
+
+                          const mSale = morningCustList.reduce((s, r) => s + (Number(r.totalSale) || 0), 0);
+                          const mDecl = morningCustList.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0);
+                          const mPay = morningCustList.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0);
+                          const mNet = mDecl - mPay;
+
+                          const cSale = cashSystemMetrics.totalSent;
+                          const cDecl = cashSystemMetrics.declSent;
+                          const cPay = cashSystemMetrics.custPay;
+                          const cNet = cashSystemMetrics.myNet;
+
+                          const gSale = Number(groupStats.totalSale) || 0;
+                          const gDecl = Number(groupStats.declaredSale) || 0;
+                          const gPay = Number(groupStats.totalPayout) || 0;
+                          const gNet = gDecl - gPay;
+
+                          const scopeTitle = isGroupTab
+                            ? '👥 Group Hisab'
+                            : isCashTab
+                              ? '💵 Cash Punter Hisab'
+                              : isMorningTab
+                                ? '🌅 Morning Customer Hisab'
+                                : '📈 Overall Hisab';
+
+                          const periodSale = isGroupTab ? gSale : isCashTab ? cSale : isMorningTab ? mSale : (mSale + cSale + gSale);
+                          const periodDecl = isGroupTab ? gDecl : isCashTab ? cDecl : isMorningTab ? mDecl : (mDecl + cDecl + gDecl);
+                          const periodPay = isGroupTab ? gPay : isCashTab ? cPay : isMorningTab ? mPay : (mPay + cPay + gPay);
+                          const periodNet = isGroupTab ? gNet : isCashTab ? cNet : isMorningTab ? mNet : (mNet + cNet + gNet);
+                          const isPendingRes = periodSale > 0 && periodDecl === 0;
                           const isPlus = periodNet >= 0;
+
                           return (
                             <div
                               style={{
-                                background: isPlus ? 'rgba(16, 185, 129, 0.13)' : 'rgba(244, 63, 94, 0.14)',
-                                border: `1.5px solid ${isPlus ? '#10b981' : '#f43f5e'}`,
-                                borderRadius: '11px',
-                                padding: '8px 11px',
+                                background: isPendingRes
+                                  ? 'rgba(56, 189, 248, 0.10)'
+                                  : isPlus
+                                    ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.08))'
+                                    : 'linear-gradient(135deg, rgba(244, 63, 94, 0.16), rgba(225, 29, 72, 0.08))',
+                                border: `1.5px solid ${isPendingRes ? '#38bdf8' : isPlus ? '#10b981' : '#f43f5e'}`,
+                                borderRadius: '12px',
+                                padding: '10px 12px',
                                 display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: '8px',
+                                flexDirection: 'column',
+                                gap: '7px',
                               }}
                             >
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ fontSize: '10.5px', fontWeight: 900, color: isPlus ? '#34d399' : '#fb7185' }}>
-                                  📈 {khataDateBounds.label} {khataPnlGame !== 'ALL' ? `• ${khataPnlGame}` : ''}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                <span style={{ fontSize: '11px', fontWeight: 900, color: isPendingRes ? '#38bdf8' : isPlus ? '#34d399' : '#fb7185' }}>
+                                  {scopeTitle} • {khataDateBounds.label}{khataPnlGame !== 'ALL' ? ` • ${khataPnlGame}` : ''}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: '9.5px',
+                                    fontWeight: 900,
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    background: isPendingRes ? 'rgba(56,189,248,0.2)' : isPlus ? 'rgba(16,185,129,0.2)' : 'rgba(244,63,94,0.2)',
+                                    color: isPendingRes ? '#38bdf8' : isPlus ? '#34d399' : '#fb7185',
+                                  }}
+                                >
+                                  {isPendingRes ? '⏳ RESULT PENDING' : isPlus ? 'PLUS (PROFIT)' : 'MINUS (LOSS)'}
+                                </span>
+                              </div>
+
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                                <div style={{ background: 'rgba(15, 23, 42, 0.25)', borderRadius: '8px', padding: '6px 8px' }}>
+                                  <div style={{ fontSize: '9px', fontWeight: 700, color: t.textSecondary }}>Total Sale</div>
+                                  <div style={{ fontSize: '12.5px', fontWeight: 900, color: t.textPrimary, fontVariantNumeric: 'tabular-nums' }}>
+                                    ₹{Math.round(periodSale).toLocaleString('en-IN')}
+                                  </div>
                                 </div>
-                                <div style={{ fontSize: '10px', color: t.textSecondary, fontWeight: 700, marginTop: '2px' }}>
-                                  Sale: ₹{Math.round(periodSale).toLocaleString('en-IN')} • Pass: ₹{Math.round(periodPay).toLocaleString('en-IN')}
+                                <div style={{ background: 'rgba(15, 23, 42, 0.25)', borderRadius: '8px', padding: '6px 8px' }}>
+                                  <div style={{ fontSize: '9px', fontWeight: 700, color: t.textSecondary }}>
+                                    {isCashTab ? `Comm+Hissa` : `Declared / Pass`}
+                                  </div>
+                                  <div style={{ fontSize: '12.5px', fontWeight: 900, color: '#fbbf24', fontVariantNumeric: 'tabular-nums' }}>
+                                    {isCashTab
+                                      ? `₹${Math.round(cashSystemMetrics.comm + cashSystemMetrics.hissa).toLocaleString('en-IN')}`
+                                      : `₹${Math.round(periodPay).toLocaleString('en-IN')}`}
+                                  </div>
                                 </div>
-                                <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700, marginTop: '1px' }}>
-                                  🌅 Morning: {mNet >= 0 ? `+₹${Math.round(mNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(mNet)).toLocaleString('en-IN')}`} • 💵 Cash: {cNet >= 0 ? `+₹${Math.round(cNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cNet)).toLocaleString('en-IN')}`}{gNet !== 0 ? ` • 👥 Grp: ${gNet >= 0 ? `+₹${Math.round(gNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(gNet)).toLocaleString('en-IN')}`}` : ''}
+                                <div style={{ background: 'rgba(15, 23, 42, 0.25)', borderRadius: '8px', padding: '6px 8px', textAlign: 'right' }}>
+                                  <div style={{ fontSize: '9px', fontWeight: 700, color: t.textSecondary }}>Net (+/-)</div>
+                                  <div style={{ fontSize: '13px', fontWeight: 900, color: isPendingRes ? '#38bdf8' : isPlus ? '#34d399' : '#fb7185', fontVariantNumeric: 'tabular-nums' }}>
+                                    {isPendingRes ? 'Pending' : isPlus ? `+₹${Math.round(periodNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(periodNet)).toLocaleString('en-IN')}`}
+                                  </div>
                                 </div>
                               </div>
-                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                <div style={{ fontSize: '15px', fontWeight: 900, color: isPlus ? '#34d399' : '#fb7185' }}>
-                                  {isPlus ? `+₹${Math.round(periodNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(periodNet)).toLocaleString('en-IN')}`}
+
+                              {isCashTab ? (
+                                <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>
+                                  Comm ({cashCommPct}%): ₹{Math.round(cashSystemMetrics.comm).toLocaleString('en-IN')} • Hissa ({cashHissaPct}%): {cashSystemMetrics.hissa >= 0 ? `+₹${Math.round(cashSystemMetrics.hissa).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cashSystemMetrics.hissa)).toLocaleString('en-IN')}`} • Pass: ₹{Math.round(cPay).toLocaleString('en-IN')} • Upper ({cashUpperRate}x): {cashSystemMetrics.partnerSettle >= 0 ? `Dena ₹${Math.round(cashSystemMetrics.partnerSettle).toLocaleString('en-IN')}` : `Lena ₹${Math.abs(Math.round(cashSystemMetrics.partnerSettle)).toLocaleString('en-IN')}`}
                                 </div>
-                                <div style={{ fontSize: '9.5px', fontWeight: 900, color: isPlus ? '#10b981' : '#f43f5e' }}>
-                                  {isPlus ? 'PLUS (PROFIT)' : 'MINUS (LOSS)'}
+                              ) : !isGroupTab && !isMorningTab ? (
+                                <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>
+                                  🌅 Morning: {mNet >= 0 ? `+₹${Math.round(mNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(mNet)).toLocaleString('en-IN')}`} • 💵 Cash (Hissa+Comm): {cNet >= 0 ? `+₹${Math.round(cNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cNet)).toLocaleString('en-IN')}`} • 👥 Group: {gNet >= 0 ? `+₹${Math.round(gNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(gNet)).toLocaleString('en-IN')}`}
                                 </div>
-                              </div>
+                              ) : null}
                             </div>
                           );
                         })()}
