@@ -11419,10 +11419,17 @@ export default function App() {
                                               ...filtered,
                                             ];
                                           });
-                                          if (activeDateKey === todayKey) {
-                                            categoryClearAtRef.current[cat] = Date.now();
+                                          const yesterdayKey = getTodayDateKey(Date.now() - 86400000);
+                                          if (activeDateKey === todayKey || activeDateKey === yesterdayKey) {
+                                            const declTs = Date.now();
+                                            categoryClearAtRef.current[cat] = Math.max(categoryClearAtRef.current[cat] || 0, declTs);
                                             persistSyncMeta();
-                                            setEntries((prev) => prev.filter((en) => en.category !== cat));
+                                            const removedIds = (entriesRef.current || [])
+                                              .filter((en) => en.category === cat && Number(en.createdAt || 0) <= declTs)
+                                              .map((en) => en.id)
+                                              .filter(Boolean);
+                                            setEntries((prev) => prev.filter((en) => !(en.category === cat && Number(en.createdAt || 0) <= declTs)));
+                                            pushDeltaSync([], {}, [], [], [], removedIds, { categoryClearAt: categoryClearAtRef.current });
                                             setGameResults((prev) => {
                                               if (!prev || !(cat in prev)) return prev;
                                               const next = { ...prev };
@@ -17092,11 +17099,17 @@ export default function App() {
                       return next;
                     });
                     const clearedSet = new Set(rowsToSave.map((r) => r.cat));
+                    const declNow = Date.now();
                     rowsToSave.forEach((r) => {
-                      categoryClearAtRef.current[r.cat] = Date.now();
+                      categoryClearAtRef.current[r.cat] = Math.max(categoryClearAtRef.current[r.cat] || 0, declNow);
                     });
                     persistSyncMeta();
-                    setEntries((prev) => prev.filter((en) => !clearedSet.has(en.category)));
+                    const removedPlIds = (entriesRef.current || [])
+                      .filter((en) => clearedSet.has(en.category) && Number(en.createdAt || 0) <= declNow)
+                      .map((en) => en.id)
+                      .filter(Boolean);
+                    setEntries((prev) => prev.filter((en) => !(clearedSet.has(en.category) && Number(en.createdAt || 0) <= declNow)));
+                    pushDeltaSync([], {}, [], [], [], removedPlIds, { categoryClearAt: categoryClearAtRef.current });
                     setGameResults((prev) => {
                       if (!prev) return prev;
                       const next = { ...prev };
