@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v15';
+const PARSER_VERSION = 'v16';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -1137,6 +1137,30 @@ function analyzeWhatsAppText(raw) {
       .replace(/(?:\b|(?<=\d))(?:inti|jnyi|inyi|inyo|onto)\b/gi, ' into ')
       .replace(/(\(\s*\d+(?:\.\d+)?\s*(?:rs\.?|inr)?\s*\)|into\s+\d+(?:\.\d+)?)\s*=+\s*\d+(?:\.\d+)?(?=[.\s]+\d)/gi, '$1 ');
 
+    // Normalize WhatsApp bold asterisks around numbers (e.g. "86-*87*-*83*", "1*5*", "into 1*0") & bullet "•"
+    line = line
+      .replace(/[\u2022•]/g, ' ')
+      .replace(/-\*(\d+)\*-/g, '-$1-')
+      .replace(/-\*(\d+)\*/g, '-$1')
+      .replace(/\*(\d+)\*-/g, '$1-')
+      .replace(/(\d)\*(\d)/g, '$1$2');
+    // Split multi-segment "73,,,,intu 15,,,plat ke sath 12,intu 10,,,plat ke sath 100,55,,,,,intu 15"
+    if (/(?:into|intu)\s+\d+(?:\.\d+)?[,\s]*(?:plat|palat|palt)\s*ke\s*sath\s+\d/i.test(line)) {
+      const pSegs = line.split(/(?<=(?:plat|palat|palt)\s*ke\s*sath)\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
+      if (pSegs.length >= 2) {
+        line = pSegs[0];
+        for (let pi = pSegs.length - 1; pi >= 1; pi--) lines.splice(i + 1, 0, pSegs[pi]);
+      }
+    }
+    // Split "nums into 30 nums2 into 20" when multiple "into/intu <amt>" exist on same line
+    if (/(?:into|intu)\s+\d+(?:\.\d+)?\s+\d+.*?(?:into|intu)\s+\d+/i.test(line)) {
+      const iSegs = line.split(/(?<=\b(?:into|intu)\s+\d+(?:\.\d+)?)\s+(?=\d)/i).map((s) => s.trim()).filter(Boolean);
+      if (iSegs.length >= 2) {
+        line = iSegs[0];
+        for (let ii = iSegs.length - 1; ii >= 1; ii--) lines.splice(i + 1, 0, iSegs[ii]);
+      }
+    }
+
     // Split multiple inline "nums=amt into [jc]" segments on a single line (e.g. "14679=10into jc 17.71=50into 38.83.33.88=10into")
     if (
       /(?:into|intu|ento|int0|nto|inti)\b.*?\d.*?(?:into|intu|ento|int0|nto|inti)\b/i.test(line) &&
@@ -1277,7 +1301,7 @@ function analyzeWhatsAppText(raw) {
       .replace(/~+|_+$/g, ' ')
       .replace(/_{2,}(?=[a-zA-Z])/g, ' ')
       .replace(/(?<=\d)\s*\|\s*(?=\d)/g, ' ')
-      .replace(/(\d+)\s*ki\b/gi, ' into $1 ')
+      .replace(/(\d+)[.\s]*ki\b/gi, ' into $1 ')
       .replace(/(?:फरीदाबाद|दिसावर|दीसावर|देसावर|दसावर|गाजियाबाद|गली|श्री\s*गणेश|दिल्ली\s*बाजार|मॉर्निंग|सुबह)/g, ' ')
       .replace(
         /\b(?:gb|gl|gli|galli|gali|ds+|d\.?s|d\/s|des|d[ie]?s[ah]?[wv][aeo]r?|morning|subah|subha|fd|fbd|fddd|fb|faridabad|sg|shree?\s*ganes[h]?(?:\s+m)?|shri\.?\s*ganes[h]?|siri\s*ganesh|db|d\.?l|delhi\s*ba[zj]a+r|gzb|gzbd|gazi[ya]*bad|ghaziabad)\b\s*=*/gi,
@@ -1590,7 +1614,7 @@ function analyzeWhatsAppText(raw) {
       /(?:\b|(?<=\d))(?:with\s+)?(?:palat|palti|palt|plt|ptl|p)(?:\b|(?=\d|\())\s*(?:into|intu|ento|in|rs|@|=|×|x)?\s*[.=*:\s(]*(\d+(?:\.\d+)?)\)?(?:\s*(?:into|intu|ento|rs))?/i
     );
     const hasPalatKeyword =
-      /(?:\b|(?<=\d))(?:with\s+palat|palt\s*k\s*sath|palat\s*ke\s*sath|plat\s*ke\s*sath|palat|palti|palt|plat|plt|ptl|wp)(?:\b|(?=\d))/i.test(line) ||
+      /(?:\b|(?<=\d|\)))(?:with\s+palat|palt\s*k\s*sath|palat\s*ke\s*sath|plat\s*ke\s*sath|palat|palti|palt|plat|plt|ptl|wp)(?:\b|(?=\d))/i.test(line) ||
       Boolean(sepPalatMatch);
 
     if (hasPalatKeyword) {
@@ -16954,11 +16978,27 @@ export default function App() {
 
                     const hasResult = isLockedSaved ? true : hasLiveResult;
                     const resNum = isLockedSaved ? savedRec.resultNum : liveResNum;
-                    const sale = isLockedSaved ? Math.max(Number(savedRec.totalSale) || 0, batchSale) : liveSale;
                     const usedRateMult = isLockedSaved ? Number(savedRec.rateMult) || rateMult : rateMult;
+                    let sale = isLockedSaved ? Math.max(Number(savedRec.totalSale) || 0, batchSale) : liveSale;
                     let betOnRes = isLockedSaved ? Number(savedRec.betOnResult) || 0 : liveBetOnRes;
                     let payout = isLockedSaved ? Number(savedRec.payout) || 0 : livePayout;
-                    if (isLockedSaved && resNum > 0 && betOnRes === 0) {
+                    if (isLockedSaved && resNum > 0 && dayCatBatches.length > 0 && batchSale >= Number(savedRec.totalSale || 0)) {
+                      let bHit = 0;
+                      let bPay = 0;
+                      dayCatBatches.forEach((b) => {
+                        const custObj = customers.find((c) => c.id === b.customerId);
+                        const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : usedRateMult;
+                        const hit = (b.items || []).reduce(
+                          (ss, it) => (Number(it.number) === Number(resNum) ? ss + (Number(it.amount) || 0) : ss),
+                          0
+                        );
+                        bHit += hit;
+                        bPay += Math.round(hit * cMult);
+                      });
+                      sale = batchSale;
+                      betOnRes = bHit;
+                      payout = bPay;
+                    } else if (isLockedSaved && resNum > 0 && betOnRes === 0) {
                       const nk = String(resNum).padStart(2, '0');
                       const fromJantri = Number(savedRec?.jantriMap?.[nk]) || 0;
                       const ghMatch = gameHistory.find((g) => g.dateKey === activePlDateKey && g.category === cat);
