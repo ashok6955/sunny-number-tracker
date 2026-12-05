@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v14';
+const PARSER_VERSION = 'v15';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -1266,6 +1266,7 @@ function analyzeWhatsAppText(raw) {
         /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
         ' '
       )
+      .replace(/[\u2013\u2014]/g, '-')
       .replace(/(?<=\d|\s)et(?=\s*\d)/gi, ' into ')
       .replace(/\b(\d+(?:\.\d+)?)\s+\1\s*(?:rupay|rupe|rs|inr)\b.*$/gi, ' into $1')
       .replace(/\bin\s+to\b/gi, 'into')
@@ -1906,6 +1907,23 @@ function analyzeWhatsAppText(raw) {
         failed.push({ rawLine: originalLine, reason: 'Could not extract jodi or amount from bracket group' });
       }
       continue;
+    }
+
+    // Handle "10 into 140" (per-jodi amt + declared total) when pendingNumbers exist (e.g. 7 jodis + palat = 14 * 10 = 140)
+    const perAndTotalMatch =
+      pendingNumbers.length >= 2 &&
+      cleaned.match(/^(\d+(?:\.\d+)?)\s+(?:into|intu|ento|intoo|nitu)\s+(\d+(?:\.\d+)?)$/i);
+    if (perAndTotalMatch) {
+      const a1 = parseFloat(perAndTotalMatch[1]);
+      const a2 = parseFloat(perAndTotalMatch[2]);
+      const nCnt = pendingNumbers.length;
+      if (a1 > 0 && a2 > a1 && (Math.abs(nCnt * a1 - a2) < 0.01 || Math.abs(nCnt * 2 * a1 - a2) < 0.01)) {
+        const combined = [...pendingNumbers];
+        pendingNumbers = [];
+        pendingRawLines = [];
+        pushEntries(combined, a1, separatePalatAmt ?? (hasSamePalat ? a1 : 0));
+        continue;
+      }
     }
 
     // 4. "nums ... into/intu/ento/in/R/rupe/@/× amount" (also supports "into (370", "into.(10", "Rs,10", "=into=35")
@@ -9310,7 +9328,10 @@ export default function App() {
                   }
 
                   const ghTotals = Array(101).fill(0);
-                  const filteredGhEntries = rawEntries.filter((e) => entryMatchesBoxFilter(e, ghFilter));
+                  const filteredGhEntries = rawEntries.filter((e) => {
+                    if (ghFilter === 'all' && e.customerId && cashCustIdSet.has(e.customerId)) return false;
+                    return entryMatchesBoxFilter(e, ghFilter);
+                  });
                   if (filteredGhEntries.length > 0) {
                     filteredGhEntries.forEach((e) => {
                       const n = Number(e.number);
@@ -17049,11 +17070,40 @@ export default function App() {
                   }, 0);
                   const overallRunningNet = savedHistoryNet + unsavedTodayDelta;
 
-                  // Filtered history for Final Hisaab tab
+                  // Filtered history for Final Hisaab tab (live-reconciled with customerBatches excluding Cash Punters)
+                  const liveReconciledPlHistory = plHistory.map((h) => {
+                    const liveBatches = customerBatches.filter(
+                      (b) =>
+                        b.dateKey === h.dateKey &&
+                        b.category === h.category &&
+                        !(b.customerId && cashCustIdSet.has(b.customerId) && !b.forceMorningBatch)
+                    );
+                    if (liveBatches.length === 0) return h;
+                    const liveSale = liveBatches.reduce((s, b) => s + (Number(b.total) || 0), 0);
+                    if (liveSale <= 0) return h;
+                    const resN = Number(h.resultNum) || 0;
+                    const hMultVal = Number(h.rateMult) || rateMult;
+                    let liveBet = 0;
+                    let livePay = 0;
+                    liveBatches.forEach((b) => {
+                      const custObj = customers.find((c) => c.id === b.customerId);
+                      const cMult = custObj?.ratePer10 ? Number(custObj.ratePer10) / 10 : hMultVal;
+                      const hit = (b.items || []).reduce((s, it) => (it.number === resN ? s + (Number(it.amount) || 0) : s), 0);
+                      liveBet += hit;
+                      livePay += Math.round(hit * cMult);
+                    });
+                    return {
+                      ...h,
+                      totalSale: liveSale,
+                      betOnResult: liveBet,
+                      payout: livePay,
+                      net: liveSale - livePay,
+                    };
+                  });
                   const filteredHistory =
                     plGameFilter === 'ALL'
-                      ? plHistory
-                      : plHistory.filter((h) => h.category === plGameFilter);
+                      ? liveReconciledPlHistory
+                      : liveReconciledPlHistory.filter((h) => h.category === plGameFilter);
                   const histSale = filteredHistory.reduce((s, h) => s + (Number(h.totalSale) || 0), 0);
                   const histPayout = filteredHistory.reduce((s, h) => s + (Number(h.payout) || 0), 0);
                   const histNet = histSale - histPayout;
