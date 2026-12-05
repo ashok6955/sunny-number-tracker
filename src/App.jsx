@@ -45,7 +45,7 @@ const CATEGORY_NAMES = {
   GL: 'Gali',
   DS: 'Disawar',
 };
-const PARSER_VERSION = 'v13';
+const PARSER_VERSION = 'v14';
 const DEFAULT_SYNC_ROOM = 'sunny-live-8899';
 const STORAGE_KEYS = {
   ENTRIES: 'sunny_tracker_entries_v1',
@@ -840,6 +840,7 @@ function getPalatNumber(num) {
  */
 function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   if (!/\d/.test(line)) return null;
+  line = line.replace(/\[+/g, ' ');
   const hasHarufWord =
     /(?:\b|(?<=\d))(?:haru+f|harf|harup|haroop|harap|hrf|bahar|bahr|bhar|andar|ander)\b/i.test(line) ||
     /(?:हरूफ|हरफ|बाहर|अंदर|अन्दर)/.test(line);
@@ -888,12 +889,12 @@ function tryParseHarufLine(line, defaultSide = 'B', forceHaruf = false) {
   let digitPart = line;
   const parenAmt = line.match(/\(\s*@?\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:into|in|rs|₹)?\s*\)?/i);
   const intoAmt =
-    line.match(/(?:into|intu|ento|in|rs\.?|inr|r|₹|@|=|#|×|x|\*|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i) ||
+    line.match(/(?:into|intu|ento|\bin\b|rs\.?|inr|\br\b|₹|@|=|#|×|x|\*|\[)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i) ||
     line.match(/(?:-|:)\s*[.=*:₹\[\s]*(\d+(?:\.\d+)?)/i);
   const slashAmt = line.match(/\/\s*₹?\s*(\d+(?:\.\d+)?)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b))*\s*$/i);
   const sideEndAmt = line.match(/(?:ab|ba|a|b)\s*[.=*:₹\s]*(\d+(?:\.\d+)?)\s*(?:₹|rs\.?|inr|\/-|रुपये|रुपए)?\s*$/i);
   const dotSepHaruf = line.match(/^(\d)\1{2,}[.\s]+(\d+)(?!\.\d)(?:\s+(?:haruf|harf|harup|haroop|harap|hrf|bahar|bahr|andar|ander|ab|ba|a|b|rs\.?|₹))*\s*$/i);
-  const beforeIntoAmt = line.match(/[.\s,=*\-/](\d+(?:\.\d+)?)\s*(?:into|intu|ento|int0|nto|inti|rs\.?|inr)\b/i);
+  const beforeIntoAmt = line.match(/[.\s,=*\-\[/](\d+(?:\.\d+)?)\s*(?:into|intu|ento|int0|nto|inti|rs\.?|inr)\b/i);
 
   if (parenAmt) {
     amt = parseFloat(parenAmt[1]);
@@ -1158,7 +1159,7 @@ function analyzeWhatsAppText(raw) {
     // Split pipe-separated bet segments (e.g. "*FB=08,31 Into 20* | *FB=17,... Into 15*")
     if (/\|/.test(line) && !/\btotal\s*\|/i.test(line)) {
       const pipeParts = line.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
-      if (pipeParts.length >= 2 && pipeParts.every((p) => /(?:into|intu|ento|in|rs|@|=|\()/i.test(p))) {
+      if (pipeParts.length >= 2 && pipeParts.every((p) => /(?:into|intu|ento|et\d*|in|rs|@|=|\()/i.test(p))) {
         line = pipeParts[0];
         for (let pi = pipeParts.length - 1; pi >= 1; pi--) {
           lines.splice(i + 1, 0, pipeParts[pi]);
@@ -1196,6 +1197,8 @@ function analyzeWhatsAppText(raw) {
       /last\s*time|powered\s*by/i.test(line) ||
       /^\s*https?:\/\/\S+\s*$/i.test(line) ||
       /paytm|phonepe|gpay|qr code|scanner/i.test(line) ||
+      // Skip standalone "100$" subtotal lines when no pending numbers
+      (pendingNumbers.length === 0 && /^\d+(?:\.\d+)?\s*\$\s*$/.test(line)) ||
       /\b(?:rah\s*gye|reh\s*gye|rah\s*gaye|reh\s*gaye|baaki|baki\s*(?:hai|he|h)|bacha\s*hai)\b/i.test(line) ||
       (!/^\d{2}(?:\s+\d{2}){4}$/.test(line) &&
         /^(?:@?[\u2066-\u2069\u200e\u200f]*)(?:\+?91)?[6-9]\d{9}$/.test(line.replace(/[\s\-()@\u2066-\u2069\u200e\u200f]/g, '')))
@@ -1263,6 +1266,8 @@ function analyzeWhatsAppText(raw) {
         /\b\d+(?:\.\d+)?[,\s]*(?:(?:ka|ke|ki)[,\s]*)?(?:टोटल|कुल|grand\s*total|total|totel|totl|toatal|tot|tol|ttl|tlt)(?:[,\s]*(?:hai|hie|he|h))?\b/gi,
         ' '
       )
+      .replace(/(?<=\d|\s)et(?=\s*\d)/gi, ' into ')
+      .replace(/\b(\d+(?:\.\d+)?)\s+\1\s*(?:rupay|rupe|rs|inr)\b.*$/gi, ' into $1')
       .replace(/\bin\s+to\b/gi, 'into')
       .replace(/\bint\b/gi, 'into')
       .replace(/\b(?:into|intu|ento|intoo|nitu)\s*[,.:=\-*]+\s*(\d+(?:\.\d+)?)\b/gi, ' into $1')
@@ -1289,9 +1294,10 @@ function analyzeWhatsAppText(raw) {
       )
       .replace(/["'!]/g, ' ')
       .replace(/\s+\b(?:ok\s*ji|ok|ji|me)\s*$/i, '')
-      .replace(/(?<=^|[\s(*])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
+      .replace(/(?<=^|[\s(*\[])(\d+(?:\.\d+)?)\s*(?:into|intu|ento|intoo)\b(?!\s*\d)/gi, ' into $1')
       .replace(/\(\s*(\d+(?:\.\d+)?)\s*\/\s*$/g, '($1)')
       .replace(/((?:into|intu|ento|intoo)\s+\d+(?:\.\d+)?)\)+$/gi, '$1')
+      .replace(/((?:into|intu|ento|intoo)\s+\d+(?:\.\d+)?)\s*\)\s*[.,]+(?=\d)/gi, '$1 ')
       .replace(/\.?\(+\s*(\d+(?:\.\d+)?)\s*(?:into|in|@|\*)\s*\d+(?:\.\d+)?\s*$/gi, ' into $1')
       .replace(/=(\d+(?:\.\d+)?)\s*into\b/gi, ' into $1')
       .replace(/^[,.\]\s=+/]+/, '')
@@ -1671,7 +1677,7 @@ function analyzeWhatsAppText(raw) {
     }
 
     let cleaned = line
-      .replace(/[₹]/g, ' ')
+      .replace(/[₹$]/g, ' ')
       .replace(/\[(\s*@?\s*\.?\s*\d+(?:\.\d+)?\s*)\)/g, '($1)')
       .replace(/\[+/g, ' ')
       .replace(/(^|[\s.,/\-*=]|\d)(?:int0|into|intu|ento|intoo|nitu|nto|inti)(?=[\s.,/\-*=:(]*\d)/gi, '$1 into ')
@@ -1943,7 +1949,7 @@ function analyzeWhatsAppText(raw) {
           const nxtCleaned = nxt.replace(/\b(?:gb|gl|gali|fd|fbd|fb|ds|sg|db|gzb|gz)\b/gi, ' ').replace(/[-_]+$/g, '').trim();
           if (/^[\d\s._,\-]+$/.test(nxtCleaned)) {
             // Two consecutive "XX.YY" lines (e.g. 07.30 followed by 27.30 or 38.100. or 28. 200.) are individual jodi.amt pairs, not columnar rows
-            if (/^\d{1,2}\.\s*\d{1,4}\.?$/.test(cleaned) && /^\d{1,2}\.\s*\d{1,4}\.?$/.test(nxtCleaned)) {
+            if (/^\d{2}\.\s*\d{2,4}\.?$/.test(cleaned) && /^\d{2}\.\s*\d{2,4}\.?$/.test(nxtCleaned)) {
               break;
             }
             const nxtTokens = nxtCleaned.split(/[\s._,\-]+/).filter(Boolean);
@@ -14550,34 +14556,49 @@ export default function App() {
                           const isGroupTab = khataTab === 'group';
                           const isCashTab = khataTab === 'cash_cust' || khataTab === 'cash_loss_reco';
                           const isMorningTab = khataTab === 'morning_cust' || khataTab === 'morning_loss_reco';
+                          const isLossRecoTab = khataTab === 'morning_loss_reco' || khataTab === 'cash_loss_reco';
 
-                          const mSale = morningCustList.reduce((s, r) => s + (Number(r.totalSale) || 0), 0);
-                          const mDecl = morningCustList.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0);
-                          const mPay = morningCustList.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0);
+                          const mListForCard = khataTab === 'morning_loss_reco' ? morningLossRecoList : morningCustList;
+                          const mSale = mListForCard.reduce((s, r) => s + (Number(r.totalSale) || 0), 0);
+                          const mDecl = mListForCard.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0);
+                          const mPay = mListForCard.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0);
                           const mNet = mDecl - mPay;
 
-                          const cSale = cashSystemMetrics.totalSent;
-                          const cDecl = cashSystemMetrics.declSent;
-                          const cPay = cashSystemMetrics.custPay;
-                          const cNet = cashSystemMetrics.myNet;
+                          const allMSale = morningCustList.reduce((s, r) => s + (Number(r.totalSale) || 0), 0);
+                          const allMDecl = morningCustList.reduce((s, r) => s + (Number(r.declaredSale) || 0), 0);
+                          const allMPay = morningCustList.reduce((s, r) => s + (Number(r.totalPayout) || 0), 0);
+                          const allMNet = allMDecl - allMPay;
+
+                          const cMetrics = khataTab === 'cash_loss_reco' ? computeCashSystemMetrics(cashLossRecoList) : cashSystemMetrics;
+                          const cSale = cMetrics.totalSent;
+                          const cDecl = cMetrics.declSent;
+                          const cPay = cMetrics.custPay;
+                          const cNet = cMetrics.myNet;
 
                           const gSale = Number(groupStats.totalSale) || 0;
                           const gDecl = Number(groupStats.declaredSale) || 0;
                           const gPay = Number(groupStats.totalPayout) || 0;
                           const gNet = gDecl - gPay;
 
+                          const fullGameSale = allMSale + cashSystemMetrics.totalSent + gSale;
+                          const fullGameNet = allMNet + cashSystemMetrics.myNet + gNet;
+
                           const scopeTitle = isGroupTab
                             ? '👥 Group Hisab'
-                            : isCashTab
-                              ? '💵 Cash Punter Hisab'
-                              : isMorningTab
-                                ? '🌅 Morning Customer Hisab'
-                                : '📈 Overall Hisab';
+                            : khataTab === 'cash_loss_reco'
+                              ? '💵🔴 Cash Loss Reco Only'
+                              : isCashTab
+                                ? '💵 Cash Punter Hisab'
+                                : khataTab === 'morning_loss_reco'
+                                  ? '🌅🔴 Morning Loss Reco Only'
+                                  : isMorningTab
+                                    ? '🌅 Morning Only Hisab'
+                                    : '📈 Overall Hisab';
 
-                          const periodSale = isGroupTab ? gSale : isCashTab ? cSale : isMorningTab ? mSale : (mSale + cSale + gSale);
-                          const periodDecl = isGroupTab ? gDecl : isCashTab ? cDecl : isMorningTab ? mDecl : (mDecl + cDecl + gDecl);
-                          const periodPay = isGroupTab ? gPay : isCashTab ? cPay : isMorningTab ? mPay : (mPay + cPay + gPay);
-                          const periodNet = isGroupTab ? gNet : isCashTab ? cNet : isMorningTab ? mNet : (mNet + cNet + gNet);
+                          const periodSale = isGroupTab ? gSale : isCashTab ? cSale : isMorningTab ? mSale : (allMSale + cashSystemMetrics.totalSent + gSale);
+                          const periodDecl = isGroupTab ? gDecl : isCashTab ? cDecl : isMorningTab ? mDecl : (allMDecl + cashSystemMetrics.declSent + gDecl);
+                          const periodPay = isGroupTab ? gPay : isCashTab ? cPay : isMorningTab ? mPay : (allMPay + cashSystemMetrics.custPay + gPay);
+                          const periodNet = isGroupTab ? gNet : isCashTab ? cNet : isMorningTab ? mNet : (allMNet + cashSystemMetrics.myNet + gNet);
                           const isPendingRes = periodSale > 0 && periodDecl === 0;
                           const isPlus = periodNet >= 0;
 
@@ -14642,13 +14663,17 @@ export default function App() {
 
                               {isCashTab ? (
                                 <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>
-                                  Comm ({cashCommPct}%): ₹{Math.round(cashSystemMetrics.comm).toLocaleString('en-IN')} • Hissa ({cashHissaPct}%): {cashSystemMetrics.hissa >= 0 ? `+₹${Math.round(cashSystemMetrics.hissa).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cashSystemMetrics.hissa)).toLocaleString('en-IN')}`} • Pass: ₹{Math.round(cPay).toLocaleString('en-IN')} • Upper ({cashUpperRate}x): {cashSystemMetrics.partnerSettle >= 0 ? `Dena ₹${Math.round(cashSystemMetrics.partnerSettle).toLocaleString('en-IN')}` : `Lena ₹${Math.abs(Math.round(cashSystemMetrics.partnerSettle)).toLocaleString('en-IN')}`}
+                                  Comm ({cashCommPct}%): ₹{Math.round(cMetrics.comm).toLocaleString('en-IN')} • Hissa ({cashHissaPct}%): {cMetrics.hissa >= 0 ? `+₹${Math.round(cMetrics.hissa).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cMetrics.hissa)).toLocaleString('en-IN')}`} • Pass: ₹{Math.round(cPay).toLocaleString('en-IN')} • Upper ({cashUpperRate}x): {cMetrics.partnerSettle >= 0 ? `Dena ₹${Math.round(cMetrics.partnerSettle).toLocaleString('en-IN')}` : `Lena ₹${Math.abs(Math.round(cMetrics.partnerSettle)).toLocaleString('en-IN')}`}
                                 </div>
-                              ) : !isGroupTab && !isMorningTab ? (
+                              ) : (isMorningTab || isGroupTab) ? (
                                 <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>
-                                  🌅 Morning: {mNet >= 0 ? `+₹${Math.round(mNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(mNet)).toLocaleString('en-IN')}`} • 💵 Cash (Hissa+Comm): {cNet >= 0 ? `+₹${Math.round(cNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cNet)).toLocaleString('en-IN')}`} • 👥 Group: {gNet >= 0 ? `+₹${Math.round(gNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(gNet)).toLocaleString('en-IN')}`}
+                                  {isLossRecoTab ? `All Morning: ₹${Math.round(allMSale).toLocaleString('en-IN')} • ` : ''}Full Game (Morning+Cash+Group): Sale ₹{Math.round(fullGameSale).toLocaleString('en-IN')} • Net {fullGameNet >= 0 ? `+₹${Math.round(fullGameNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(fullGameNet)).toLocaleString('en-IN')}`}
                                 </div>
-                              ) : null}
+                              ) : (
+                                <div style={{ fontSize: '9.5px', color: t.textSecondary, fontWeight: 700 }}>
+                                  🌅 Morning: {allMNet >= 0 ? `+₹${Math.round(allMNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(allMNet)).toLocaleString('en-IN')}`} • 💵 Cash (Hissa+Comm): {cashSystemMetrics.myNet >= 0 ? `+₹${Math.round(cashSystemMetrics.myNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(cashSystemMetrics.myNet)).toLocaleString('en-IN')}`} • 👥 Group: {gNet >= 0 ? `+₹${Math.round(gNet).toLocaleString('en-IN')}` : `-₹${Math.abs(Math.round(gNet)).toLocaleString('en-IN')}`}
+                                </div>
+                              )}
                             </div>
                           );
                         })()}
