@@ -20664,6 +20664,7 @@ export default function App() {
                         if (syncEnabled) {
                           pushSyncSnapshot(nextEntries);
                         }
+                        window.SunnyNativeBridge?.markClipHandled?.(pendingConfirm?.rawText || '');
                         setPendingConfirm(null);
                         showToast(
                           `🗑️ Old slip (${dm.category} • ₹${dm.total.toLocaleString('en-IN')}) deleted from system`

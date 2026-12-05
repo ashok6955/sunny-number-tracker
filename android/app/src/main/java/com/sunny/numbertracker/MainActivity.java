@@ -82,7 +82,11 @@ public class MainActivity extends BridgeActivity {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             String pending = prefs.getString(KEY_PENDING_CLIP, null);
             if (pending != null && !pending.trim().isEmpty()) {
-                prefs.edit().remove(KEY_PENDING_CLIP).apply();
+                prefs.edit()
+                        .remove(KEY_PENDING_CLIP)
+                        .putString(KEY_LAST_CLIP, pending.trim())
+                        .putLong(KEY_LAST_CLIP_TIME, System.currentTimeMillis())
+                        .apply();
                 return pending;
             }
             return "";
@@ -1067,9 +1071,14 @@ public class MainActivity extends BridgeActivity {
         }
         String lastClip = prefs.getString(KEY_LAST_CLIP, "");
         long lastClipTime = prefs.getLong(KEY_LAST_CLIP_TIME, 0L);
+        if (!force && text.equals(lastClip)) {
+            if (clipTime > lastClipTime) {
+                prefs.edit().putLong(KEY_LAST_CLIP_TIME, clipTime).apply();
+            }
+            return;
+        }
         boolean isNewTimestamp = clipTime > 0L && clipTime > lastClipTime;
         if (!isNewTimestamp && !force && prefs.getString(KEY_PENDING_CLIP, null) != null) return;
-        if (!isNewTimestamp && text.equals(lastClip)) return;
         if (!force && clipTime > 0L && clipTime <= lastClipTime) return;
         if (!text.matches("(?s).*\\d.*")) return;
 
